@@ -1622,7 +1622,7 @@ public final class NationGen {
                 place(s, Region.F_FUEL, 0.6f, 1.2f);
                 place(s, Region.F_FOODW, 0.5f, 1.2f);
                 place(s, Region.F_HALL, 0f, 0.15f);
-                place(s, Region.F_STATION, 0.05f, 0.4f);
+                place(s, Region.F_STATION, 0f, 0.1f); // the central station, a whole block of the centre
                 if (s.capital) {
                     place(s, Region.F_LAB, 0.1f, 0.5f);
                     place(s, Region.F_GOV, 0f, 0.2f);
@@ -1636,7 +1636,7 @@ public final class NationGen {
                 place(s, Region.F_FUEL, 0.4f, 1.2f);
                 place(s, Region.F_ARMORY, 0.3f, 1.2f);
                 place(s, Region.F_HALL, 0f, 0.4f);
-                if (pop >= 20000) place(s, Region.F_STATION, 0.1f, 0.6f);
+                if (pop >= 20000) place(s, Region.F_STATION, 0.05f, 0.4f);
             }
         }
     }
@@ -1649,6 +1649,26 @@ public final class NationGen {
         List<Integer> cand = claimOf.get(s.id);
         if (cand.isEmpty()) return null;
         boolean big = FAC_SIDE[kind] > 13;
+        if (yardWide(s, kind)) {
+            // the central station: the free sector nearest the middle
+            int best = -1;
+            float bd = Float.MAX_VALUE;
+            for (int c : cand) {
+                if (reserved[c] != 0 || corridor[c] || bigBlock(c, kind) == null) continue; // (not under a highway)
+                float d = (float) Math.hypot(secCX(c) - s.cx, secCY(c) - s.cy);
+                if (d < bd) {
+                    bd = d;
+                    best = c;
+                }
+            }
+            if (best >= 0) {
+                reserved[best] = -1;
+                n.lines[best] = 0;
+                Region.Facility f = facility(s, Nation.block((best % SW) * Nation.SECT, (best / SW) * Nation.SECT, 0, Nation.SECT, 0, Nation.SECT), kind);
+                facOf.get(s.id).add(f);
+                return f;
+            }
+        }
         for (int round = 0; round < 3; round++) {
             int best = -1;
             float bs = -Float.MAX_VALUE;
@@ -1671,6 +1691,8 @@ public final class NationGen {
                 int dk = n.district[c];
                 if ((kind == Region.F_POWER || kind == Region.F_FUEL || kind == Region.F_FOODW || kind == Region.F_DEPOT || kind == Region.F_WATER) && dk == Nation.D_INDUSTRIAL) score += 2000;
                 if ((kind == Region.F_HALL || kind == Region.F_GOV) && dk == Nation.D_CORE) score += 2000;
+                if (kind == Region.F_STATION && s.kind == Region.S_CITY) // as near the middle as it gets
+                    score = 1e6f - (float) Math.hypot(x - s.cx, y - s.cy);
                 if (kind == Region.F_LAB && dk == Nation.D_CAMPUS) score += 2000;
                 if (score > bs) {
                     bs = score;
@@ -1681,7 +1703,7 @@ public final class NationGen {
             if (best < 0) continue;
             if (big) {
                 reserved[best] = -1;
-                if (kind == Region.F_PARK) n.lines[best] = 0;
+                if (kind == Region.F_PARK || yardWide(s, kind)) n.lines[best] = 0;
                 else n.lines[best] &= ~(1 | 8);
                 bestBlock = Nation.block((best % SW) * Nation.SECT, (best / SW) * Nation.SECT, 0, n.lineOffsets(best, true)[1], 0, n.lineOffsets(best, false)[1]);
             } else {
@@ -1694,9 +1716,16 @@ public final class NationGen {
         return null;
     }
 
+    /** A city's central station: a whole sector's block, for its tracks and platforms. */
+    private static boolean yardWide(Region.Settlement s, int kind) {
+        return kind == Region.F_STATION && s.kind == Region.S_CITY;
+    }
+
+    private Region.Settlement placing;
+
     /** The block a big facility would get in sector c (merging the first lattice cells), or null if it's wet. */
     private int[] bigBlock(int c, int kind) {
-        int m = kind == Region.F_PARK ? 0 : n.lines[c] & ~(1 | 8);
+        int m = kind == Region.F_PARK || yardWide(n.settlements.get(n.secSettlement[c]), kind) ? 0 : n.lines[c] & ~(1 | 8);
         int xb = (m & 2) != 0 ? 32 : (m & 4) != 0 ? 48 : 64, yb = (m & 16) != 0 ? 32 : (m & 32) != 0 ? 48 : 64;
         int[] b = Nation.block((c % SW) * Nation.SECT, (c / SW) * Nation.SECT, 0, xb, 0, yb);
         return dryBlock(b) ? b : null;
@@ -1749,7 +1778,7 @@ public final class NationGen {
             case Region.F_FOODW: bkind = Region.B_FOODW; floors = 2; bwid = w - 4; bhei = h / 2; break;
             case Region.F_FIRE: bkind = Region.B_FIRE; floors = 2; bwid = w / 2; bhei = h / 2; break;
             case Region.F_HALL: bkind = Region.B_HALL; floors = 5; bwid = w - 5; bhei = h - 6; break;
-            case Region.F_STATION: bkind = Region.B_STATION; floors = 2; bwid = w - 4; bhei = h / 3; break;
+            case Region.F_STATION: bkind = Region.B_STATION; floors = 3; bwid = w - 4; bhei = Nation.yardHall(w); break;
             case Region.F_GOV: bkind = Region.B_GOV; floors = 6; bwid = w - 5; bhei = h - 6; break;
             case Region.F_PARK: bkind = -1; floors = 0; bwid = 0; bhei = 0; break;
             default: bkind = Region.B_OFFICE; floors = 3; bwid = w / 2; bhei = h / 2;
@@ -1764,6 +1793,7 @@ public final class NationGen {
         }
         f.x = ((ix0 + ix1) / 2f + (kind == Region.F_POLICE ? (ix1 - ix0) / 4f : 0)) * 16 + 8;
         f.y = (iy1 - 1) * 16 + 8;
+        if (kind == Region.F_STATION) f.y = (Nation.yard(b)[2] - 2) * 16 + 8; // on the platform by the station
         if (kind == Region.F_PARK) {
             f.x = (ix0 + ix1) / 2f * 16 + 8;
             f.y = (iy0 + iy1) / 2f * 16 + 8;
@@ -2476,7 +2506,7 @@ public final class NationGen {
         List<Region.Facility> stations = new ArrayList<Region.Facility>();
         for (Region.Facility f : n.facilities) if (f.kind == Region.F_STATION) stations.add(f);
         if (stations.size() < 2) return;
-        for (Region.Facility f : stations) f.railNode = n.rails.addNode(f.x, f.y, f.settlement);
+        for (Region.Facility f : stations) yard(f);
         int k = stations.size();
         boolean[] in = new boolean[k];
         int first = 0;
@@ -2557,7 +2587,52 @@ public final class NationGen {
         int[] path = gridSearch(secAt(fa.x / 16, fa.y / 16), secAt(fb.x / 16, fb.y / 16), sa, sb, MODE_RAIL, 400000);
         if (path == null) return;
         for (int c : path) railCell[c] = true;
-        layRoad(n.rails, cellPoints(path, 0, path.length - 1), fa.railNode, fb.railNode, RoadGraph.HIGHWAY, 16, 160, railNodeAt, (short) -1);
+        int a = throat(fa, fb), b = throat(fb, fa);
+        List<float[]> pts = cellPoints(path, 0, path.length - 1);
+        // leave the yard straight out of its throat, then follow the search's course
+        if (pts.size() >= 2) {
+            pts.add(1, new float[]{n.rails.nx[a] / 16 + (n.rails.nx[a] < fa.x ? -12 : 12), n.rails.ny[a] / 16});
+            pts.add(pts.size() - 1, new float[]{n.rails.nx[b] / 16 + (n.rails.nx[b] < fb.x ? -12 : 12), n.rails.ny[b] / 16});
+        }
+        layRoad(n.rails, pts, a, b, RoadGraph.HIGHWAY, 16, 160, railNodeAt, (short) -1);
+    }
+
+    /** Each station's two throats: where its yard's tracks gather, west and east. */
+    private final java.util.IdentityHashMap<Region.Facility, int[]> throats = new java.util.IdentityHashMap<Region.Facility, int[]>();
+
+    /** The throat of station f's yard that faces 'to' (a station or a border point). */
+    private int throat(Region.Facility f, Region.Facility to) {
+        int[] t = throats.get(f);
+        if (t == null) return f.railNode;
+        return to.x < f.x ? t[0] : t[1];
+    }
+
+    /**
+     * Station f's yard as rail: parallel tracks between the platforms (Nation.yard), fanning out to a throat at each
+     * end of its block; trains stop at the middle of the main track (f.railNode).
+     */
+    private void yard(Region.Facility f) {
+        if (f.bx1 <= f.bx0) {
+            f.railNode = n.rails.addNode(f.x, f.y, f.settlement);
+            return;
+        }
+        int[] y = Nation.yard(new int[]{f.bx0, f.by0, f.bx1, f.by1});
+        int x0 = y[0], x1 = y[1], first = y[2], tracks = y[3], gap = y[4], mid = tracks / 2;
+        int ym = first + mid * gap;
+        RoadGraph r = n.rails;
+        int tw = r.addNode((f.bx0 - 3) * 16 + 8, ym * 16 + 8, f.settlement), te = r.addNode((f.bx1 + 3) * 16 + 8, ym * 16 + 8, f.settlement);
+        for (int k = 0; k < tracks; k++) {
+            int ty = first + k * gap;
+            int fan = x1 - x0 > 40 ? 9 : 5, a = r.addNode((x0 + fan) * 16 + 8, ty * 16 + 8, f.settlement), b = r.addNode((x1 - fan) * 16 + 8, ty * 16 + 8, f.settlement);
+            r.addEdge(tw, a, RoadGraph.HIGHWAY, 16);
+            r.addEdge(b, te, RoadGraph.HIGHWAY, 16);
+            if (k == mid) {
+                f.railNode = r.addNode((x0 + x1) / 2f * 16 + 8, ty * 16 + 8, f.settlement);
+                r.addEdge(a, f.railNode, RoadGraph.HIGHWAY, 16);
+                r.addEdge(f.railNode, b, RoadGraph.HIGHWAY, 16);
+            } else r.addEdge(a, b, RoadGraph.HIGHWAY, 16);
+        }
+        throats.put(f, new int[]{tw, te});
     }
 
     // ------------------------------------------------------------------ land use, summaries, people

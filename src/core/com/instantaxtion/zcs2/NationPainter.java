@@ -1059,6 +1059,14 @@ public final class NationPainter {
             int inner = f.kind == Region.F_PARK ? MapPainter.mix(MapPainter.GROUND[Tile.PARK], MapPainter.GROUND[Tile.TREE], 0.25f) : MapPainter.GROUND[Tile.LOT];
             rectT(f.bx0, f.by0, f.bx1 + 1, f.by1 + 1, MapPainter.GROUND[Tile.PAVEMENT], ox, oy, tpp, W, 1);
             rectT(f.bx0 + 1, f.by0 + 1, f.bx1, f.by1, inner, ox, oy, tpp, W, 1);
+            if (f.kind == Region.F_STATION) { // the forecourt and platforms, as ChunkGen.yardTile
+                int[] yd = Nation.yard(new int[]{f.bx0, f.by0, f.bx1, f.by1});
+                int x0 = yd[0], x1 = yd[1], first = yd[2], tracks = yd[3], gap = yd[4], fan = x1 - x0 > 40 ? 9 : 5;
+                rectT(x0, first - 2, x1 + 1, first, MapPainter.GROUND[Tile.PLAZA], ox, oy, tpp, W, 1);
+                rectT(x0, first, x1 + 1, first + (tracks - 1) * gap + 1, MapPainter.GROUND[Tile.GRASS], ox, oy, tpp, W, 1);
+                for (int k = 0; k + 1 < tracks; k++)
+                    rectT(x0 + fan + 1, first + k * gap + 2, x1 - fan, first + k * gap + gap - 1, MapPainter.GROUND[Tile.PLAZA], ox, oy, tpp, W, 1);
+            }
         }
         // roads by kind at their width (bridges over water), from the edges bucketed in the district's chunks
         RoadGraph g = n.roads;

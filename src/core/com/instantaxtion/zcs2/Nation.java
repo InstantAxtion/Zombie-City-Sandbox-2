@@ -160,6 +160,24 @@ public final class Nation {
         return (ty / SECT) * sw + tx / SECT;
     }
 
+    /** The depth (tiles) of a station building on a facility block w tiles wide: a long hall on the yard's north side. */
+    public static int yardHall(int w) {
+        return w >= 40 ? 9 : 6;
+    }
+
+    /**
+     * A station's yard on its facility block {x0, y0, x1, y1} (tiles): {first tile x of the platforms, last, the row
+     * of the first track, tracks, rows from one track to the next}. A city's central station (a whole sector) has
+     * five tracks, a town's two; platforms lie between the tracks and along the first, under the station building.
+     */
+    public static int[] yard(int[] b) {
+        int w = b[2] - b[0] + 1;
+        boolean big = w >= 40;
+        int tracks = big ? 5 : 2, gap = 4;
+        int first = b[1] + 2 + yardHall(w) + 2;
+        return new int[]{b[0] + 1, b[2] - 1, first, tracks, gap};
+    }
+
     /** The sector's street style (O_GRID off the map). */
     public int organicAt(int s) {
         return s < 0 || s >= organic.length ? O_GRID : organic[s];

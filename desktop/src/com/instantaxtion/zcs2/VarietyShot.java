@@ -90,6 +90,8 @@ public final class VarietyShot {
 
     /** Where the capital's central station is (the rail node nearest its centre), or its centre. */
     static float[] stationOf(Region.Settlement s) {
+        for (Region.Facility f : n.facilities)
+            if (f.kind == Region.F_STATION && f.settlement == s.id) return new float[]{f.x, f.y};
         RoadGraph rl = n.rails;
         float best = Float.MAX_VALUE, x = s.cx * 16f, y = s.cy * 16f;
         float[] out = {x, y};

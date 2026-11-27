@@ -514,17 +514,31 @@ public final class ChunkGen {
             Region.Facility f = n.facilities.get((int) fa[p]);
             int x0 = f.bx0 - X0, y0 = f.by0 - Y0, x1 = f.bx1 - X0, y1 = f.by1 - Y0;
             int mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+            int[] yd = f.kind == Region.F_STATION ? Nation.yard(new int[]{f.bx0, f.by0, f.bx1, f.by1}) : null;
             for (int y = StrictMath.max(0, y0); y <= StrictMath.min(S - 1, y1); y++)
                 for (int x = StrictMath.max(0, x0); x <= StrictMath.min(S - 1, x1); x++) {
                     boolean ring = x == x0 || x == x1 || y == y0 || y == y1;
                     byte k;
                     if (ring) k = Tile.PAVEMENT;
+                    else if (yd != null) k = yardTile(yd, X0 + x, Y0 + y);
                     else if (f.kind != Region.F_PARK) k = Tile.LOT;
                     else if (x == mx || y == my || x - x0 == y - y0 || x1 - x == y - y0) k = Tile.PLAZA;
                     else k = treeAt(X0 + x, Y0 + y, 0.2f) ? Tile.TREE : Tile.PARK;
                     ground(x, y, k);
                 }
         }
+    }
+
+    /** A station block's ground: the forecourt and platforms paved, the rest of the yard and the car park as lots. */
+    static byte yardTile(int[] yd, int tx, int ty) {
+        int x0 = yd[0], x1 = yd[1], first = yd[2], tracks = yd[3], gap = yd[4];
+        int fan = x1 - x0 > 40 ? 9 : 5;
+        if (ty >= first - 2 && ty < first) return Tile.PLAZA; // the forecourt along the station
+        int rel = ty - first;
+        if (rel >= 0 && rel < (tracks - 1) * gap && tx > x0 + fan && tx < x1 - fan && rel % gap != 0 && (rel % gap != 1 && rel % gap != gap - 1 || gap <= 3))
+            return Tile.PLAZA; // the platforms between the tracks
+        if (rel >= 0 && rel <= (tracks - 1) * gap) return Tile.GRASS; // ballast and verges between the tracks
+        return Tile.LOT;
     }
 
     private void nationalBuildings() {
