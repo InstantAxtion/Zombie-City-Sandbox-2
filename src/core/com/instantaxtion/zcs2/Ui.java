@@ -163,6 +163,13 @@ public final class Ui {
         hit(id, x, y, w, h);
     }
 
+    /** One text size (dp) for a row of buttons each w wide: the largest up to textDp at which every label fits, so a row of tabs doesn't mix sizes. */
+    public float rowSize(String[] labels, float w, float textDp) {
+        float ts = textDp;
+        for (String l : labels) while (ts > S && g.textWidth(l, dp(ts), true) > w - dp(10)) ts = Math.max(S, ts - 0.5f);
+        return ts;
+    }
+
     /** A button that does nothing now (greyed, not tappable). */
     public void disabled(float x, float y, float w, float h, String label, float textDp) {
         g.color(0xFF1E252E);

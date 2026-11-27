@@ -377,6 +377,8 @@ public final class Game {
 
     /** The panel of a menu drawn over the game this frame (its top and bottom), which a toast must not cover. */
     private float modalY0 = -1, modalY1 = -1;
+    /** The top of the notes stacked up from the map's foot, last frame. */
+    private float stackTop = -1;
 
     private void modal(float y0, float y1) {
         modalY0 = modalY0 < 0 ? y0 : Math.min(modalY0, y0);
@@ -420,8 +422,8 @@ public final class Game {
         toastH = th;
         toastX = (l + r - tw) / 2;
         toastY = Math.max(t + ui.dp(8), Math.min(b - th - ui.dp(8), t + (b - t) * 0.38f));
-        // on a screen of its own (settings, the report, the lists) a note goes low, above the usual row of big buttons
-        if (!onMap && screen != S_PAUSE && screen != S_PLAYERS) toastY = g.height() - th - ui.dp(96);
+        // on the map, clear of what's stacked up from its foot (the radio, the notes, the way to the outbreak)
+        if (onMap && stackTop > t) toastY = Math.max(t + ui.dp(8), Math.min(toastY, stackTop - th - ui.dp(10)));
         if (modalY1 >= 0) {
             float H = g.height(), gap = ui.dp(12);
             if (H - modalY1 >= th + gap * 2) toastY = modalY1 + (H - modalY1 - th) / 2;
@@ -659,7 +661,8 @@ public final class Game {
         ui.title("New game", m + ui.dp(84), ui.dp(35));
         y = ui.dp(56);
         float cw = (colW - ui.dp(6) * (TABS.length - 1)) / TABS.length;
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y, cw, ui.dp(38), TABS[i], ngMode == i, 13);
+        float tabTs = ui.rowSize(TABS, cw, 13);
+        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y, cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
         y += ui.dp(46);
         List<Content.Scenario> list = scenariosFor(ngMode);
         if (ngScenario >= list.size()) ngScenario = 0;
@@ -681,7 +684,7 @@ public final class Game {
         g.restore();
         // a card half scrolled out of the list mustn't take taps outside it: the tabs above go on top again, and
         // below the list nothing of it can be tapped
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, 13);
+        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
         ui.block(0, y + listH, land ? m + colW + ui.dp(8) : W, H - y - listH);
         if (list.isEmpty()) {
             g.color(Ui.DIM);
@@ -1716,6 +1719,7 @@ public final class Game {
             top = by;
         }
         if (top < freeB) keepHud(stackX0, top - ui.dp(2), stackX1, freeB);
+        stackTop = top;
         if (settings.debug) {
             g.color(0xC0FFFFFF);
             g.text((int) fps + " fps  " + fmt(w.e.live) + " simulated  zoom " + String.format("%.3f", cam.zoom), freeL + m, freeB - ui.dp(6), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
@@ -1735,7 +1739,12 @@ public final class Game {
                 g.color(MapPainter.alpha(0xFFFF5040, (1 - p) * 0.9f));
                 g.strokeCircle(x, y, ui.dp(14 + p * 46), ui.dp(2.5f));
             }
-            if (cam.zoom > 0.1f) view.label(g, "It starts here", x, y - ui.dp(30), 12, 0xFFFFD0C8, Gfx.ALIGN_CENTER, true);
+            if (cam.zoom > 0.1f) {
+                // kept whole on the map when the place is near its edge
+                float tw = g.textWidth("It starts here", ui.dp(12), true) / 2 + ui.dp(6);
+                float lx = Math.max(freeL + tw, Math.min(freeR - tw, x));
+                view.label(g, "It starts here", lx, y - ui.dp(30), 12, 0xFFFFD0C8, Gfx.ALIGN_CENTER, true);
+            }
             return false;
         }
         int ro = w.roles.role;
@@ -2580,7 +2589,7 @@ public final class Game {
         if (n == 0) return;
         float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(STRIP_MIN);
         float want = 0;
-        for (int i = 0; i < n; i++) want += Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(20));
+        for (int i = 0; i < n; i++) want += Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(16));
         want += gap * (n - 1);
         // a short row (the brush sizes) fits as a segmented row with narrower buttons
         if (want <= wdt) {
@@ -2605,7 +2614,7 @@ public final class Game {
         g.clip(x, y - ui.dp(3), wdt, h + ui.dp(6));
         float bx = x - off;
         for (int i = 0; i < n; i++) {
-            float bw = Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(20));
+            float bw = Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(16));
             stripItem.put(row[i * 2], new float[]{bx + off - x, bw, wdt});
             stripOfItem.put(row[i * 2], key);
             // only what is on screen takes taps (one cut by the edge still does, inside the strip)
@@ -2621,7 +2630,7 @@ public final class Game {
     }
 
     /** The narrowest a strip's option gets (a touch target still 34 dp tall and at least this wide). */
-    private static final float STRIP_MIN = 38;
+    private static final float STRIP_MIN = 36;
 
     private void stripEdge(Gfx g, float x, float y, float fw, float h, boolean left) {
         for (int s = 0; s < 6; s++) {
@@ -3232,13 +3241,13 @@ public final class Game {
         if (l == Ents.INSIDE) {
             // a reinforced barricade is stronger than a whole one: as many times as strong, not over 100%
             float ds = s.doorStrength();
-            String st = !s.barricaded() ? "Door open" : ds > 1.05f ? "Barricaded, " + String.format("%.1f", ds) + "\u00d7 strong" : "Barricaded " + Math.round(ds * 100) + "%";
+            String st = !s.barricaded() ? "Door open" : ds > 1.05f ? "Barricaded \u00d7" + Math.round(ds * 10) / 10f : "Barricaded " + Math.round(ds * 100) + "%";
             lines.add("Inside · " + st + (s.resting ? " · resting" : ""));
             cols.add(s.deadInside > 0 ? 0xFFFF7A6A : 0xFFFFE08A);
         } else if (l == Ents.ABOARD && s.car >= 0) {
             int v = s.car;
             boolean mob = w.veh.mobbed(v) || w.sp.zombiesNear(e, w.veh.x[v], w.veh.y[v], 26, 7) >= 5;
-            lines.add((mob ? "Mobbed! " : "Car · ") + "fuel " + Math.round(w.veh.fuel[v] * 100) + "% · " + Math.round(w.veh.hp[v] * 100 / w.veh.type(v).hp) + "%");
+            lines.add((mob ? "Mobbed! " : "Car · ") + "fuel " + Math.round(w.veh.fuel[v] * 100) + "% · body " + Math.round(w.veh.hp[v] * 100 / w.veh.type(v).hp) + "%");
             cols.add(mob || w.veh.fuel[v] < 0.1f ? 0xFFFF7A6A : 0xFF9EC4FF);
         }
         // the way to safety

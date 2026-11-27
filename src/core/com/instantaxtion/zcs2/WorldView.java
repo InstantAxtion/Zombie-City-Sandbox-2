@@ -1852,7 +1852,7 @@ public final class WorldView {
             for (int k = 0; k < ai.droneN; k++) {
                 // what it watches (the dead there are seen by the authorities and shown to the squad): a faint ring
                 float rr = DRONE_SEES * z;
-                if (rr > 30 * dp && rr < Math.max(cam.sw, cam.sh)) {
+                if (z >= 0.3f && rr < Math.max(cam.sw, cam.sh)) {
                     float cx = cam.toScreenX(ai.drones[k * 2]), cy = cam.toScreenY(ai.drones[k * 2 + 1]);
                     if (cx > -rr && cy > -rr && cx < cam.sw + rr && cy < cam.sh + rr) {
                         g.color(0x1490C8FF);
