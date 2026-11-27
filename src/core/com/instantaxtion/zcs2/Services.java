@@ -1501,7 +1501,7 @@ public final class Services extends Module {
         // the President closes it once the alert is high enough (unless the player makes that call); on national maps
         // only once the reported outbreak is big enough, and some hours after that (the alert climbs in the first
         // minutes of a big outbreak, and before this no flight ever left)
-        if (!w.roles.decidesNation() && w.gov.level >= w.rule("closeAirportAt", 2)) {
+        if (w.gov.level >= w.rule("closeAirportAt", 2) && !w.roles.decidesNation()) {
             float need = w.rule("closeAirportReported", 0);
             if (need <= 0 || w.command.nationalReported() >= need) airportRiskT += dt;
             if (airportRiskT >= w.rule("closeAirportDelay", 0)) {

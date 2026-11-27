@@ -118,6 +118,14 @@ public final class SurvivalBot {
                 else Actions.survival(w, Survival.CAR);
                 return;
             }
+            // nothing left to eat or drink and getting low: pull up by some buildings and look for some (a national
+            // map's safe places are hours away; before this it drove on and died of thirst)
+            boolean dry = s.items[Survival.I_FOOD] + s.items[Survival.I_WATER] < 1 && (s.food < 0.5f || s.water < 0.5f);
+            if (dry && unsearchedNear(w.veh.x[v], w.veh.y[v], 200) >= 0) {
+                if (Math.abs(w.veh.spd[v]) > 8) Actions.joy(w, 0, 0);
+                else if (second) Actions.survival(w, Survival.CAR);
+                return;
+            }
             if (s.safeD >= 0) drive(v, s.safeX, s.safeY);
             return;
         }
@@ -135,7 +143,9 @@ public final class SurvivalBot {
             return;
         }
         if (second && s.can(Survival.PICKUP)) Actions.survival(w, Survival.PICKUP);
-        if (second && !NOCAR && s.can(Survival.CAR) && around < 4) {
+        // (out of food and water with buildings to search close by: those first, the car after)
+        boolean dry = s.items[Survival.I_FOOD] + s.items[Survival.I_WATER] < 1 && (s.food < 0.5f || s.water < 0.5f);
+        if (second && !NOCAR && s.can(Survival.CAR) && around < 4 && !(dry && unsearchedNear(px, py, 220) >= 0)) {
             int v = s.carNear(px, py);
             if (v >= 0) {
                 Actions.survival(w, Survival.CAR);
@@ -154,7 +164,7 @@ public final class SurvivalBot {
         // a car close by: get to it
         int v = s.carNear(px, py);
         if (v < 0) v = carWithin(px, py, 260);
-        if (v >= 0 && around < 3 && !NOCAR) {
+        if (v >= 0 && around < 3 && !NOCAR && !(dry && unsearchedNear(px, py, 220) >= 0)) {
             toward(w.veh.x[v], w.veh.y[v], 20);
             return;
         }

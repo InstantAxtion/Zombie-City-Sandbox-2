@@ -88,6 +88,15 @@ public final class ScaleProbe {
             String[] runs = a.length > 4 ? java.util.Arrays.copyOfRange(a, 4, a.length) : new String[]{"hold_city:1", "evacuate:1", "retake:1", "protect:1", "hold_city:2"};
             for (String run : runs) campaign(c, size, days, good, run.split(":")[0], Long.parseLong(run.split(":")[1]));
         }
+        if (what.equals("officer")) {
+            // ScaleProbe officer [size] [hour]: a traffic unit sent to hold a busy junction near the capital's centre in
+            // the morning traffic: does it direct it (the other way held, cars through on its turn), wave a police car
+            // with its siren through, and turn the town's cars back once the town is quarantined?
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            float hour = a.length > 2 ? Float.parseFloat(a[2]) : 9.5f;
+            officer(c, size, hour);
+        }
         if (what.equals("rails")) {
             // ScaleProbe rails [size] [seed]: how near the railways come to each city's centre, and its stations
             Content c = Content.load(new FileInputStream("assets/content.ini"));
@@ -500,6 +509,113 @@ public final class ScaleProbe {
         w.shutdown();
     }
 
+    static void officer(Content c, int size, float hour) throws Exception {
+        World w = Setup.newGame(c, size, RegionGen.COAST, 7, c.scenario("sandbox"), 2);
+        float[] at = lifeSpot(w, "centre");
+        w.camX0 = at[0] - 1080; w.camX1 = at[0] + 1080; w.camY0 = at[1] - 2400; w.camY1 = at[1] + 2400;
+        w.camDetail = false;
+        w.setStrategic(true);
+        while (w.hour() < hour - 1.05f || w.hour() > hour + 2) w.step();
+        w.setStrategic(false);
+        w.camDetail = true;
+        for (int k = 0; k < 60 * 20; k++) w.step();
+        RoadGraph g = w.r.roads;
+        // the busiest plain junction near the middle of the view: the one most cars are heading for
+        int[] heading = new int[g.nodeCount];
+        for (int k = 0; k < 60 * 20; k++) {
+            w.step();
+            if (k % 20 != 0) continue;
+            for (int v = 0; v < w.veh.top; v++)
+                if (w.veh.state[v] == Vehicles.V_DRIVE && w.veh.route[v] != null && w.veh.ri[v] + 1 < w.veh.route[v].length) heading[w.veh.route[v][w.veh.ri[v] + 1]]++;
+        }
+        int node = -1;
+        for (int n = 0; n < g.nodeCount; n++) {
+            int deg = g.adjStart[n + 1] - g.adjStart[n];
+            if (deg != 4 || Math.abs(g.nx[n] - at[0]) > 900 || Math.abs(g.ny[n] - at[1]) > 1800) continue;
+            boolean square = true;
+            for (int i = g.adjStart[n]; i < g.adjStart[n + 1]; i++)
+                for (int j = i + 1; j < g.adjStart[n + 1]; j++) {
+                    int o1 = g.other(g.adjEdge[i], n), o2 = g.other(g.adjEdge[j], n);
+                    double d = Math.abs(Math.atan2(g.ny[o1] - g.ny[n], g.nx[o1] - g.nx[n]) - Math.atan2(g.ny[o2] - g.ny[n], g.nx[o2] - g.nx[n]));
+                    if (d > Math.PI) d = 2 * Math.PI - d;
+                    if (d < Math.toRadians(70)) square = false;
+                }
+            if (!square) continue;
+            if (node < 0 || heading[n] > heading[node]) node = n;
+        }
+        float nx = g.nx[node], ny = g.ny[node];
+        int st = g.nset[node];
+        Region.Facility police = null;
+        for (Region.Facility f : w.r.facilities)
+            if (f.kind == Region.F_POLICE && (police == null || Math.hypot(f.x - nx, f.y - ny) < Math.hypot(police.x - nx, police.y - ny))) police = f;
+        System.out.printf("junction %d (%d roads) at (%.0f, %.0f), %d cars heading for it in a minute; traffic unit from %s, %.1f km off%n", node, g.adjStart[node + 1] - g.adjStart[node],
+                nx, ny, heading[node], police.name, Math.hypot(police.x - nx, police.y - ny) / 4000);
+        Vehicles vh = w.veh;
+        for (int phase = -1; phase < 3; phase++) {
+            if (phase == 0) {
+                Squads.Squad sq = w.forces.deploy(police, c.squadT("traffic"));
+                w.sq.order(sq, Squads.O_HOLD, nx, ny);
+                int k = 0;
+                while (w.veh.heldN == 0 && k++ < 20 * 600) w.step();
+                System.out.printf("held after %.0f s%n", k / 20f);
+            }
+            if (phase == 2) w.command.setQuarantine(st, true);
+            int p0 = vh.heldForPhase, q0 = vh.heldForPriority, t0 = vh.turnedBack;
+            int lifeThrough = 0, prioThrough = 0, wrongWay = 0;
+            int[] lastNext = new int[vh.top + 64];
+            java.util.Arrays.fill(lastNext, -1);
+            float sirenWait = 0;
+            int heldSteps = 0;
+            int siren = -1;
+            if (phase == 1) {
+                // a police car with its siren on, sent across the junction from a street behind it
+                Squads.Squad ps = w.forces.deploy(police, c.squadT("patrol"));
+                if (ps != null && ps.vehicle >= 0) {
+                    // put on the street before the junction (two roads back), its way on across it
+                    siren = ps.vehicle;
+                    int n1 = g.other(g.adjEdge[g.adjStart[node]], node), n2 = g.other(g.adjEdge[g.adjStart[node] + 2], node);
+                    int n0 = n1;
+                    for (int q = g.adjStart[n1]; q < g.adjStart[n1 + 1]; q++) {
+                        int o = g.other(g.adjEdge[q], n1);
+                        if (o != node && Math.abs(Math.atan2(g.ny[o] - g.ny[n1], g.nx[o] - g.nx[n1]) - Math.atan2(g.ny[n1] - ny, g.nx[n1] - nx)) < 0.3) n0 = o;
+                    }
+                    vh.x[siren] = g.nx[n0];
+                    vh.y[siren] = g.ny[n0];
+                    vh.head[siren] = (float) Math.atan2(g.ny[n1] - g.ny[n0], g.nx[n1] - g.nx[n0]);
+                    vh.route[siren] = n0 == n1 ? new int[]{n1, node, n2} : new int[]{n0, n1, node, n2};
+                    vh.ri[siren] = 0;
+                    vh.state[siren] = Vehicles.V_DRIVE;
+                    vh.destX[siren] = g.nx[n2];
+                    vh.destY[siren] = g.ny[n2];
+                    vh.siren[siren] = true;
+                }
+            }
+            for (int s = 0; s < 20 * 120; s++) {
+                // (held there: with nobody dead about, the mayor would lift it within the hour)
+                if (phase == 2) w.command.quarantine[st] = true;
+                w.step();
+                if (lastNext.length < vh.top) lastNext = java.util.Arrays.copyOf(lastNext, vh.top + 64);
+                for (int v = 0; v < vh.top; v++) {
+                    boolean onIt = vh.state[v] == Vehicles.V_DRIVE && vh.route[v] != null && vh.ri[v] + 1 < vh.route[v].length;
+                    int nb = onIt ? vh.route[v][vh.ri[v] + 1] : -1, cur = onIt ? vh.route[v][vh.ri[v]] : -1;
+                    if (lastNext[v] == node && cur == node) {
+                        if (vh.role[v] == Vehicles.R_LIFE && !vh.siren[v]) lifeThrough++;
+                        else prioThrough++;
+                    }
+                    lastNext[v] = nb;
+                }
+                if (siren >= 0 && vh.state[siren] == Vehicles.V_DRIVE && vh.spd[siren] < 2 && Math.hypot(vh.x[siren] - nx, vh.y[siren] - ny) < 200) sirenWait += World.DT;
+                if (vh.heldN > 0) heldSteps++;
+            }
+            System.out.printf("%s: city cars through %d, convoys and emergency vehicles through %d; car-seconds held for the other way's turn %.0f, for a convoy or siren %.0f; turned back %d%s%n",
+                    phase == -1 ? "two minutes before the officer" : phase == 0 ? "two minutes held" : phase == 1 ? "with a police car on its siren" : "the town quarantined", lifeThrough, prioThrough,
+                    (vh.heldForPhase - p0) * World.DT, (vh.heldForPriority - q0) * World.DT, vh.turnedBack - t0,
+                    siren >= 0 ? String.format(", the siren car stood %.1f s at the junction", sirenWait) : "");
+            System.out.printf("    the officer on the junction %.0f%% of the time%n", heldSteps * 100f / (20 * 120));
+        }
+        w.shutdown();
+    }
+
     static void campaign(Content c, int size, float days, boolean good, String scen, long seed) throws Exception {
         World w = Setup.newGame(c, size, RegionGen.COAST, seed, c.scenario(scen), 2);
         if (good) Actions.generalCommands(w, true);
@@ -515,9 +631,44 @@ public final class ScaleProbe {
         int n = 0, over40 = 0, over60 = 0, over100 = 0;
         double t0 = w.time;
         String worstAt = "";
+        // SAMPLE=1: a watchdog takes the main thread's stack every 5 ms once a step has run 40 ms, and prints where
+        // the slow steps spent their time (the deepest frames of ours)
+        final boolean sample = System.getenv("SAMPLE") != null;
+        final Thread main = Thread.currentThread();
+        final long[] stepStart = {0};
+        final java.util.Map<String, Integer> where = new java.util.HashMap<String, Integer>();
+        Thread dog = null;
+        if (sample) {
+            dog = new Thread() {
+                public void run() {
+                    while (true) {
+                        try { Thread.sleep(5); } catch (InterruptedException e) { return; }
+                        long s = stepStart[0];
+                        if (s == 0 || System.nanoTime() - s < 40e6) continue;
+                        StackTraceElement[] st = main.getStackTrace();
+                        StringBuilder sb = new StringBuilder();
+                        int got = 0;
+                        for (StackTraceElement el : st) {
+                            if (!el.getClassName().startsWith("com.instantaxtion")) continue;
+                            if (got > 0) sb.append(" < ");
+                            sb.append(el.getClassName().substring(el.getClassName().lastIndexOf('.') + 1)).append('.').append(el.getMethodName());
+                            if (++got == 4) break;
+                        }
+                        synchronized (where) {
+                            String k = sb.toString();
+                            where.put(k, (where.containsKey(k) ? where.get(k) : 0) + 1);
+                        }
+                    }
+                }
+            };
+            dog.setDaemon(true);
+            dog.start();
+        }
         while (!w.ended && w.time - t0 < days * 1440) {
             long s0 = System.nanoTime();
+            stepStart[0] = s0;
             w.step();
+            stepStart[0] = 0;
             long d = System.nanoTime() - s0;
             total += d;
             n++;
@@ -533,6 +684,14 @@ public final class ScaleProbe {
         for (java.lang.management.GarbageCollectorMXBean b : gcs) gc += b.getCollectionTime();
         System.out.printf("%-9s seed %d %s: %s on %s, %d steps, mean %.1f ms, worst %.0f ms (%s), over 40 ms %d, over 60 ms %d, over 100 ms %d; GC %d ms%n", scen, seed, good ? "good" : "idle",
                 w.ended ? (w.won ? "won" : "lost") : "going", w.clock(), n, total / 1e6 / Math.max(1, n), worst / 1e6, worstAt, over40, over60, over100, gc - gc0);
+        if (dog != null) {
+            dog.interrupt();
+            java.util.List<java.util.Map.Entry<String, Integer>> es = new java.util.ArrayList<java.util.Map.Entry<String, Integer>>(where.entrySet());
+            java.util.Collections.sort(es, new java.util.Comparator<java.util.Map.Entry<String, Integer>>() {
+                public int compare(java.util.Map.Entry<String, Integer> x, java.util.Map.Entry<String, Integer> y) { return y.getValue() - x.getValue(); }
+            });
+            for (int i = 0; i < Math.min(14, es.size()); i++) System.out.printf("    %4d x 5 ms  %s%n", es.get(i).getValue(), es.get(i).getKey());
+        }
         w.shutdown();
     }
 

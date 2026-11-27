@@ -1107,7 +1107,7 @@ public final class Vehicles implements ActiveSet.Paged {
     private float[] boxWaitT = new float[16];
     /** Per box, this step: the traffic officer holding it (-1 none); a convoy or emergency vehicle coming up to it. */
     private int[] boxHeld = new int[16];
-    private boolean[] boxPrio = new boolean[16];
+    private int[] boxPrio = new int[16];
     /** Per box: does it have a sharp pair of roads (and so hold cars back by itself)? */
     private boolean[] boxAcute = new boolean[16];
     /** The junctions held by traffic officers this step (for probes, tests and the picture). */
@@ -1183,7 +1183,7 @@ public final class Vehicles implements ActiveSet.Paged {
         boxNode[k] = n;
         boxAcute[k] = acute;
         boxHeld[k] = -1;
-        boxPrio[k] = false;
+        boxPrio[k] = 0;
         boxRad[k] = rad;
         boxConf[k] = null;
         boxOcc[k] = 0;
@@ -1246,7 +1246,7 @@ public final class Vehicles implements ActiveSet.Paged {
             boxOcc[k] = 0;
             boxWaiter[k] = -1;
             boxHeld[k] = -1;
-            boxPrio[k] = false;
+            boxPrio[k] = 0;
         }
         RoadGraph g = w.r.roads;
         // the junctions traffic officers are standing on (ArmedAI's "holding the junction", there in person)
@@ -1278,7 +1278,9 @@ public final class Vehicles implements ActiveSet.Paged {
                 int nb = route[v][ri[v] + 1], kb = boxOf[nb];
                 if (kb >= 0 && boxHeld[kb] >= 0) {
                     float dx = x[v] - g.nx[nb], dy = y[v] - g.ny[nb];
-                    if (dx * dx + dy * dy < 260 * 260) boxPrio[kb] = true;
+                    int li = dx * dx + dy * dy < 260 * 260 ? localEdge(g, nb, g.edgeBetween(route[v][ri[v]], nb)) : -1;
+                    // (by the road it comes in on: those in front of it on that road go on, out of its way)
+                    if (li >= 0) boxPrio[kb] |= 1 << li;
                 }
             }
             int[] rt = route[v];
@@ -1445,16 +1447,17 @@ public final class Vehicles implements ActiveSet.Paged {
                 }
                 return stop;
             }
-            if (boxPrio[k]) {
+            if (boxPrio[k] != 0 && (boxPrio[k] & 1 << li) == 0) {
                 // a convoy or an emergency vehicle is coming through: everyone else waits for it
                 heldForPriority++;
                 return stop;
             }
-            // one way across at a time (14 s each, the last 2.5 s for those already in to clear)
+            // one way across at a time (14 s each, the last 2.5 s for those already in to clear); never in the way of
+            // a convoy or an emergency vehicle behind
             long t = w.tick + b * 37L;
             int phase = (int) ((t / 280) & 1);
             boolean amber = t % 280 >= 230;
-            if (axisOf(g, b, li) != phase || amber) {
+            if (boxPrio[k] == 0 && (axisOf(g, b, li) != phase || amber)) {
                 heldForPhase++;
                 return stop;
             }
@@ -1464,11 +1467,12 @@ public final class Vehicles implements ActiveSet.Paged {
         long conf = boxConflicts(k)[m];
         boolean clear = (boxOcc[k] & conf) == 0;
         int wt = boxWaiter[k];
-        // (an officer waves a convoy or an emergency vehicle straight through: it waits only for those in the box)
-        boolean first = siren[v] || (held >= 0 && prio) || wt < 0 || wt == v || boxWaitT[k] <= stuck[v] || (conf & 1L << boxWaitM[k]) == 0;
+        // (an officer waves a convoy or an emergency vehicle straight through, and the others go on his signal: they
+        // wait only for those in the box)
+        boolean first = siren[v] || held >= 0 || wt < 0 || wt == v || boxWaitT[k] <= stuck[v] || (conf & 1L << boxWaitM[k]) == 0;
         // (after a few seconds into the box all the same, behind the queue: a jam that reaches round the block
         // and back would otherwise never clear)
-        if (clear && first && (l2 < 0 || stuck[v] > 5 || exitRoom(v, g, b, e2, boxRad[k][l2]))) return Float.MAX_VALUE;
+        if (clear && first && (l2 < 0 || stuck[v] > 5 || held >= 0 && prio || exitRoom(v, g, b, e2, boxRad[k][l2]))) return Float.MAX_VALUE;
         return stop;
     }
 

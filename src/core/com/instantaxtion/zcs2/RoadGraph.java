@@ -189,6 +189,10 @@ public final class RoadGraph {
      * takes long trips through the two-level search (route2); today's maps always use plain A*.
      */
     public int[] route(int a, int b) {
+        // a national graph: no search at all between pieces the roads don't join (a blown bridge, an island), where
+        // A* used to search the whole of a's piece of the country to say so (a second or more, every time the roads
+        // changed); the answer is the same null
+        if (l1Of != null && a >= 0 && b >= 0 && a != b && component(a) != component(b)) return null;
         if (l1Of != null && a >= 0 && b >= 0 && a != b && h(a, b) >= shortTrip) {
             // a national trip: refugee columns, convoys and formations ask the same few town-to-town routes again
             // and again (each a two-level search of tens of milliseconds); the answer is kept until the roads change
@@ -205,6 +209,51 @@ public final class RoadGraph {
             return r == null ? null : r.clone();
         }
         return astar(a, b);
+    }
+
+    private int[] comp, compQ;
+    private int compVersion = -1, compNodes = -1;
+
+    /** The piece of the network (over live roads) junction n is in, worked out again whenever the roads change. */
+    private synchronized int component(int n) {
+        if (comp == null || compVersion != version || compNodes != nodeCount) {
+            if (comp == null || comp.length < nodeCount) comp = new int[nodeCount];
+            Arrays.fill(comp, 0, nodeCount, -1);
+            if (compQ == null || compQ.length < nodeCount) compQ = new int[nodeCount];
+            int[] q = compQ;
+            int label = 0;
+            for (int s = 0; s < nodeCount; s++) {
+                if (comp[s] >= 0) continue;
+                int h = 0, t = 0;
+                q[t++] = s;
+                comp[s] = label;
+                while (h < t) {
+                    int x = q[h++];
+                    for (int i = adjStart[x]; i < adjStart[x + 1]; i++) {
+                        int e = adjEdge[i];
+                        if (!ealive[e]) continue;
+                        int y = other(e, x);
+                        if (comp[y] < 0) {
+                            comp[y] = label;
+                            q[t++] = y;
+                        }
+                    }
+                }
+                label++;
+            }
+            compVersion = version;
+            compNodes = nodeCount;
+        }
+        return n < nodeCount ? comp[n] : -1;
+    }
+
+    /**
+     * Would route(a, b) be cheap now: a short trip (plain A*), or a long one already planned since the roads last
+     * changed? Callers that can wait a step (supply convoys) plan at most one new long trip a step with it.
+     */
+    public boolean routeReady(int a, int b) {
+        if (l1Of == null || a < 0 || b < 0 || a == b || h(a, b) < shortTrip) return true;
+        return routesVersion == version && routes.containsKey((long) a << 32 | b);
     }
 
     /** Plain A* over every road. */
