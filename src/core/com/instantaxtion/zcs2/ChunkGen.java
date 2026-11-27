@@ -297,17 +297,47 @@ public final class ChunkGen {
     }
 
     private byte landTile(int k, int tx, int ty, long fs) {
+        float clump = k == Nation.C_GRASS || k == Nation.C_PARK || k == Nation.C_FOREST ? ix.trees.value(tx / 5f, ty / 5f) : 0;
+        return land(n, ix, k, tx, ty, clump);
+    }
+
+    /**
+     * The tile land of cover k becomes at (tx, ty), the tree clumps' noise there given: as the biome has it. The
+     * temperate land's grass, woods and fields; the desert's sand with scrub, oases of trees for its woods; the swamp's
+     * marsh with pools, swamp forest standing in water; the frozen north as the temperate land (its colours are snow).
+     * NationPainter paints the same tiles from far.
+     */
+    static byte land(Nation n, Index ix, int k, int tx, int ty, float clump) {
+        long seed = n.seed;
+        int bio = n.biome;
         switch (k) {
             case Nation.C_SAND: return Tile.SAND;
-            case Nation.C_FOREST: return Rng.unit(seed, tx, ty ^ 0x3F00000) < 0.04f ? Tile.GRASS : Tile.FOREST;
+            case Nation.C_FOREST:
+                if (bio == Data.B_SWAMP && pool(ix, tx, ty, 0.5f)) return Tile.WATER;
+                if (bio == Data.B_DESERT) return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.35f * (1 + clump * 2.2f) ? Tile.TREE : Tile.GRASS;
+                return Rng.unit(seed, tx, ty ^ 0x3F00000) < 0.04f ? Tile.GRASS : Tile.FOREST;
             case Nation.C_ROCK: return Tile.ROCK;
-            case Nation.C_PARK: return treeAt(tx, ty, 0.22f) ? Tile.TREE : Tile.PARK;
+            case Nation.C_PARK: return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.22f * (1 + clump * 2.2f) ? Tile.TREE : Tile.PARK;
             case Nation.C_FARM: return farmTile(seed, tx, ty);
             case Nation.C_GRASS:
-                return treeAt(tx, ty, 0.05f) ? Tile.TREE : Tile.GRASS;
+                if (bio == Data.B_DESERT) {
+                    float u = Rng.unit(seed ^ 0x7EE, tx, ty);
+                    return u < 0.015f * (1 + clump * 2.2f) ? Tile.TREE : u < 0.12f * (1 + clump) ? Tile.GRASS : Tile.SAND;
+                }
+                if (bio == Data.B_SWAMP) {
+                    if (pool(ix, tx, ty, 0.42f)) return Tile.WATER;
+                    float u = Rng.unit(seed ^ 0x7EE, tx, ty);
+                    return u < 0.09f * (1 + clump * 2.2f) ? Tile.TREE : clump > 0.1f ? Tile.GRASS : Tile.MARSH;
+                }
+                return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.05f * (1 + clump * 2.2f) ? Tile.TREE : Tile.GRASS;
             default: // built-up, base and airfield cover: plain ground under what's built on it
                 return Tile.GRASS;
         }
+    }
+
+    /** A swamp's pools: where a small-scale noise rises past the level. */
+    static boolean pool(Index ix, int tx, int ty, float level) {
+        return ix.trees.value(tx / 9f + 500, ty / 9f - 300) > level;
     }
 
     /**
@@ -361,11 +391,11 @@ public final class ChunkGen {
     }
 
     /** A field's crop colour (farmland is one tile kind; the street picture tints it field by field). */
-    static int fieldColour(long seed, int tx, int ty, int base) {
+    static int fieldColour(long seed, int tx, int ty, int base, int biome) {
         long f = field(seed, tx, ty);
         int k = (int) ((f >>> 12) & 7);
         int[] tints = {0xFFBCA862, 0xFF8E9C56, 0xFF9A8A60, 0xFFB0A45E, 0xFF84945A, 0xFFB8AC74, 0xFFA2965C, 0xFF94925A};
-        return MapPainter.mix(base, tints[k], 0.3f);
+        return MapPainter.mix(base, tints[k], biome == Data.B_FROZEN ? 0.07f : 0.3f); // (under snow, hardly)
     }
 
     /** Trees in clumps: likelier where the clump noise is high. */

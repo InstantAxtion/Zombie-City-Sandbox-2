@@ -41,7 +41,13 @@ public final class Data {
         public float level, relief, feature, featureAt, featureCap, featureScale;
         public int riversMin, riversMax;
         public boolean naval;
+        /** Real-scale maps only: the climate and ground (BIOMES), offshore islands with towns, and a country of islands. */
+        public int biome, islands;
+        public boolean archipelago;
     }
+
+    public static final String[] BIOMES = {"temperate", "desert", "swamp", "frozen"};
+    public static final int B_TEMPERATE = 0, B_DESERT = 1, B_SWAMP = 2, B_FROZEN = 3;
 
     /** A place an outbreak can start: a built-in start, or at a facility of a kind. */
     public static final class Origin {
@@ -108,6 +114,12 @@ public final class Data {
                 throw new IOException(where + ": rivers is a number or a range like 1-2, not " + rv);
             }
             p.naval = num(b, "naval", where, 0) > 0;
+            String bio = str(b, "biome", "temperate");
+            p.biome = -1;
+            for (int i = 0; i < BIOMES.length; i++) if (BIOMES[i].equals(bio)) p.biome = i;
+            if (p.biome < 0) throw new IOException(where + ": biome is temperate, desert, swamp or frozen, not " + bio);
+            p.islands = num(b, "islands", where, 0);
+            p.archipelago = num(b, "archipelago", where, 0) > 0;
             presets.add(p);
         } else if (kind.equals("origin")) {
             hasOrigins = true;
@@ -319,6 +331,11 @@ public final class Data {
 
     public static String presetName(int i) {
         return preset(i).name;
+    }
+
+    /** A preset's climate and ground on real-scale maps (B_TEMPERATE...); today's maps are all temperate. */
+    public static int biome(int preset) {
+        return preset >= 0 && preset < presetCount() ? preset(preset).biome : B_TEMPERATE;
     }
 
     /** The kind of land a preset makes (RegionGen.COAST...). */

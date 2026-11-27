@@ -63,7 +63,59 @@ public final class MapPainter {
         GROUND[Tile.RUBBLE] = 0xFF67605A;
         GROUND[Tile.CAMP] = 0xFFA39878;
         GROUND[Tile.BUILDING] = 0xFF57524C;
+        GROUND[Tile.MARSH] = 0xFF5E6E48;
     }
+
+    /**
+     * The ground's colours for a biome (real-scale maps): temperate is GROUND; the desert's dry scrub, ochre sand and
+     * red rock; the swamp's dark wet greens and murky water; the frozen north's snow on the fields and open ground, dark
+     * taiga, pale ice. Roads, roofs and paving keep their colours.
+     */
+    public static int[] palette(int biome) {
+        int[] g = GROUND.clone();
+        switch (biome) {
+            case Data.B_DESERT:
+                g[Tile.GRASS] = 0xFFB0A274;
+                g[Tile.FARM] = 0xFF8E9A5C;
+                g[Tile.FOREST] = 0xFF5E6E44;
+                g[Tile.SAND] = 0xFFD6BE8C;
+                g[Tile.YARD] = 0xFFA89C74;
+                g[Tile.PARK] = 0xFF7C8A58;
+                g[Tile.TREE] = 0xFF5A6A40;
+                g[Tile.ROCK] = 0xFFA27A62;
+                g[Tile.MARSH] = 0xFF8A8A5E;
+                break;
+            case Data.B_SWAMP:
+                g[Tile.GRASS] = 0xFF627250;
+                g[Tile.FARM] = 0xFF84865A;
+                g[Tile.FOREST] = 0xFF38483A;
+                g[Tile.WATER] = 0xFF3E5A52;
+                g[Tile.DEEP] = 0xFF2E4846;
+                g[Tile.YARD] = 0xFF6A7C52;
+                g[Tile.PARK] = 0xFF5E7A50;
+                g[Tile.TREE] = 0xFF3C523A;
+                g[Tile.SAND] = 0xFF9A9274;
+                break;
+            case Data.B_FROZEN:
+                g[Tile.GRASS] = 0xFFC6CED0;
+                g[Tile.FARM] = 0xFFD2D4CE;
+                g[Tile.FOREST] = 0xFF3C4E46;
+                g[Tile.TREE] = 0xFF3E5248;
+                g[Tile.YARD] = 0xFFD0D6D6;
+                g[Tile.PARK] = 0xFFC8D2D0;
+                g[Tile.SAND] = 0xFFCCCCC4;
+                g[Tile.ROCK] = 0xFF94989C;
+                g[Tile.MARSH] = 0xFFB4C0BE;
+                g[Tile.WATER] = 0xFFB8CCD8; // ice on the lakes and rivers
+                break;
+            default:
+        }
+        return g;
+    }
+
+    /** The ground's colours this painter uses (GROUND, or a biome's palette on a real-scale map). */
+    private int[] G = GROUND;
+    private int[] CLS;
 
     public MapPainter(Region r, Platform pf, int maxChunks) {
         this.r = r;
@@ -71,6 +123,7 @@ public final class MapPainter {
         src = null;
         nat = null;
         seed = r.seed;
+        CLS = CLS_COLOR;
         cache = new LinkedHashMap<Integer, GImage>(128, 0.75f, true);
         buildRegionImage();
         seenChanges = r.changes;
@@ -87,6 +140,8 @@ public final class MapPainter {
         this.pf = pf;
         nat = src.nation();
         seed = nat.seed;
+        G = palette(nat.biome);
+        CLS = classColours(G);
         cache = new LinkedHashMap<Integer, GImage>(128, 0.75f, true);
         regionImage = countryImage;
     }
@@ -145,7 +200,7 @@ public final class MapPainter {
     private int tileColorAt(int x, int y, boolean texture) {
         if (r != null) return tileColor(r, x, y, texture);
         int t = t(x, y);
-        int c = GROUND[t];
+        int c = G[t];
         if (t == Tile.BUILDING) {
             int k = ((y >> 6) - winY) * 3 + (x >> 6) - winX;
             Chunk ch = k >= 0 && k <= 8 ? win[k] : null;
@@ -178,7 +233,12 @@ public final class MapPainter {
     }
 
     private static boolean natural(int t) {
-        return t == Tile.GRASS || t == Tile.FOREST || t == Tile.FARM || t == Tile.PARK || t == Tile.YARD || t == Tile.TREE || t == Tile.SAND;
+        return t == Tile.GRASS || t == Tile.FOREST || t == Tile.FARM || t == Tile.PARK || t == Tile.YARD || t == Tile.TREE || t == Tile.SAND || t == Tile.MARSH;
+    }
+
+    /** Frozen north: lakes and rivers (not the sea) lie under ice. */
+    private boolean iceAt(int tx, int ty) {
+        return nat != null && nat.biome == Data.B_FROZEN && t(tx, ty) == Tile.WATER;
     }
 
     public static int tileColor(Region r, int x, int y, boolean texture) {
@@ -479,8 +539,8 @@ public final class MapPainter {
         float outD = shp[q + 5] + PAVE + band + 4;
         int ox = (int) ((cxp + nxv * outD - wx0) / pxw), oy = (int) ((cyp + nyv * outD - wy0) / pxw);
         int self = diagSrc[py * side + px];
-        int behind = k != Tile.PAVEMENT ? self : ox >= 0 && oy >= 0 && ox < side && oy < side ? diagSrc[oy * side + ox] : GROUND[Tile.YARD];
-        pix[py * side + px] = mix(behind, GROUND[Tile.PAVEMENT], cov);
+        int behind = k != Tile.PAVEMENT ? self : ox >= 0 && oy >= 0 && ox < side && oy < side ? diagSrc[oy * side + ox] : G[Tile.YARD];
+        pix[py * side + px] = mix(behind, G[Tile.PAVEMENT], cov);
     }
 
     // ------------------------------------------------------------------ the ground, pixel by pixel
@@ -508,12 +568,18 @@ public final class MapPainter {
         SOFT[Tile.FOREST] = C_FOREST;
         SOFT[Tile.FARM] = C_FARM;
         SOFT[Tile.ROCK] = C_ROCK;
-        CLS_COLOR[C_WATER] = MIDWATER;
-        CLS_COLOR[C_SAND] = GROUND[Tile.SAND];
-        CLS_COLOR[C_GRASS] = GROUND[Tile.GRASS];
-        CLS_COLOR[C_FOREST] = GROUND[Tile.FOREST];
-        CLS_COLOR[C_FARM] = GROUND[Tile.FARM];
-        CLS_COLOR[C_ROCK] = GROUND[Tile.ROCK];
+        System.arraycopy(classColours(GROUND), 0, CLS_COLOR, 0, NCLS);
+    }
+
+    private static int[] classColours(int[] g) {
+        int[] c = new int[NCLS];
+        c[C_WATER] = MIDWATER;
+        c[C_SAND] = g[Tile.SAND];
+        c[C_GRASS] = g[Tile.GRASS];
+        c[C_FOREST] = g[Tile.FOREST];
+        c[C_FARM] = g[Tile.FARM];
+        c[C_ROCK] = g[Tile.ROCK];
+        return c;
     }
 
     /** The margin of tiles round a chunk that its ground looks at (for the distance from the shore). */
@@ -751,10 +817,10 @@ public final class MapPainter {
                     // man-made: square, one colour (gardens and parks mottled smoothly)
                     int t = t(tx, ty);
                     if (realistic && natural(t)) {
-                        fillPlain(out, base, side, p, wi, GROUND[t], false, false);
+                        fillPlain(out, base, side, p, wi, G[t], false, false);
                         continue;
                     }
-                    int col = t == Tile.BUILDING && lvl >= 1 ? GROUND[Tile.BUILDING] : tileColorAt(tx, ty, realistic);
+                    int col = t == Tile.BUILDING && lvl >= 1 ? G[Tile.BUILDING] : tileColorAt(tx, ty, realistic);
                     for (int j = 0; j < p; j++) {
                         int o = base + j * side;
                         for (int i = 0; i < p; i++) out[o + i] = col;
@@ -787,13 +853,13 @@ public final class MapPainter {
                 local |= 1 << c0;
                 // furrows run one way or the other, field by field (only fields need to know)
                 boolean across;
-                int farm = CLS_COLOR[C_FARM];
+                int farm = CLS[C_FARM];
                 if (nat != null && (local & 1 << C_FARM) != 0) { // national: along each field's rows, each field its own crop
                     across = furrows && (ChunkGen.field(seed, tx, ty) & ChunkGen.F_ALONG_Y) == 0;
-                    farm = ChunkGen.fieldColour(seed, tx, ty, farm);
+                    farm = ChunkGen.fieldColour(seed, tx, ty, farm, nat.biome);
                 } else across = furrows && (local & 1 << C_FARM) != 0 && Rng.unit(seed, tx >> 3, ty >> 3) < 0.5f;
                 if (!mixed) {
-                    fillPlain(out, base, side, p, wi, c0 == C_WATER ? 0 : c0 == C_FARM ? farm : CLS_COLOR[c0], c0 == C_FARM && furrows, across);
+                    fillPlain(out, base, side, p, wi, c0 == C_WATER ? (iceAt(tx, ty) ? G[Tile.WATER] : 0) : c0 == C_FARM ? farm : CLS[c0], c0 == C_FARM && furrows, across);
                     continue;
                 }
                 // the kinds about, in order
@@ -850,7 +916,8 @@ public final class MapPainter {
                         if (s2 <= 0) k2 = -1;
                         else ep = (s1 - s2) * 1.1f * p; // about the distance to the edge, in pixels
                         int col;
-                        if (k1 == C_WATER) {
+                        if (k1 == C_WATER && iceAt(tx, ty)) col = shade(G[Tile.WATER], sh);
+                        else if (k1 == C_WATER) {
                             float d = (wd[wi] * (1 - ax) + wd[i10] * ax) * (1 - ay) + (wd[i01] * (1 - ax) + wd[i11] * ax) * ay;
                             col = waterColor(Math.max(0.5f, d));
                             if (k2 >= 0) {
@@ -859,7 +926,7 @@ public final class MapPainter {
                                 if (ep < fw) col = lerp(lerp(col, FOAM, 0.55f), col, ep / fw);
                             }
                         } else {
-                            col = shade(k1 == C_FARM ? farm : CLS_COLOR[k1], sh);
+                            col = shade(k1 == C_FARM ? farm : CLS[k1], sh);
                             if (k1 == C_FARM && furrows) {
                                 float cv = across ? fur[j] : fur[i];
                                 if (cv > 0) col = lerp(col, shade(col, 0.88f), cv);
@@ -878,7 +945,7 @@ public final class MapPainter {
                                 int other;
                                 if (k2 == C_WATER) other = lerp(SHALLOW, FOAM, 0.55f);
                                 else if (k1 == C_WATER && beachy(k2)) other = WET_SAND;
-                                else other = shade(k2 == C_FARM ? farm : CLS_COLOR[k2], sh);
+                                else other = shade(k2 == C_FARM ? farm : CLS[k2], sh);
                                 col = lerp(other, col, a);
                             }
                         }
@@ -1024,7 +1091,7 @@ public final class MapPainter {
                 int tx = tx0 + x, ty = ty0 + y;
                 int t = t(tx, ty);
                 float px = x * p, py = y * p;
-                int c = GROUND[t];
+                int c = G[t];
                 switch (t) {
                     case Tile.PAVEMENT:
                     case Tile.PLAZA:

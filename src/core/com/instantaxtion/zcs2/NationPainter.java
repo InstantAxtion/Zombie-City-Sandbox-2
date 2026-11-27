@@ -86,10 +86,15 @@ public final class NationPainter {
     public int painted;
     public long paintNs;
 
+    /** The ground's colours: MapPainter's palette for the nation's biome. */
+    private final int[] G;
+
     public NationPainter(Source src, Platform pf) {
         this.src = src;
         this.pf = pf;
         n = src.nation();
+        G = MapPainter.palette(n.biome);
+        GREEN = MapPainter.mix(G[Tile.PARK], G[Tile.TREE], 0.3f);
         seed = n.seed;
         ix = ChunkGen.index(n);
         dw = (n.size + DISTRICT - 1) / DISTRICT;
@@ -208,20 +213,17 @@ public final class NationPainter {
 
     /** The tile kind ChunkGen puts on land of cover k at (tx, ty) (its landTile; the tree clumps' noise given). */
     private int landTile(int k, int tx, int ty, float clump) {
-        switch (k) {
-            case Nation.C_SAND: return Tile.SAND;
-            case Nation.C_FOREST: return Rng.unit(seed, tx, ty ^ 0x3F00000) < 0.04f ? Tile.GRASS : Tile.FOREST;
-            case Nation.C_ROCK: return Tile.ROCK;
-            case Nation.C_PARK: return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.22f * (1 + clump * 2.2f) ? Tile.TREE : Tile.PARK;
-            case Nation.C_FARM: return ChunkGen.farmTile(seed, tx, ty);
-            case Nation.C_GRASS: return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.05f * (1 + clump * 2.2f) ? Tile.TREE : Tile.GRASS;
-            default: return Tile.GRASS;
-        }
+        return ChunkGen.land(n, ix, k, tx, ty, clump);
+    }
+
+    /** Farmland seen from far: its average with the crop of the field under (tx, ty), so the patchwork shows. */
+    private int farAverage(float tx, float ty) {
+        return MapPainter.mix(AVG[Nation.C_FARM], ChunkGen.fieldColour(seed, (int) tx, (int) ty, G[Tile.FARM], n.biome), 0.65f);
     }
 
     /** A land tile's colour as the street picture shows it (farmland tinted field by field). */
     private int landColour(int tile, int tx, int ty) {
-        return tile == Tile.FARM ? ChunkGen.fieldColour(seed, tx, ty, MapPainter.GROUND[Tile.FARM]) : MapPainter.GROUND[tile];
+        return tile == Tile.FARM ? ChunkGen.fieldColour(seed, tx, ty, G[Tile.FARM], n.biome) : G[tile];
     }
 
     /** Each land cover's average colour, sampled over a patch of tiles. */
@@ -280,23 +282,23 @@ public final class NationPainter {
 
     /** The same, with the block's hash (Rng.hash(seed ^ 0xB10C, x0, y0)) given. */
     int blockTile(int d, float dn, boolean city, boolean capital, int x0, int y0, int x1, int y1, int tx, int ty, long h) {
-        if (tx == x0 || tx == x1 || ty == y0 || ty == y1) return MapPainter.GROUND[d == Nation.D_RURAL ? Tile.GRASS : Tile.PAVEMENT];
+        if (tx == x0 || tx == x1 || ty == y0 || ty == y1) return G[d == Nation.D_RURAL ? Tile.GRASS : Tile.PAVEMENT];
         int u = tx - x0 - 1, v = ty - y0 - 1, iw = x1 - x0 - 1, ih = y1 - y0 - 1;
         boolean wide = iw >= ih;
         int along = wide ? u : v, across = wide ? v : u, len = wide ? iw : ih, dep = wide ? ih : iw;
         switch (d) {
             case Nation.D_CORE: {
-                if ((h & 31) == 0) return Rng.unit(seed, tx, ty) < 0.25f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.PLAZA];
+                if ((h & 31) == 0) return Rng.unit(seed, tx, ty) < 0.25f ? G[Tile.TREE] : G[Tile.PLAZA];
                 if (((h >>> 5) & 255) < (0.12f + 0.12f * dn) * 256) { // one building on the block
                     boolean tower = ((h >>> 13) & 255) < (0.5f + 0.4f * dn) * 256;
                     int in = (h >>> 21 & 1) == 0 ? 1 : 0;
-                    if (u < in || v < in || u >= iw - in || v >= ih - in) return MapPainter.GROUND[Tile.PLAZA];
+                    if (u < in || v < in || u >= iw - in || v >= ih - in) return G[Tile.PLAZA];
                     return roofTile(pick(tower ? P_TOWER : P_OFFICE, h), u == in || v == in || u == iw - 1 - in || v == ih - 1 - in);
                 }
                 int lw = 4 + (int) (h >>> 22 & 1), lu = u / (lw + 1), lv = v / (lw + 1), pu = u % (lw + 1), pv = v % (lw + 1);
-                if (pu == lw || pv == lw) return MapPainter.GROUND[Tile.PLAZA];
+                if (pu == lw || pv == lw) return G[Tile.PLAZA];
                 long lh = Rng.hash(h, lu, lv);
-                if ((lh & 15) == 0) return MapPainter.GROUND[Tile.PLAZA];
+                if ((lh & 15) == 0) return G[Tile.PLAZA];
                 boolean tower = ((lh >>> 4) & 255) < (0.3f + 0.45f * dn) * 256 * (capital ? 1.2f : city ? 1 : 0.5f);
                 int c = pick(tower ? P_TOWER : (lh >>> 12 & 3) == 0 ? P_SHOP : P_OFFICE, lh);
                 return roofTile(c, pu == 0 || pv == 0 || pu == lw - 1 || pv == lw - 1 || u == iw - 1 || v == ih - 1);
@@ -305,7 +307,7 @@ public final class NationPainter {
                 if (iw < 9 || ih < 9) return mixedTile(dn, city, h, u, v, iw, ih, tx, ty);
                 int dp = 3 + (int) (h & 1);
                 boolean ring = u < dp || v < dp || u >= iw - dp || v >= ih - dp;
-                if (!ring) return Rng.unit(seed, tx, ty) < 0.08f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.YARD];
+                if (!ring) return Rng.unit(seed, tx, ty) < 0.08f ? G[Tile.TREE] : G[Tile.YARD];
                 // flats along the street, a building every 4-8 tiles
                 boolean horiz = v < dp || v >= ih - dp;
                 int a = horiz ? u : v, seg = a / 6;
@@ -318,13 +320,13 @@ public final class NationPainter {
             case Nation.D_MIXED:
                 return mixedTile(dn, city, h, u, v, iw, ih, tx, ty);
             case Nation.D_SUBURB: {
-                if ((h & 31) == 1) return Rng.unit(seed, tx, ty) < 0.1f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.PARK];
+                if ((h & 31) == 1) return Rng.unit(seed, tx, ty) < 0.1f ? G[Tile.TREE] : G[Tile.PARK];
                 int lotW = dn > 0.6f ? 5 : 6;
                 int rows = dep >= 9 ? 2 : 1, hd = 3 + (int) (h >>> 8 & 1);
                 if (dep >= 19) {
                     // a lane down the middle, houses both sides
                     int mid = dep / 2;
-                    if (across == mid) return MapPainter.GROUND[Tile.PAVEMENT];
+                    if (across == mid) return G[Tile.PAVEMENT];
                     if (across > mid) across -= mid + 1;
                     dep = across > mid ? dep - mid - 1 : mid;
                     rows = dep >= 9 ? 2 : 1;
@@ -335,38 +337,38 @@ public final class NationPainter {
                 boolean inRow = across >= 1 && across < 1 + hd || rows == 2 && across >= dep - 1 - hd && across < dep - 1;
                 if (inRow && p >= off && p < off + hw && along + lotW - p <= len + 1)
                     return roofTile(pick(P_HOUSE, lh), p == off || p == off + hw - 1 || across == 1 || across == hd || across == dep - 1 - hd || across == dep - 2);
-                return Rng.unit(seed, tx, ty) < 0.05f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.YARD];
+                return Rng.unit(seed, tx, ty) < 0.05f ? G[Tile.TREE] : G[Tile.YARD];
             }
             case Nation.D_INDUSTRIAL: {
                 int lw = 8 + (int) (h & 3), lu = u / (lw + 1), lv = v / (lw + 1), pu = u % (lw + 1), pv = v % (lw + 1);
-                if (pu == lw || pv == lw) return MapPainter.GROUND[Tile.LOT];
+                if (pu == lw || pv == lw) return G[Tile.LOT];
                 long lh = Rng.hash(h, lu, lv);
                 int k = (int) (lh & 15);
-                if (k < 2) return MapPainter.GROUND[Tile.LOT];
+                if (k < 2) return G[Tile.LOT];
                 int apron = 2 + (int) (lh >>> 4 & 1);
                 boolean vert = (lh >>> 5 & 1) == 0;
                 int lot = Math.min(lw, (vert ? ih - lv * (lw + 1) : iw - lu * (lw + 1)));
-                if ((vert ? pv : pu) >= lot - apron) return MapPainter.GROUND[Tile.LOT];
+                if ((vert ? pv : pu) >= lot - apron) return G[Tile.LOT];
                 int c = k < 4 ? pick(P_OFFICE, lh) : pick(P_SHED, lh);
                 return roofTile(c, pu == 0 || pv == 0 || pu == lw - 1 || pv == lw - 1 || (vert ? pv == lot - apron - 1 : pu == lot - apron - 1));
             }
             case Nation.D_PARK: {
                 int mx = iw / 2 + (int) (h & 3) - 1, my = ih / 2 + (int) (h >>> 2 & 3) - 1;
-                if (u == mx || v == my) return MapPainter.GROUND[Tile.PLAZA];
-                return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.16f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.PARK];
+                if (u == mx || v == my) return G[Tile.PLAZA];
+                return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.16f ? G[Tile.TREE] : G[Tile.PARK];
             }
             case Nation.D_CAMPUS: {
                 int lw = 10 + (int) (h & 3), lu = u / (lw + 1), lv = v / (lw + 1), pu = u % (lw + 1), pv = v % (lw + 1);
                 long lh = Rng.hash(h, lu, lv);
                 int k = (int) (lh & 15);
                 if (pu > 0 && pv > 0 && pu < lw - 1 && pv < lw - 1) {
-                    if (k < 3) return MapPainter.GROUND[Tile.LOT];
+                    if (k < 3) return G[Tile.LOT];
                     if (k >= 5) return roofTile((lh >>> 8 & 1) == 0 ? P_SCHOOL : pick(P_OFFICE, lh), pu == 1 || pv == 1 || pu == lw - 2 || pv == lw - 2);
                 }
-                return Rng.unit(seed, tx, ty) < 0.08f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.PARK];
+                return Rng.unit(seed, tx, ty) < 0.08f ? G[Tile.TREE] : G[Tile.PARK];
             }
             default: { // the fringe: houses on big plots among fields
-                if ((h & 7) == 0) return MapPainter.GROUND[Tile.FARM];
+                if ((h & 7) == 0) return G[Tile.FARM];
                 int sp = 8, p = along % sp, lot = along / sp;
                 long lh = Rng.hash(h, lot, across < dep / 2 ? 0 : 1);
                 int rows = dep >= 12 ? 2 : 1;
@@ -374,19 +376,19 @@ public final class NationPainter {
                 if (row && (lh & 3) != 0 && p <= 5 && along + sp - p <= len + 2) {
                     boolean house = p >= 1 && p <= 4 && (across >= 1 && across <= 4 || across >= dep - 5 && across <= dep - 2);
                     if (house) return roofTile(pick(P_HOUSE, lh), p == 1 || p == 4 || across == 1 || across == 4 || across == dep - 5 || across == dep - 2);
-                    return MapPainter.GROUND[Tile.YARD];
+                    return G[Tile.YARD];
                 }
-                return Rng.unit(seed, tx, ty) < 0.06f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.GRASS];
+                return Rng.unit(seed, tx, ty) < 0.06f ? G[Tile.TREE] : G[Tile.GRASS];
             }
         }
     }
 
     private int mixedTile(float dn, boolean city, long h, int u, int v, int iw, int ih, int tx, int ty) {
         int lw = 4, lu = u / (lw + 1), lv = v / (lw + 1), pu = u % (lw + 1), pv = v % (lw + 1);
-        if (pu == lw || pv == lw) return MapPainter.GROUND[Tile.PAVEMENT];
+        if (pu == lw || pv == lw) return G[Tile.PAVEMENT];
         long lh = Rng.hash(h, lu, lv);
         int k = (int) (lh & 31);
-        if (k < 2) return MapPainter.GROUND[Tile.LOT];
+        if (k < 2) return G[Tile.LOT];
         int c = k < 3 ? P_CHURCH : k < (city ? 12 : 16) ? pick(P_SHOP, lh) : k < (city ? 16 : 19) ? pick(P_OFFICE, lh) : pick(P_APT, lh);
         return roofTile(c, pu == 0 || pv == 0 || pu == lw - 1 || pv == lw - 1 || u == iw - 1 || v == ih - 1);
     }
@@ -394,7 +396,7 @@ public final class NationPainter {
     // ------------------------------------------------------------------ curving sectors, as ChunkGen.organic lays them
 
     private byte[] rank;
-    private final int GREEN = MapPainter.mix(MapPainter.GROUND[Tile.PARK], MapPainter.GROUND[Tile.TREE], 0.3f);
+    private final int GREEN;
 
     /** Is sector s one whose streets curve (and which is filled along them rather than by blocks)? */
     private boolean curving(int s) {
@@ -409,9 +411,9 @@ public final class NationPainter {
     /** A park's ground at a tile, as ChunkGen.parkTile (lawn, trees, winding paths, ponds away from the roads). */
     private int parkColour(int tx, int ty) {
         float v = ix.trees.value(tx / 27f + 300, ty / 27f - 90);
-        if (Math.abs(v) < 0.03f) return MapPainter.GROUND[Tile.PLAZA];
+        if (Math.abs(v) < 0.03f) return G[Tile.PLAZA];
         if (ix.wob.value(tx / 17f + 90, ty / 17f + 33) > 0.7f) return MapPainter.waterColorAt(2.6f);
-        return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.16f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.PARK];
+        return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.16f ? G[Tile.TREE] : G[Tile.PARK];
     }
 
     /**
@@ -521,11 +523,11 @@ public final class NationPainter {
                         if (st == Nation.O_PARK) continue;
                         int c, rk;
                         if (d <= rt + 1) {
-                            c = MapPainter.GROUND[st == Nation.O_FRINGE ? Tile.GRASS : Tile.PAVEMENT];
+                            c = G[st == Nation.O_FRINGE ? Tile.GRASS : Tile.PAVEMENT];
                             rk = 1;
                         } else if (tpp >= 4) { // far: gardens and roofs as their average
                             float roof = st == Nation.O_OLD ? (d < rt + 7 ? 0.85f : 0) : st == Nation.O_FRINGE ? (d < rt + 7 ? 0.18f : 0) : (d < rt + 6.5f ? 0.42f : 0);
-                            c = MapPainter.mix(MapPainter.GROUND[Tile.YARD], st == Nation.O_OLD ? P_OLD_AVG : P_HOUSE_AVG, roof);
+                            c = MapPainter.mix(G[Tile.YARD], st == Nation.O_OLD ? P_OLD_AVG : P_HOUSE_AVG, roof);
                             rk = 2;
                         } else {
                             int side = across < 0 ? 0 : 1;
@@ -544,7 +546,7 @@ public final class NationPainter {
                                 rk = 3;
                             } else {
                                 boolean drive = present && st != Nation.O_OLD && d < rt + back && Math.abs(ph - lotLen / 2) < 0.6f;
-                                c = drive ? MapPainter.GROUND[Tile.LOT] : Rng.unit(seed, (int) tx, (int) ty) < 0.07f ? MapPainter.GROUND[Tile.TREE] : MapPainter.GROUND[Tile.YARD];
+                                c = drive ? G[Tile.LOT] : Rng.unit(seed, (int) tx, (int) ty) < 0.07f ? G[Tile.TREE] : G[Tile.YARD];
                                 rk = 2;
                             }
                         }
@@ -579,10 +581,10 @@ public final class NationPainter {
     private int sectorColour(int s) {
         int st = n.organic[s];
         if (st != Nation.O_GRID) { // streets, then gardens and roofs along them, then what lies behind
-            int road = MapPainter.GROUND[Tile.ROAD];
-            if (st == Nation.O_PARK) return MapPainter.mix(MapPainter.mix(MapPainter.GROUND[Tile.PARK], MapPainter.GROUND[Tile.TREE], 0.16f), MapPainter.GROUND[Tile.PLAZA], 0.05f);
+            int road = G[Tile.ROAD];
+            if (st == Nation.O_PARK) return MapPainter.mix(MapPainter.mix(G[Tile.PARK], G[Tile.TREE], 0.16f), G[Tile.PLAZA], 0.05f);
             int behind = edgeOfTown(s) || st == Nation.O_FRINGE ? AVG[n.outerCover(s)] : GREEN;
-            int front = MapPainter.mix(MapPainter.GROUND[Tile.YARD], st == Nation.O_OLD ? P_OLD_AVG : P_HOUSE_AVG, st == Nation.O_OLD ? 0.6f : st == Nation.O_FRINGE ? 0.12f : 0.32f);
+            int front = MapPainter.mix(G[Tile.YARD], st == Nation.O_OLD ? P_OLD_AVG : P_HOUSE_AVG, st == Nation.O_OLD ? 0.6f : st == Nation.O_FRINGE ? 0.12f : 0.32f);
             float roads = st == Nation.O_OLD ? 0.2f : st == Nation.O_FRINGE ? 0.06f : 0.13f, gardens = st == Nation.O_FRINGE ? 0.35f : 0.7f;
             return MapPainter.mix(MapPainter.mix(behind, front, gardens), road, roads);
         }
@@ -612,12 +614,12 @@ public final class NationPainter {
         int blocks = cnt;
         // the streets: every tile not in a block
         int streets = Math.max(0, Nation.SECT * Nation.SECT - blocks);
-        int rc = MapPainter.GROUND[Tile.ROAD];
+        int rc = G[Tile.ROAD];
         r += ((rc >> 16) & 255) * (long) streets;
         g += ((rc >> 8) & 255) * (long) streets;
         b += (rc & 255) * (long) streets;
         cnt += streets;
-        if (cnt == 0) return MapPainter.GROUND[Tile.PAVEMENT];
+        if (cnt == 0) return G[Tile.PAVEMENT];
         return 0xFF000000 | (int) (r / cnt) << 16 | (int) (g / cnt) << 8 | (int) (b / cnt);
     }
 
@@ -641,7 +643,7 @@ public final class NationPainter {
                     c = shore ? MapPainter.waterColorAt(3.2f) : kd[q] != 0 ? WATER_DEEP : WATER_OPEN;
                 } else {
                     int s = (y / 4) * n.sw + x / 4;
-                    c = secColour[s] != 0 ? secColour[s] : AVG[dry[q]];
+                    c = secColour[s] != 0 ? secColour[s] : dry[q] == Nation.C_FARM ? farAverage(x * 16 + 8, y * 16 + 8) : AVG[dry[q]];
                 }
                 col[q] = c;
             }
@@ -650,7 +652,7 @@ public final class NationPainter {
             int k = o * Nation.OP_INTS, mode = n.siteOps[k + 1];
             if (mode == Nation.OP_OUTLINE) continue;
             int x0 = n.siteOps[k + 2], y0 = n.siteOps[k + 3], x1 = n.siteOps[k + 4], y1 = n.siteOps[k + 5];
-            int c = MapPainter.GROUND[n.siteOps[k + 6]];
+            int c = G[n.siteOps[k + 6]];
             for (int cy = Math.max(0, y0 / 16); cy <= Math.min(cw - 1, y1 / 16); cy++)
                 for (int cx = Math.max(0, x0 / 16); cx <= Math.min(cw - 1, x1 / 16); cx++) {
                     int q = cy * cw + cx;
@@ -736,6 +738,8 @@ public final class NationPainter {
     /** For the preview only: the coarse water and averages, no pictures. */
     private NationPainter(Nation n) {
         this.n = n;
+        G = MapPainter.palette(n.biome);
+        GREEN = MapPainter.mix(G[Tile.PARK], G[Tile.TREE], 0.3f);
         src = null;
         pf = null;
         seed = n.seed;
@@ -922,7 +926,7 @@ public final class NationPainter {
                         }
                     int q = ns * ns;
                     col = 0xFF000000 | (r / q) << 16 | (g / q) << 8 | (b / q);
-                } else col = AVG[cov];
+                } else col = cov == Nation.C_FARM ? farAverage(tx, ty) : AVG[cov];
                 out[i] = col;
             }
         // rivers at their width (over land; the sea stays sea)
@@ -1022,7 +1026,7 @@ public final class NationPainter {
                                             ty = gy + (int) ((qy + ((jh >>> 10 & 1023) / 1024f)) * tpp / nsb);
                                         }
                                         if (tx < bl[0] || tx > bl[2] || ty < bl[1] || ty > bl[3]) continue;
-                                        int c = tiny ? MapPainter.GROUND[Tile.PAVEMENT] : blockTile(d, dn, city, cap, bl[0], bl[1], bl[2], bl[3], tx, ty, bh);
+                                        int c = tiny ? G[Tile.PAVEMENT] : blockTile(d, dn, city, cap, bl[0], bl[1], bl[2], bl[3], tx, ty, bh);
                                         r += (c >> 16) & 255;
                                         g += (c >> 8) & 255;
                                         b += c & 255;
@@ -1044,28 +1048,28 @@ public final class NationPainter {
             int tk = n.siteOps[k + 6], edge = n.siteOps[k + 7];
             if (mode == Nation.OP_OUTLINE || mode == Nation.OP_FRAME) {
                 // the rim a tile wide, then (a frame) the inside
-                int ec = MapPainter.GROUND[mode == Nation.OP_FRAME ? edge : tk];
+                int ec = G[mode == Nation.OP_FRAME ? edge : tk];
                 rectT(x0, y0, x1 + 1, y0 + 1, ec, ox, oy, tpp, W, 0);
                 rectT(x0, y1, x1 + 1, y1 + 1, ec, ox, oy, tpp, W, 0);
                 rectT(x0, y0 + 1, x0 + 1, y1, ec, ox, oy, tpp, W, 0);
                 rectT(x1, y0 + 1, x1 + 1, y1, ec, ox, oy, tpp, W, 0);
-                if (mode == Nation.OP_FRAME) rectT(x0 + 1, y0 + 1, x1, y1, MapPainter.GROUND[tk], ox, oy, tpp, W, 0);
-            } else rectT(x0, y0, x1 + 1, y1 + 1, MapPainter.GROUND[tk], ox, oy, tpp, W, mode == Nation.OP_LAND ? 1 : mode == Nation.OP_WATER ? 2 : 0);
+                if (mode == Nation.OP_FRAME) rectT(x0 + 1, y0 + 1, x1, y1, G[tk], ox, oy, tpp, W, 0);
+            } else rectT(x0, y0, x1 + 1, y1 + 1, G[tk], ox, oy, tpp, W, mode == Nation.OP_LAND ? 1 : mode == Nation.OP_WATER ? 2 : 0);
         }
         // facility blocks in towns: a paved rim round a yard (a park's lawn)
         for (Region.Facility f : n.facilities) {
             if (!ChunkGen.latticeFacility(n, f)) continue;
             if (f.bx1 < ox || f.bx0 > ox + W * tpp || f.by1 < oy || f.by0 > oy + W * tpp) continue;
-            int inner = f.kind == Region.F_PARK ? MapPainter.mix(MapPainter.GROUND[Tile.PARK], MapPainter.GROUND[Tile.TREE], 0.25f) : MapPainter.GROUND[Tile.LOT];
-            rectT(f.bx0, f.by0, f.bx1 + 1, f.by1 + 1, MapPainter.GROUND[Tile.PAVEMENT], ox, oy, tpp, W, 1);
+            int inner = f.kind == Region.F_PARK ? MapPainter.mix(G[Tile.PARK], G[Tile.TREE], 0.25f) : G[Tile.LOT];
+            rectT(f.bx0, f.by0, f.bx1 + 1, f.by1 + 1, G[Tile.PAVEMENT], ox, oy, tpp, W, 1);
             rectT(f.bx0 + 1, f.by0 + 1, f.bx1, f.by1, inner, ox, oy, tpp, W, 1);
             if (f.kind == Region.F_STATION) { // the forecourt and platforms, as ChunkGen.yardTile
                 int[] yd = Nation.yard(new int[]{f.bx0, f.by0, f.bx1, f.by1});
                 int x0 = yd[0], x1 = yd[1], first = yd[2], tracks = yd[3], gap = yd[4], fan = x1 - x0 > 40 ? 9 : 5;
-                rectT(x0, first - 2, x1 + 1, first, MapPainter.GROUND[Tile.PLAZA], ox, oy, tpp, W, 1);
-                rectT(x0, first, x1 + 1, first + (tracks - 1) * gap + 1, MapPainter.GROUND[Tile.GRASS], ox, oy, tpp, W, 1);
+                rectT(x0, first - 2, x1 + 1, first, G[Tile.PLAZA], ox, oy, tpp, W, 1);
+                rectT(x0, first, x1 + 1, first + (tracks - 1) * gap + 1, G[Tile.GRASS], ox, oy, tpp, W, 1);
                 for (int k = 0; k + 1 < tracks; k++)
-                    rectT(x0 + fan + 1, first + k * gap + 2, x1 - fan, first + k * gap + gap - 1, MapPainter.GROUND[Tile.PLAZA], ox, oy, tpp, W, 1);
+                    rectT(x0 + fan + 1, first + k * gap + 2, x1 - fan, first + k * gap + gap - 1, G[Tile.PLAZA], ox, oy, tpp, W, 1);
             }
         }
         // roads by kind at their width (bridges over water), from the edges bucketed in the district's chunks
@@ -1085,16 +1089,16 @@ public final class NationPainter {
                         if (pass == 0) {
                             if (!hw || stamp[e] == -stampN) continue;
                             stamp[e] = -stampN;
-                            road(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e] + 16, MapPainter.GROUND[Tile.GRASS], -1, ox, oy, tpp, W);
+                            road(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e] + 16, G[Tile.GRASS], -1, ox, oy, tpp, W);
                             continue;
                         }
                         if (stamp[e] == stampN) continue;
                         stamp[e] = stampN;
-                        int col = MapPainter.GROUND[hw ? Tile.HIGHWAY : Tile.ROAD];
-                        road(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e], col, MapPainter.GROUND[Tile.BRIDGE], ox, oy, tpp, W);
+                        int col = G[hw ? Tile.HIGHWAY : Tile.ROAD];
+                        road(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e], col, G[Tile.BRIDGE], ox, oy, tpp, W);
                         if (!hw && g.ehalf[e] <= 24) // cul-de-sacs' turning circles
                             for (int j : new int[]{g.ea[e], g.eb[e]})
-                                if (ChunkGen.bulb(n, j)) capsule(g.nx[j], g.ny[j], g.nx[j], g.ny[j], ChunkGen.BULB, col, MapPainter.GROUND[Tile.BRIDGE], ox, oy, tpp, W);
+                                if (ChunkGen.bulb(n, j)) capsule(g.nx[j], g.ny[j], g.nx[j], g.ny[j], ChunkGen.BULB, col, G[Tile.BRIDGE], ox, oy, tpp, W);
                     }
                 }
         // railways
@@ -1102,7 +1106,7 @@ public final class NationPainter {
         for (int e = 0; e < rl.edgeCount; e++) {
             float ax = rl.nx[rl.ea[e]], ay = rl.ny[rl.ea[e]], bx = rl.nx[rl.eb[e]], by = rl.ny[rl.eb[e]];
             if (Math.max(ax, bx) < ox * 16 - 64 || Math.min(ax, bx) > (ox + W * tpp) * 16 + 64 || Math.max(ay, by) < oy * 16 - 64 || Math.min(ay, by) > (oy + W * tpp) * 16 + 64) continue;
-            capsule(ax, ay, bx, by, 13, MapPainter.GROUND[Tile.RAIL], MapPainter.GROUND[Tile.BRIDGE], ox, oy, tpp, W);
+            capsule(ax, ay, bx, by, 13, G[Tile.RAIL], G[Tile.BRIDGE], ox, oy, tpp, W);
         }
         // national buildings: their roofs
         for (int b = 0; b < n.bCount; b++) {

@@ -42,6 +42,8 @@ public final class Nation {
     public static final float H0 = 0.6f, HSCALE = 127.5f;
 
     public final int size, preset;
+    /** The climate and ground (Data.B_TEMPERATE...), from the preset. */
+    public final int biome;
     public final long seed;
     /** Coarse cells and sectors per side. */
     public final int cw, sw;
@@ -93,6 +95,11 @@ public final class Nation {
     public int siteOpCount;
 
     public final RoadGraph roads = new RoadGraph(), rails = new RoadGraph();
+    /**
+     * Ferries across open water: {the terminal junction on one shore, on the other, the settlement each serves (-1 for
+     * none)}. The road graph has no edge across: hordes and cars don't cross, a ferry carries people on its schedule.
+     */
+    public final List<int[]> ferries = new ArrayList<int[]>();
     public final List<Integer> entryNodes = new ArrayList<Integer>();
     public final List<Integer> railEntries = new ArrayList<Integer>();
     public String name;
@@ -103,6 +110,7 @@ public final class Nation {
         this.size = size;
         this.preset = preset;
         this.seed = seed;
+        biome = Data.biome(preset);
         cw = size / CELL;
         sw = size / SECT;
         cover = new byte[cw * cw];
@@ -300,6 +308,7 @@ public final class Nation {
         h = fnv(h, density);
         h = fnv(h, lines);
         h = fnv(h, organic);
+        h = (h ^ biome) * 1099511628211L;
         for (int r : residents) h = (h ^ r) * 1099511628211L;
         for (byte[] s : sums) h = fnv(h, s);
         RoadGraph[] gs = {roads, rails};
@@ -307,6 +316,7 @@ public final class Nation {
             for (int i = 0; i < g.nodeCount; i++) h = (h ^ Float.floatToIntBits(g.nx[i]) ^ ((long) Float.floatToIntBits(g.ny[i]) << 32)) * 1099511628211L;
             for (int e = 0; e < g.edgeCount; e++) h = (h ^ ((long) g.ea[e] << 32 | g.eb[e]) ^ g.ekind[e] ^ (g.ebridge[e] ? 77 : 0)) * 1099511628211L;
         }
+        for (int[] f : ferries) h = (h ^ f[0] * 131L ^ f[1] * 7L) * 1099511628211L;
         for (Region.Settlement s : settlements) h = (h ^ s.cx * 31L ^ s.cy * 7919L ^ s.residents ^ s.hubNode * 131L) * 1099511628211L;
         for (Region.Facility f : facilities) h = (h ^ f.kind ^ Float.floatToIntBits(f.x) ^ (long) Float.floatToIntBits(f.y) << 20 ^ f.node) * 1099511628211L;
         for (int i = 0; i < bCount; i++) h = (h ^ bx[i] ^ (long) by[i] << 20 ^ bw[i] << 8 ^ bkind[i]) * 1099511628211L;

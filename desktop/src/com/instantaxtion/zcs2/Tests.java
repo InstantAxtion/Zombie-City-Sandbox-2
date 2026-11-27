@@ -4485,6 +4485,16 @@ public final class Tests {
             public void run() {
                 for (int p = 0; p < Data.presetCount(); p++) {
                     Nation n = p == RegionGen.COAST ? country() : NationGen.generate(20480, p, 10 + p, 2);
+                    // no road crosses open sea: a ferry does
+                    for (int e = 0; e < n.roads.edgeCount; e++) {
+                        float ax = n.roads.nx[n.roads.ea[e]] / 16, ay = n.roads.ny[n.roads.ea[e]] / 16, bx = n.roads.nx[n.roads.eb[e]] / 16, by = n.roads.ny[n.roads.eb[e]] / 16;
+                        int steps = Math.max(1, (int) (Math.hypot(bx - ax, by - ay) / 8)), wet = 0, run = 0;
+                        for (int i = 0; i <= steps; i++) {
+                            run = Nation.wet(n.coverAt((int) (ax + (bx - ax) * i / steps), (int) (ay + (by - ay) * i / steps))) ? run + 1 : 0;
+                            wet = Math.max(wet, run);
+                        }
+                        check(wet * 8 <= 4 * 1024, Data.presetName(p) + ": a road bridges " + wet * 8 + " tiles of open water");
+                    }
                     RoadGraph g = n.roads;
                     boolean[] seen = new boolean[g.nodeCount];
                     int[] q = new int[g.nodeCount];
@@ -4500,6 +4510,12 @@ public final class Tests {
                                 q[t++] = b;
                             }
                         }
+                        for (int[] f : n.ferries) // or by ferry, to an island
+                            for (int k = 0; k < 2; k++)
+                                if (f[k] == a && !seen[f[1 - k]]) {
+                                    seen[f[1 - k]] = true;
+                                    q[t++] = f[1 - k];
+                                }
                     }
                     for (Region.Settlement s : n.settlements) check(s.hubNode >= 0 && seen[s.hubNode], Data.presetName(p) + ": no road to " + s.name);
                     check(t == g.nodeCount, Data.presetName(p) + ": " + (g.nodeCount - t) + " junctions cut off");

@@ -20,7 +20,10 @@ public final class NationGen {
     private final RoadGraph roads;
     private final Rng rng;
     private final Noise nBase, nRidge, nLake, nForest, nFarm, nDist, nInd, nPark, nWob;
-    private final int W, CW, SW, preset;
+    private final int W, CW, SW, preset, biome, islandCount;
+    private final boolean archipelago;
+    /** Offshore islands as (x, y, radius) in coarse cells, raised out of the sea. */
+    private float[] isl = new float[0];
     private final long seed;
     private final int threads;
     private float[] hgt; // coarse heights while building
@@ -45,6 +48,10 @@ public final class NationGen {
         n = new Nation(size, preset, seed);
         roads = n.roads;
         this.preset = Data.terrain(preset); // (the kind of land: a preset of content.ini's may reuse one)
+        Data.Preset dp = Data.preset(preset);
+        biome = dp.biome;
+        islandCount = dp.islands;
+        archipelago = dp.archipelago;
         this.seed = seed;
         this.threads = Math.max(1, threads);
         rng = new Rng(seed * 131 + preset * 17 + size);
@@ -74,6 +81,7 @@ public final class NationGen {
         g.rivers();
         g.lap("rivers");
         g.finishTerrain();
+        g.landmasses();
         g.lap("finishTerrain");
         g.placeCities();
         g.lap("placeCities");
@@ -122,6 +130,7 @@ public final class NationGen {
         g.doors();
         g.lap("doors");
         g.hgt = null;
+        g.mass = null;
         g.farmMid = null;
         g.n.buildMs = (System.nanoTime() - t0) / 1000000;
         return g.n;
@@ -263,6 +272,7 @@ public final class NationGen {
             }
         });
         farmM = M;
+        placeIslands();
         final float nb6 = norm(6), nr4 = norm(4), nl3 = norm(3), nf4 = norm(4);
         rows(CW, new Rows() {
             public void row(int y) {
@@ -291,6 +301,14 @@ public final class NationGen {
                             h = 0.25f + base * 0.45f + Math.abs(c - riverBias) * 0.5f;
                         }
                     }
+                    if (archipelago) h = base * 0.4f - 0.16f; // the sea everywhere, but for the islands
+                    else if (preset == RegionGen.COAST && islandCount > 0) {
+                        // a wider sea for the islands to stand in
+                        float d = side == 0 ? fx : side == 1 ? 1 - fx : side == 2 ? fy : 1 - fy;
+                        h -= Math.max(0, 0.36f - d) * 0.9f;
+                    }
+                    if (isl.length > 0) h = Math.max(h, islandHeight(cx, cy, base));
+                    if (biome == Data.B_SWAMP) h = 0.04f + (h - 0.04f) * 0.55f; // low and flat
                     int i = y * CW + x;
                     hgt[i] = h;
                     byte t;
@@ -300,8 +318,13 @@ public final class NationGen {
                     else t = Nation.C_GRASS;
                     if (t == Nation.C_GRASS && h < 0.85f) {
                         float f = (bilerp(lf, G, gx, gy) + bilerp(mf, M, cx / 2, cy / 2)) / nf4;
-                        if (f + (h - 0.45f) * 0.4f > (preset == RegionGen.LAKES ? 0.09f : 0.16f)) t = Nation.C_FOREST;
+                        float thr = preset == RegionGen.LAKES ? 0.09f : 0.16f;
+                        if (biome == Data.B_DESERT) thr = 0.42f; // a few oases of trees
+                        else if (biome == Data.B_FROZEN) thr = 0.02f; // the taiga
+                        else if (biome == Data.B_SWAMP) thr = 0.05f; // swamp forest
+                        if (f + (h - 0.45f) * 0.4f > thr) t = Nation.C_FOREST;
                     }
+                    if (t == Nation.C_ROCK && biome == Data.B_DESERT && h < 1.05f) t = Nation.C_SAND; // dunes, not crags
                     n.cover[i] = t;
                 }
             }
@@ -318,12 +341,81 @@ public final class NationGen {
         System.arraycopy(out, 0, c, 0, c.length);
     }
 
+    /** Where the islands stand: in the sea off a coast (Islands), or everywhere (Archipelago, one of them the main one). */
+    private void placeIslands() {
+        int k = archipelago ? 9 + W / 9000 : islandCount;
+        if (k <= 0 || preset != RegionGen.COAST && !archipelago) return;
+        isl = new float[k * 3];
+        Rng r = new Rng(seed * 977 + 31);
+        for (int i = 0; i < k; i++) {
+            float x, y, rad;
+            if (archipelago) {
+                // the main island, a few large ones, then smaller ones round them
+                rad = (i == 0 ? r.range(0.2f, 0.24f) : i < 4 ? r.range(0.07f, 0.11f) : r.range(0.025f, 0.05f)) * CW;
+                for (int t = 0; ; t++) {
+                    x = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(0.08f, 0.92f) * CW;
+                    y = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(0.08f, 0.92f) * CW;
+                    if (i == 0 || t > 60 || clearOf(x, y, rad, i)) break;
+                }
+            } else {
+                // in the band of sea along the coast, clear of the mainland
+                rad = (i < 2 ? r.range(0.045f, 0.065f) : r.range(0.02f, 0.04f)) * CW;
+                float along = r.range(0.1f, 0.9f), out;
+                for (int t = 0; ; t++) {
+                    out = r.range(0.06f, 0.2f);
+                    along = r.range(0.1f, 0.9f);
+                    float[] p = coastPoint(along, out);
+                    x = p[0];
+                    y = p[1];
+                    if (t > 60 || clearOf(x, y, rad, i)) break;
+                }
+            }
+            isl[i * 3] = x;
+            isl[i * 3 + 1] = y;
+            isl[i * 3 + 2] = rad;
+        }
+    }
+
+    /** A point (coarse cells) 'out' of the way from the sea's edge of the map, 'along' it. */
+    private float[] coastPoint(float along, float out) {
+        switch (side) {
+            case 0: return new float[]{out * CW, along * CW};
+            case 1: return new float[]{(1 - out) * CW, along * CW};
+            case 2: return new float[]{along * CW, out * CW};
+            default: return new float[]{along * CW, (1 - out) * CW};
+        }
+    }
+
+    private boolean clearOf(float x, float y, float rad, int upTo) {
+        for (int j = 0; j < upTo; j++) {
+            float dx = x - isl[j * 3], dy = y - isl[j * 3 + 1], min = rad + isl[j * 3 + 2] + 0.02f * CW;
+            if (dx * dx + dy * dy < min * min) return false;
+        }
+        return true;
+    }
+
+    /** The height an island raises at coarse cell (cx, cy): a dome with a shore made ragged by the terrain's own noise. */
+    private float islandHeight(float cx, float cy, float base) {
+        float h = -1;
+        for (int j = 0; j < isl.length; j += 3) {
+            float dx = cx - isl[j], dy = cy - isl[j + 1], rad = isl[j + 2];
+            float d2 = dx * dx + dy * dy, lim = rad * 1.5f;
+            if (d2 > lim * lim) continue;
+            float t = 1 - (float) Math.sqrt(d2) / rad + base * 0.9f;
+            if (t <= -0.4f) continue;
+            float v = t > 0 ? 0.08f + Math.min(1, t) * 0.5f + base * 0.3f : t * 0.4f;
+            h = Math.max(h, v);
+        }
+        return h;
+    }
+
     private float hAt(int cx, int cy) {
         return hgt[clamp(cy, 0, CW - 1) * CW + clamp(cx, 0, CW - 1)];
     }
 
     private void rivers() {
         int mains = preset == RegionGen.VALLEY ? 1 : preset == RegionGen.LAKES ? 2 : preset == RegionGen.HIGHLANDS ? 1 : rng.range(1, 2);
+        if (archipelago) mains = 0; // islands have streams, not rivers
         for (int i = 0; i < mains; i++) {
             float x, y, dx, dy;
             float width = preset == RegionGen.VALLEY && i == 0 ? rng.range(56f, 72f) : rng.range(26f, 40f);
@@ -629,7 +721,7 @@ public final class NationGen {
         for (int[] p : pairs) {
             Region.Settlement a = n.settlements.get(p[0]), b = n.settlements.get(p[1]);
             int[] path = gridSearch(secAt(a.cx, a.cy), secAt(b.cx, b.cy), a.id, b.id, MODE_ROAD, 400000);
-            if (path == null) continue;
+            if (path == null || seaRun(path) > SEA_BRIDGE) continue; // across open sea: a ferry, not a highway
             int[] rec = Arrays.copyOf(path, path.length + 2);
             rec[path.length] = a.id;
             rec[path.length + 1] = b.id;
@@ -708,6 +800,42 @@ public final class NationGen {
         return d;
     }
 
+    /**
+     * Landmasses on the sector grid: land, and water within half a bridge's reach of it, joined; two places in
+     * different ones are parted by open sea (a ferry's crossing). Searches for roads and railways keep to one.
+     */
+    private int[] mass;
+
+    private void landmasses() {
+        int ns = SW * SW;
+        boolean[] land = new boolean[ns];
+        for (int i = 0; i < ns; i++) land[i] = cWater[i] < 12;
+        int[] d = distanceField(land);
+        mass = new int[ns];
+        Arrays.fill(mass, -1);
+        int[] q = new int[ns];
+        int label = 0;
+        for (int i = 0; i < ns; i++) {
+            if (mass[i] >= 0 || d[i] > SEA_BRIDGE / 2) continue;
+            int h = 0, t = 0;
+            q[t++] = i;
+            mass[i] = label;
+            while (h < t) {
+                int c = q[h++], cx = c % SW, cy = c / SW;
+                for (int k = 0; k < 8; k++) {
+                    int x = cx + DX[k], y = cy + DY[k];
+                    if (x < 0 || y < 0 || x >= SW || y >= SW) continue;
+                    int m = y * SW + x;
+                    if (mass[m] < 0 && d[m] <= SEA_BRIDGE / 2) {
+                        mass[m] = label;
+                        q[t++] = m;
+                    }
+                }
+            }
+            label++;
+        }
+    }
+
     private int[] waterDist() {
         boolean[] w = new boolean[SW * SW];
         for (int i = 0; i < w.length; i++) w[i] = cWater[i] >= 3;
@@ -715,7 +843,7 @@ public final class NationGen {
     }
 
     private void placeTowns() {
-        int towns = Math.round(50 * scaleArea());
+        int towns = Math.round(50 * scaleArea() * (biome == Data.B_DESERT ? 0.6f : biome == Data.B_FROZEN ? 0.8f : 1));
         int[] pops = new int[towns];
         for (int i = 0; i < towns; i++) pops[i] = (int) (5000 * Math.pow(8, Math.pow(rng.nextFloat(), 1.6)));
         Arrays.sort(pops);
@@ -732,7 +860,8 @@ public final class NationGen {
                 if (lf < 0.75f) continue;
                 int s = secAt(x, y);
                 float dRoad = road[s] * sectKm, dWater = water[s] * sectKm;
-                float score = lf + (dWater < 2.5f ? 0.45f : 0) + (dRoad < 3f ? 0.6f * (1 - dRoad / 3f) : 0)
+                float wet = biome == Data.B_DESERT ? (dWater < 2f ? 1.6f : -1.2f) : dWater < 2.5f ? 0.45f : 0; // the desert's towns keep to the water
+                float score = lf + wet + (dRoad < 3f ? 0.6f * (1 - dRoad / 3f) : 0)
                         - (hgt[cellAt(x, y)] > 0.75f ? 0.4f : 0) + rng.nextFloat() * 0.45f;
                 if (score > best) {
                     best = score;
@@ -797,7 +926,7 @@ public final class NationGen {
     }
 
     private void placeVillages() {
-        int villages = Math.round(250 * scaleArea());
+        int villages = Math.round(250 * scaleArea() * (biome == Data.B_DESERT ? 0.45f : biome == Data.B_FROZEN ? 0.7f : 1));
         int[] pops = new int[villages];
         for (int i = 0; i < villages; i++) pops[i] = (int) (300 * Math.pow(2500 / 300.0, Math.pow(rng.nextFloat(), 1.3)));
         Arrays.sort(pops);
@@ -816,7 +945,7 @@ public final class NationGen {
                 float lf = landFrac(x, y, rad + 32);
                 if (lf < 0.8f) continue;
                 int s = secAt(x, y);
-                float score = lf + (water[s] * sectKm < 1.5f ? 0.35f : 0) + (road[s] * sectKm < 2f ? 0.3f : 0)
+                float score = lf + (water[s] * sectKm < 1.5f ? (biome == Data.B_DESERT ? 1.5f : 0.35f) : biome == Data.B_DESERT ? -1f : 0) + (road[s] * sectKm < 2f ? 0.3f : 0)
                         + (townD[s] * sectKm < 9f ? 0.25f : 0) - (hgt[cellAt(x, y)] > 0.8f ? 0.5f : 0) + rng.nextFloat() * 0.5f;
                 if (score > best) {
                     best = score;
@@ -2125,6 +2254,8 @@ public final class NationGen {
         gKey[hn] = 0;
         int ex = goal >= 0 ? goal % SW : 0, ey = goal >= 0 ? goal / SW : 0;
         float hw = mode == MODE_RAIL ? 1.1f : 0.9f;
+        int own = mass[start];
+        if (goal >= 0 && own != mass[goal]) return null; // across open sea
         int found = -1, expanded = 0;
         while (hn > 0) {
             int c = gHeap[1];
@@ -2152,7 +2283,7 @@ public final class NationGen {
                 int nx = cx + DX[d], ny = cy + DY[d];
                 if (nx < 0 || ny < 0 || nx >= SW || ny >= SW) continue;
                 int ni = ny * SW + nx;
-                if (gClosed[ni] == gCur) continue;
+                if (gClosed[ni] == gCur || mass[ni] != own) continue;
                 float ng = gG[c] + cellCost(ni, sa, sb, mode) * (d >= 4 ? 1.414f : 1f);
                 if (gStamp[ni] != gCur || ng < gG[ni]) {
                     gStamp[ni] = gCur;
@@ -2342,7 +2473,7 @@ public final class NationGen {
             int from = siteKind ? s.edgeNodes.get(0) : s.hubNode;
             int start = secAt(roads.nx[from] / 16, roads.ny[from] / 16);
             int[] path = gridSearch(start, -1, s.id, -1, MODE_ROAD, 60000);
-            if (path == null) continue;
+            if (path == null || seaRun(path) > SEA_BRIDGE) continue; // an island: joined later, by ferry
             int i0 = 0;
             if (!siteKind) {
                 while (i0 < path.length - 1 && n.secSettlement[path[i0]] == s.id) i0++;
@@ -2407,7 +2538,7 @@ public final class NationGen {
             }
             if (from == null) continue;
             int[] path = gridSearch(secAt(bx, by), secAt(from.cx, from.cy), -1, from.id, MODE_ROAD, 400000);
-            if (path == null) continue;
+            if (path == null || seaRun(path) > SEA_BRIDGE) continue;
             int entry = roads.addNode(bx * 16 + 8, by * 16 + 8, -1);
             List<Integer> laid = layRoad(roads, cellPoints(path, 0, path.length - 1), entry, from.hubNode, RoadGraph.HIGHWAY, 3.5f * 16, 128, hwNodeAt, (short) -1);
             interchanges(laid);
@@ -2416,60 +2547,158 @@ public final class NationGen {
         }
     }
 
+    /** Sectors of open water (most of a sector wet) a road may bridge in a row: 2 km. Beyond, a ferry crosses. */
+    private static final int SEA_BRIDGE = 8;
+
+    /** The longest run of mostly-wet sectors along a path. */
+    private int seaRun(int[] path) {
+        int run = 0, best = 0;
+        for (int c : path) {
+            run = cWater[c] >= 12 ? run + 1 : 0;
+            best = Math.max(best, run);
+        }
+        return best;
+    }
+
+    /** Tiles of water along the straight line from a to b (sampled every 8 tiles). */
+    private float wetAlong(float ax, float ay, float bx, float by) {
+        float len = (float) Math.hypot(bx - ax, by - ay), wet = 0;
+        int steps = Math.max(1, (int) (len / 8));
+        for (int i = 0; i < steps; i++) {
+            float t = (i + 0.5f) / steps;
+            if (Nation.wet(n.coverAt((int) (ax + (bx - ax) * t), (int) (ay + (by - ay) * t)))) wet += len / steps;
+        }
+        return wet;
+    }
+
+    /**
+     * A ferry from junction a (an island's) to junction b: terminals on the two shores where the straight crossing
+     * leaves and reaches land, each joined to its junction by road. Returns false if there is no clear crossing.
+     */
+    private boolean ferry(int a, int b) {
+        float ax = roads.nx[a] / 16, ay = roads.ny[a] / 16, bx = roads.nx[b] / 16, by = roads.ny[b] / 16;
+        float len = (float) Math.hypot(bx - ax, by - ay);
+        int steps = Math.max(2, (int) (len / 6));
+        int firstWet = -1, lastWet = -1;
+        for (int i = 0; i <= steps; i++) {
+            float t = i / (float) steps;
+            if (Nation.wet(n.coverAt((int) (ax + (bx - ax) * t), (int) (ay + (by - ay) * t)))) {
+                if (firstWet < 0) firstWet = i;
+                lastWet = i;
+            }
+        }
+        if (firstWet <= 0 || lastWet >= steps) return false;
+        float ta = (firstWet - 1) / (float) steps, tb = (lastWet + 1) / (float) steps;
+        int sa = roads.nset[a], sb = roads.nset[b];
+        int pa = roads.addNode((ax + (bx - ax) * ta) * 16 + 8, (ay + (by - ay) * ta) * 16 + 8, sa);
+        int pb = roads.addNode((ax + (bx - ax) * tb) * 16 + 8, (ay + (by - ay) * tb) * 16 + 8, sb);
+        for (int[] end : new int[][]{{a, pa}, {b, pb}}) {
+            List<float[]> pts = new ArrayList<float[]>();
+            pts.add(new float[]{roads.nx[end[0]] / 16, roads.ny[end[0]] / 16});
+            pts.add(new float[]{roads.nx[end[1]] / 16, roads.ny[end[1]] / 16});
+            layRoad(roads, pts, end[0], end[1], RoadGraph.AVENUE, 1.5f * 16, 48, hwNodeAt, (short) -2);
+        }
+        n.ferries.add(new int[]{pa, pb, sa, sb});
+        return true;
+    }
+
     /** Joins every piece of road cut off from the capital (an island of streets across a river) to the nearest piece that isn't. */
     private void joinIslands() {
         int nn = roads.nodeCount;
         int[] parent = new int[nn];
         for (int i = 0; i < nn; i++) parent[i] = i;
         for (int e = 0; e < roads.edgeCount; e++) union(parent, roads.ea[e], roads.eb[e]);
-        int main = find(parent, n.capital().hubNode);
-        // the main network's junctions in a coarse grid, to find the nearest quickly
+        // every junction that may take a link (not inside a block, not on the water), in a coarse grid
         int cell = 256, gw = W / cell + 1;
+        boolean[] ok = new boolean[nn], dry = new boolean[nn];
         int[] cnt = new int[gw * gw + 1];
-        for (int i = 0; i < nn; i++) if (find(parent, i) == main && !inBlock(i)) cnt[gcell(i, cell, gw)]++;
+        for (int i = 0; i < nn; i++) {
+            dry[i] = !Nation.wet(n.coverAt((int) (roads.nx[i] / 16), (int) (roads.ny[i] / 16)));
+            ok[i] = dry[i] && !inBlock(i);
+            if (ok[i]) cnt[gcell(i, cell, gw)]++;
+        }
+        int[] cellComp = new int[gw * gw];
         int[] start = new int[gw * gw + 1];
         for (int i = 0; i < gw * gw; i++) start[i + 1] = start[i] + cnt[i];
         int[] list = new int[start[gw * gw]];
         int[] fill = Arrays.copyOf(start, gw * gw);
-        for (int i = 0; i < nn; i++) if (find(parent, i) == main && !inBlock(i)) list[fill[gcell(i, cell, gw)]++] = i;
-        // one link per cut-off piece: from its junction nearest to the main network
+        for (int i = 0; i < nn; i++) if (ok[i]) list[fill[gcell(i, cell, gw)]++] = i;
+        // first the pieces join their neighbours over land (or a river), nearest first, round by round; then what
+        // is left across open water joins the capital's network by ferry
         int[] bestFrom = new int[nn], bestTo = new int[nn];
         float[] bestD = new float[nn];
-        Arrays.fill(bestD, Float.MAX_VALUE);
-        Arrays.fill(bestFrom, -1);
-        for (int i = 0; i < nn; i++) {
-            int r = find(parent, i);
-            if (r == main) continue;
-            float x = roads.nx[i] / 16, y = roads.ny[i] / 16;
-            if (inBlock(i)) continue;
-            int gx = (int) (x / cell), gy = (int) (y / cell);
-            // rings outward until something is found, then one ring more (a nearer junction may lie just beyond)
-            int stopAt = Integer.MAX_VALUE;
-            for (int ring = 0; ring <= gw && ring <= stopAt; ring++) {
-                if (ring >= 2 && (ring - 1f) * cell * (ring - 1f) * cell > bestD[r]) break; // nothing nearer out there
-                boolean any = false;
-                for (int by = gy - ring; by <= gy + ring; by++)
-                    for (int bx = gx - ring; bx <= gx + ring; bx++) {
-                        if (Math.max(Math.abs(bx - gx), Math.abs(by - gy)) != ring || bx < 0 || by < 0 || bx >= gw || by >= gw) continue;
-                        int b = by * gw + bx;
-                        for (int k = start[b]; k < start[b + 1]; k++) {
-                            int m = list[k];
-                            any = true;
-                            float ddx = roads.nx[m] / 16 - x, ddy = roads.ny[m] / 16 - y, d = ddx * ddx + ddy * ddy;
-                            if (d < bestD[r]) {
-                                bestD[r] = d;
-                                bestFrom[r] = i;
-                                bestTo[r] = m;
+        for (int round = 0; round < 8; round++) {
+            boolean last = round == 7;
+            int main = find(parent, n.capital().hubNode);
+            Arrays.fill(bestD, Float.MAX_VALUE);
+            Arrays.fill(bestFrom, -1);
+            // each cell's one piece (-1 none, -2 more than one), so a search skips cells of its own piece at once
+            for (int b = 0; b < gw * gw; b++) {
+                int c = -1;
+                for (int k = start[b]; k < start[b + 1] && c != -2; k++) {
+                    int rm = find(parent, list[k]);
+                    c = c == -1 || c == rm ? rm : -2;
+                }
+                cellComp[b] = c;
+            }
+            RoadGraph.LongIntMap tried = new RoadGraph.LongIntMap(4096);
+            for (int i = 0; i < nn; i++) {
+                int r = find(parent, i);
+                if (r == main || !dry[i]) continue;
+                float x = roads.nx[i] / 16, y = roads.ny[i] / 16;
+                int gx = (int) (x / cell), gy = (int) (y / cell);
+                // one search for each piece in each cell (its junctions there would find much the same)
+                long key = ((long) r << 32) | (gy * gw + gx);
+                if (tried.get(key) >= 0) continue;
+                tried.put(key, 1);
+                int stopAt = Integer.MAX_VALUE;
+                for (int ring = 0; ring <= gw && ring <= stopAt; ring++) {
+                    if (ring >= 2 && (ring - 1f) * cell * (ring - 1f) * cell > bestD[r]) break;
+                    boolean any = false;
+                    for (int by = gy - ring; by <= gy + ring; by++)
+                        for (int bx = gx - ring; bx <= gx + ring; bx++) {
+                            if (Math.max(Math.abs(bx - gx), Math.abs(by - gy)) != ring || bx < 0 || by < 0 || bx >= gw || by >= gw) continue;
+                            int b = by * gw + bx, cc = cellComp[b];
+                            if (cc == -1 || cc == r || last && cc != -2 && cc != main) continue;
+                            for (int k = start[b]; k < start[b + 1]; k++) {
+                                int m = list[k], rm = find(parent, m);
+                                if (rm == r || last && rm != main) continue;
+                                any = true;
+                                float ddx = roads.nx[m] / 16 - x, ddy = roads.ny[m] / 16 - y, d = ddx * ddx + ddy * ddy;
+                                if (d < bestD[r]) {
+                                    bestD[r] = d;
+                                    bestFrom[r] = i;
+                                    bestTo[r] = m;
+                                }
                             }
                         }
-                    }
-                if (any && stopAt == Integer.MAX_VALUE) stopAt = ring + 1;
+                    if (any && stopAt == Integer.MAX_VALUE) stopAt = ring + 1;
+                }
             }
-        }
-        for (int r = 0; r < nn; r++) {
-            if (bestFrom[r] < 0) continue;
-            int e = roads.addEdge(bestFrom[r], bestTo[r], RoadGraph.AVENUE, 2.5f * 16);
-            if (e >= 0) roads.ebridge[e] = crossesWater(roads, bestFrom[r], bestTo[r]);
+            boolean joined = false;
+            for (int r = 0; r < nn; r++) {
+                if (bestFrom[r] < 0) continue;
+                int a = bestFrom[r], b = bestTo[r];
+                if (find(parent, a) == find(parent, b)) continue;
+                boolean sea = wetAlong(roads.nx[a] / 16, roads.ny[a] / 16, roads.nx[b] / 16, roads.ny[b] / 16) > SEA_BRIDGE * Nation.SECT;
+                if (sea && !last) continue; // only once nothing nearer is left
+                if (sea) {
+                    if (!ferry(a, b)) {
+                        // no clear crossing for a ferry (a lake's shore too tangled): a long bridge, then
+                        int e = roads.addEdge(a, b, RoadGraph.AVENUE, 2.5f * 16);
+                        if (e >= 0) roads.ebridge[e] = true;
+                    }
+                    union(parent, a, b);
+                    // (the ferry joins them for the purpose of joining, not by road)
+                    joined = true;
+                    continue;
+                }
+                int e = roads.addEdge(a, b, RoadGraph.AVENUE, 2.5f * 16);
+                if (e >= 0) roads.ebridge[e] = crossesWater(roads, a, b);
+                union(parent, a, b);
+                joined = true;
+            }
+            if (!joined && !last) round = 6; // straight to the ferries
         }
     }
 
@@ -2658,7 +2887,7 @@ public final class NationGen {
         // farmland: lowland open country, most of all round the towns
         boolean[] towns = new boolean[SW * SW];
         for (int c = 0; c < SW * SW; c++) towns[c] = n.built(c);
-        final int[] td = distanceField(towns);
+        final int[] td = distanceField(towns), wd = waterDist();
         final float sectKm = Nation.SECT / Nation.KM;
         rows(CW, new Rows() {
             public void row(int y) {
@@ -2671,6 +2900,10 @@ public final class NationGen {
                     float f = bilerp(farmMid, farmM, (x + 0.5f) / 2, (y + 0.5f) / 2);
                     float v = f + near * 0.55f + (0.55f - h) * 0.9f - Math.max(0, h - 0.62f) * 3; // high ground stays pasture and wood
                     if (k == Nation.C_FOREST) v -= 0.45f - near * 0.3f;
+                    float dw = wd[(y / 4) * SW + x / 4] * sectKm;
+                    if (biome == Data.B_DESERT) v = dw < 1.6f ? v + 0.3f : -1; // irrigated, along the water only
+                    else if (biome == Data.B_FROZEN) v -= 0.35f; // a short summer: a few fields near the towns
+                    else if (biome == Data.B_SWAMP) v -= 0.15f;
                     if (v > 0.32f) n.cover[i] = Nation.C_FARM;
                 }
             }
