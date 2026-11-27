@@ -771,7 +771,7 @@ public final class Vehicles implements ActiveSet.Paged {
         if (spd[v] < 2) {
             stuck[v] += dt;
             // (waiting for a junction's box isn't being stuck: the wait counts towards going next)
-            if (stuck[v] > 3.5f && why[v] != 6 && (SQ_OLD || squeezeOk(v, ldr))) {
+            if (stuck[v] > 3.5f && why[v] != 6) {
                 // waited long enough: squeeze past whatever is there
                 ghost[v] = 2.5f;
                 stuck[v] = 0;
@@ -889,21 +889,7 @@ public final class Vehicles implements ActiveSet.Paged {
         return a;
     }
 
-    /**
-     * May v (stopped a while) squeeze past what holds it up? Past something standing in the road (parked, on scene,
-     * a wreck), or something driving that is itself held up by more than the queue (nose to nose, or stuck a long
-     * time); never just past the queue in front (that put cars side by side in one lane, and they then held each
-     * other up when they merged back).
-     */
-    private boolean squeezeOk(int v, int o) {
-        if (o < 0 || state[o] != V_DRIVE) return true;
-        // is the one in front only queueing itself (worked out from where everyone is: nothing here is saved)?
-        float lim = traffic(o, (float) Math.cos(head[o]), (float) Math.sin(head[o]), type(o));
-        if (lim < 2 && leader != v) return stuck[v] > 12;
-        return stuck[v] > 6;
-    }
-
-    /** The vehicle whose room set traffic()'s last answer. */
+    /** The vehicle whose room set traffic()'s last answer (for probes). */
     private int leader;
 
     /** The speed allowed by whoever is in front. */
@@ -919,23 +905,15 @@ public final class Vehicles implements ActiveSet.Paged {
                     if (o == v) continue;
                     float dx = x[o] - x[v], dy = y[o] - y[v];
                     float along = dx * fx + dy * fy, lat = Math.abs(dx * fy - dy * fx);
+                    float gap = (t.length + type(o).length) * 0.5f + 6;
                     // exactly alongside (started from the same place): the later one waits
                     if (along == 0 && o < v) along = 0.01f;
-                    if (along <= 0 || along >= t.length + 30 + 6 + maxLength() * 0.5f) continue;
-                    // in my way: within my half width of its footprint across my heading (turned as it is turned:
-                    // a car at an angle in front is wider across my path and nearer along it), so I slow for whatever
-                    // I'd run into instead of driving on until the footprints touch and both stop
-                    Content.VType to = type(o);
-                    float cr = (float) Math.cos(head[o]) * fx + (float) Math.sin(head[o]) * fy;
-                    float sr = (float) Math.sqrt(Math.max(0, 1 - cr * cr));
-                    float gap = TR_OLD ? (t.length + to.length) * 0.5f + 6 : t.length * 0.5f + to.length * 0.5f * Math.abs(cr) + to.width * 0.5f * sr + 6;
-                    if (along >= gap + 30) continue;
-                    float across = TR_OLD ? (t.width + to.width) * 0.5f - 1 : t.width * 0.5f + to.length * 0.5f * sr + to.width * 0.5f * Math.abs(cr) + 1;
-                    if (lat < Math.max(11, across)) {
+                    if (along > 0 && along < gap + 30 && lat < Math.max(11, (t.width + type(o).width) * 0.5f - 1)) {
                         float l = Math.max(0, (along - gap) * 3);
-                        // the room it makes: only as fast as it moves away from me (not at all when it comes my way)
+                        // the room it makes: only as fast as it moves away from me (one coming my way, or crossing in
+                        // front, makes none: before, a car drove on at the other's speed straight at it)
                         if (state[o] == V_DRIVE) {
-                            float away = spd[o] * cr;
+                            float away = spd[o] * ((float) Math.cos(head[o]) * fx + (float) Math.sin(head[o]) * fy);
                             if (away > 0) l = Math.max(l, Math.min(away, l + away));
                         }
                         if (l < limit) leader = o;
@@ -1123,9 +1101,6 @@ public final class Vehicles implements ActiveSet.Paged {
     private boolean[] boxPrio = new boolean[16];
     /** Per box: does it have a sharp pair of roads (and so hold cars back by itself)? */
     private boolean[] boxAcute = new boolean[16];
-    /** Experiment switch: every junction holds cars back, not only acute ones and held ones. */
-    static boolean gateAll = Boolean.getBoolean("zcs.gateAll");
-    static final boolean SQ_OLD = Boolean.getBoolean("zcs.sqOld"), TR_OLD = Boolean.getBoolean("zcs.trOld");
     /** The junctions held by traffic officers this step (for probes, tests and the picture). */
     public int[] heldNode = new int[8];
     public int heldN;
@@ -1426,8 +1401,10 @@ public final class Vehicles implements ActiveSet.Paged {
      * at: unlimited once in the box, or when nobody in it goes a way that crosses v's and nobody whose way crosses
      * v's has waited longer at its edge (an emergency vehicle waits only for those in the box).
      */
+    static final boolean NOBOX = Boolean.getBoolean("zcs.noBox");
+
     private float boxGate(int v, int b, int e, int e2, float dB) {
-        if (e < 0) return Float.MAX_VALUE;
+        if (e < 0 || NOBOX) return Float.MAX_VALUE;
         int k = box(b);
         if (k < 0) return Float.MAX_VALUE;
         RoadGraph g = w.r.roads;
@@ -1472,7 +1449,7 @@ public final class Vehicles implements ActiveSet.Paged {
                 heldForPhase++;
                 return stop;
             }
-        } else if (held < 0 && !boxAcute[k] && !gateAll) return Float.MAX_VALUE;
+        } else if (held < 0 && !boxAcute[k]) return Float.MAX_VALUE;
         int l2 = e2 >= 0 ? localEdge(g, b, e2) : -1;
         int m = li * 8 + l2 + 1;
         long conf = boxConflicts(k)[m];

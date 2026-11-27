@@ -364,11 +364,16 @@ public final class Services extends Module {
         // people trapped in streets the dead hold, where it's being watched: lifted out by air
         if (!rescueOn) return;
         int s = trappedSector(true);
-        if (s < 0) return;
+        if (s >= 0) airRescue(s);
+    }
+
+    /** A helicopter sent to lift out the people trapped in sector s; false if none is free or there's nowhere to land. */
+    private boolean airRescue(int s) {
+        Vehicles vh = w.veh;
         int v = nearestHeli(w.sec.cx(s), w.sec.cy(s));
-        if (v < 0) return;
+        if (v < 0) return false;
         float[] lz = landing(w.sec.cx(s), w.sec.cy(s), 40, 320, s * 13L + 11);
-        if (lz == null) return;
+        if (lz == null) return false;
         AirTask a = new AirTask();
         a.v = v;
         a.uid = vh.uid[v];
@@ -383,6 +388,7 @@ public final class Services extends Module {
         vh.driveTo(v, a.px, a.py, 0);
         air.add(a);
         w.news.radio("Rescue: a helicopter is going in for people trapped" + place(s), lz[0], lz[1], News.COMMAND);
+        return true;
     }
 
     /** A watched sector whose people are trapped by the dead (and no rescue on its way to it), or -1. */
@@ -394,7 +400,10 @@ public final class Services extends Module {
             int z = sec.zIn[s] + w.sp.secZ[s];
             if (sec.popIn[s] < 12 || z < Math.max(25, sec.popIn[s] / 3)) continue;
             boolean going = false;
-            for (AirTask a : air) if (a.sector == s) going = true;
+            int flying = 0;
+            for (AirTask a : air) if (a.sector == s) flying++;
+            // (on a national map a big street gets more than one helicopter: one lifts a dozen)
+            going = flying >= (byAir && w.national ? Math.min(3, 1 + sec.popIn[s] / 60) : 1);
             for (Rescue r : rescues) if (r.sector == s) going = true;
             if (going) continue;
             if (z > bz) {
@@ -482,7 +491,8 @@ public final class Services extends Module {
                     } else {
                         // people come out of the buildings to it, a few at a time, while the dead keep off
                         int s = a.sector;
-                        boolean dead = w.sp.zombiesNear(e, vh.x[v], vh.y[v], 70, 1) > 0;
+                        // (on a national map it waits out a stray one or two: the street it came for is full of them)
+                        boolean dead = w.national ? w.sp.zombiesNear(e, vh.x[v], vh.y[v], 50, 3) >= 3 : w.sp.zombiesNear(e, vh.x[v], vh.y[v], 70, 1) > 0;
                         int seats = vh.type(v).seats;
                         for (int j = 0; j < 3 && !dead && vh.crewN[v] < seats; j++) {
                             int i = fromCount(s, vh.x[v] + (j - 1) * 8, vh.y[v] + 10, j * 7L + a.uid);
@@ -1156,6 +1166,10 @@ public final class Services extends Module {
                 depot = f;
             }
         }
+        // on a national map the station and the depot are often kilometres off and the bus comes too late: a
+        // helicopter goes instead when they are further than rescueRoadMax (or there are none in the town)
+        if (airOn && w.rule("rescueByAir", 0) > 0
+                && (police == null || depot == null || Math.max(bp, bd) > w.rule("rescueRoadMax", 0)) && airRescue(s)) return;
         if (police == null || depot == null) return;
         // a building door in that street, the closest to the middle with a road near it
         float[] door = null;
@@ -1212,7 +1226,16 @@ public final class Services extends Module {
             }
             int v = r.bus;
             if (r.phase == 0) {
-                boolean there = (vh.state[v] == Vehicles.V_ARRIVED || vh.arrived(v)) && dist(vh.x[v], vh.y[v], r.x, r.y) < 320;
+                boolean stopped = vh.state[v] == Vehicles.V_ARRIVED || vh.arrived(v);
+                // (on a national map the people walk up to 150 m to it: its place at the kerb can be that far)
+                boolean there = stopped && dist(vh.x[v], vh.y[v], r.x, r.y) < (w.national ? 600 : 320);
+                if (!there && w.national && vh.state[v] == Vehicles.V_ARRIVED) {
+                    // stopped short (it gave up in a jam, or pulled over): on to the door again, unless that is as near
+                    // as the roads go (then the people walk to it)
+                    int n = w.r.roads.nearestNode(r.x, r.y, 1600);
+                    if (n >= 0 && dist(vh.x[v], vh.y[v], w.r.roads.nx[n], w.r.roads.ny[n]) < 260) there = true;
+                    else if (!vh.driveTo(v, r.x, r.y, 0)) there = true;
+                }
                 if (!there) continue;
                 vh.halt(v);
                 boolean held = sq != null && sq.alive && w.sp.zombiesNear(e, vh.x[v], vh.y[v], 90, 1) == 0;

@@ -67,6 +67,41 @@ public final class ScaleProbe {
             }
             w.shutdown();
         }
+        if (what.equals("rescue")) {
+            // ScaleProbe rescue [size] [seed] [cases]: people trapped by the dead in streets of the capital (from its centre
+            // out) and of other towns, each in a fresh game watched at 1x: who goes, when they get there, how many come out
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            int seed = a.length > 2 ? Integer.parseInt(a[2]) : 7;
+            int cases = a.length > 3 ? Integer.parseInt(a[3]) : 8;
+            int ok = 0, carried = 0, trapped0 = 0;
+            for (int q = 0; q < cases; q++) ok += rescueCase(c, size, seed, q, cases) ? 1 : 0;
+            System.out.printf("rescues that got people out: %d of %d%n", ok, cases);
+        }
+        if (what.equals("rails")) {
+            // ScaleProbe rails [size] [seed]: how near the railways come to each city's centre, and its stations
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            World w = Setup.newGame(c, size, RegionGen.COAST, a.length > 2 ? Integer.parseInt(a[2]) : 7, c.scenario("sandbox"), 2);
+            RoadGraph g = w.r.rails;
+            for (Region.Settlement s : w.r.settlements) {
+                if (s.kind != Region.S_CITY && !(s.kind == Region.S_TOWN && s.residents > 40000)) continue;
+                float cx = s.cx * 16f, cy = s.cy * 16f, best = Float.MAX_VALUE;
+                for (int e = 0; e < g.edgeCount; e++) {
+                    if (!g.ealive[e]) continue;
+                    float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
+                    float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                    float t = l2 <= 0 ? 0 : Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / l2));
+                    best = Math.min(best, (float) Math.hypot(ax + dx * t - cx, ay + dy * t - cy));
+                }
+                int stations = 0;
+                float st = Float.MAX_VALUE;
+                for (Region.Facility f : w.r.facilities)
+                    if (f.kind == Region.F_STATION && f.settlement == s.id) { stations++; st = Math.min(st, (float) Math.hypot(f.x - cx, f.y - cy)); }
+                System.out.printf("%-20s %7d people: nearest railway %.1f km from the centre, %d stations (nearest %.1f km)%n", s.name, s.residents, best / 4000, stations, st / 4000);
+            }
+            w.shutdown();
+        }
         if (what.equals("nodes")) {
             // the road graph round a point: ScaleProbe nodes size x y radius
             Content c = Content.load(new FileInputStream("assets/content.ini"));
@@ -345,6 +380,8 @@ public final class ScaleProbe {
                 }
             if (acute[n]) acuteN++;
         }
+        int[] acuteList = new int[acuteN];
+        for (int n = 0, q = 0; n < g.nodeCount; n++) if (acute[n]) acuteList[q++] = n;
         Vehicles v = w.veh;
         long drive = 0, stopped = 0, stoppedAcute = 0, overlap = 0, policeStopped = 0, policeDrive = 0, jam = 0;
         double spdSum = 0;
@@ -425,8 +462,11 @@ public final class ScaleProbe {
                     int jn = g.nearestNode(v.x[i], v.y[i], 50);
                     key += jn >= 0 && g.adjStart[jn + 1] - g.adjStart[jn] >= 3 ? " @junction" : " midroad";
                     whyN.put(key, (whyN.containsKey(key) ? whyN.get(key) : 0) + 1);
-                    int n = g.nearestNode(v.x[i], v.y[i], 40);
-                    if (n >= 0 && acute[n]) {
+                    // within 150 px of an acute junction (where the lanes of its sharp pair lie over each other)
+                    int n = -1;
+                    for (int q = 0; q < acuteN && n < 0; q++)
+                        if (Math.abs(g.nx[acuteList[q]] - v.x[i]) < 150 && Math.abs(g.ny[acuteList[q]] - v.y[i]) < 150) n = acuteList[q];
+                    if (n >= 0) {
                         stoppedAcute++;
                         hot.put(n, (hot.containsKey(n) ? hot.get(n) : 0) + 1);
                     }
@@ -448,6 +488,83 @@ public final class ScaleProbe {
             for (java.util.Map.Entry<String, Integer> en : whyN.entrySet())
                 if (en.getValue() * 200 >= stopped) System.out.printf("    %5.1f%%  %s%n", 100.0 * en.getValue() / stopped, en.getKey());
         w.shutdown();
+    }
+
+    /** One trapped street (case q of n: the capital at q * 2.5 km from its centre for the first half, the other towns after). */
+    static boolean rescueCase(Content c, int size, int seed, int q, int n) throws Exception {
+        World w = Setup.newGame(c, size, RegionGen.COAST, seed, c.scenario("sandbox"), 2);
+        Region.Settlement ct = w.r.city();
+        float want = q * 2500f;
+        Region.Settlement in = ct;
+        if (q >= n / 2) {
+            // the (q - n/2)-th biggest other town
+            java.util.List<Region.Settlement> towns = new java.util.ArrayList<Region.Settlement>();
+            for (Region.Settlement s : w.r.settlements) if (s != ct && (s.kind == Region.S_CITY || s.kind == Region.S_TOWN)) towns.add(s);
+            java.util.Collections.sort(towns, new java.util.Comparator<Region.Settlement>() {
+                public int compare(Region.Settlement x, Region.Settlement y) { return y.residents - x.residents; }
+            });
+            in = towns.get(Math.min(towns.size() - 1, (q - n / 2) * 3));
+            want = 0;
+        }
+        int s = -1;
+        float bd = Float.MAX_VALUE;
+        for (int k = 0; k < w.sec.n; k++) {
+            if (w.sec.settlement[k] != in.id || w.sec.popIn[k] < 120 || w.sec.popIn[k] > 1500) continue;
+            float d = Math.abs((float) Math.hypot(w.sec.cx(k) - in.cx * 16f, w.sec.cy(k) - in.cy * 16f) - want);
+            if (d < bd) {
+                bd = d;
+                s = k;
+            }
+        }
+        if (s < 0) {
+            w.shutdown();
+            return false;
+        }
+        float x = w.sec.cx(s), y = w.sec.cy(s);
+        w.camX0 = x - 1000; w.camX1 = x + 1000; w.camY0 = y - 1800; w.camY1 = y + 1800;
+        w.camDetail = true;
+        for (int k = 0; k < 20; k++) w.step();
+        int people0 = w.sec.popIn[s];
+        w.sec.zIn[w.sec.touch(s)] += Math.max(40, people0 / 2);
+        float sent = -1, there = -1;
+        String how = "nobody";
+        float nearest = Float.MAX_VALUE;
+        for (Region.Facility f : w.r.facilities)
+            if (f.kind == Region.F_POLICE && f.settlement == in.id) nearest = Math.min(nearest, (float) Math.hypot(f.x - x, f.y - y));
+        int lifted0 = w.services.lifted, road0 = w.services.rescuedTotal;
+        double t0 = w.time;
+        for (int k = 0; k < 20 * 300; k++) {
+            w.step();
+            float t = (float) (w.time - t0);
+            if (System.getenv("RDBG") != null && k % 200 == 0) {
+                for (Services.Rescue r : w.services.rescues) {
+                    Squads.Squad sq = r.squad >= 0 ? w.sq.get(r.squad) : null;
+                    System.out.printf("    t %.0f road phase %d bus state %d at %.0f px from the door, spd %.1f, aboard %d; squad %s %s; dead near the bus %d, sector people %d dead %d%n", t, r.phase,
+                            w.veh.state[r.bus], Math.hypot(w.veh.x[r.bus] - r.x, w.veh.y[r.bus] - r.y), w.veh.spd[r.bus], w.veh.crewN[r.bus], sq == null ? "-" : sq.alive ? "alive" : "dead",
+                            sq == null ? "" : String.format("%.0f px from the door, mode %d", Math.hypot(w.sq.where(sq)[0] - r.x, w.sq.where(sq)[1] - r.y), sq.mode),
+                            w.sp.zombiesNear(w.e, w.veh.x[r.bus], w.veh.y[r.bus], 90, 99), w.sec.popIn[s], w.sec.zIn[s] + w.sp.secZ[s]);
+                }
+                for (Services.AirTask a2 : w.services.air)
+                    System.out.printf("    t %.0f air kind %d phase %d heli state %d at %.0f px from the pickup, aboard %d; sector people %d dead %d%n", t, a2.kind, a2.phase, w.veh.state[a2.v],
+                            Math.hypot(w.veh.x[a2.v] - a2.px, w.veh.y[a2.v] - a2.py), w.veh.crewN[a2.v], w.sec.popIn[s], w.sec.zIn[s] + w.sp.secZ[s]);
+            }
+            for (Services.Rescue r : w.services.rescues)
+                if (r.sector == s) {
+                    if (sent < 0) { sent = t; how = "road"; }
+                    if (there < 0 && r.out > 0) there = t;
+                }
+            for (Services.AirTask a : w.services.air)
+                if (a.kind == Services.T_RESCUE && a.sector == s) {
+                    if (sent < 0) { sent = t; how = "air"; }
+                    if (there < 0 && w.veh.crewN[a.v] > 0) there = t;
+                }
+            if (sent >= 0 && w.services.rescues.isEmpty() && w.services.air.isEmpty() && t > 30) break;
+        }
+        int out = w.services.lifted - lifted0 + w.services.rescuedTotal - road0;
+        System.out.printf("  %-18s %4.1f km out, station %4.1f km: %d people, %s sent at %.0f s, there at %.0f s, %d carried out; left in the street %d, the dead there %d%n",
+                in.name, Math.hypot(x - in.cx * 16f, y - in.cy * 16f) / 4000, nearest / 4000, people0, how, sent, there, out, w.sec.popIn[s], w.sec.zIn[s] + w.sp.secZ[s]);
+        w.shutdown();
+        return out > 0;
     }
 
     /** The capital's centre, or a suburb of it (a lived-in sector a few km out). */
