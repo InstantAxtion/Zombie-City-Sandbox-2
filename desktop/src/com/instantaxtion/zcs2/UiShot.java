@@ -44,6 +44,10 @@ public final class UiShot {
             legibleShots();
             return;
         }
+        if (a.length > 4 && a[4].equals("people")) {
+            peopleShots();
+            return;
+        }
         if (a.length > 4 && a[4].equals("services")) {
             servicesShots();
             return;
@@ -990,6 +994,61 @@ public final class UiShot {
         System.exit(0);
     }
 
+    /** People at every zoom: a crowd, the dead, police with a marksman and a drone, soldiers. */
+    static void peopleShots() throws Exception {
+        tap("new");
+        frames(2);
+        tap("mode:0");
+        frames(1);
+        tap("scen:1"); // lab leak
+        frames(1);
+        tap("start");
+        waitPlay();
+        World w = game.world();
+        game.speedIdx = 2;
+        frames(60);
+        float cx = game.cam.cx, cy = game.cam.cy;
+        Tools.placePeople(w, w.c.unit("civilian"), 60, cx - 150, cy + 120);
+        Tools.paintZombies(w, cx + 200, cy, 150, 100, -1);
+        Squads.Squad swat = Tools.placeTemplate(w, "swat", cx, cy - 60);
+        Tools.placeTemplate(w, "rifle", cx + 40, cy + 100);
+        frames(100);
+        // the middle of the armed, and a marksman shown perched (as a held overwatch would be)
+        float ax = 0, ay = 0;
+        int na = 0, mark = -1;
+        for (int k = 0; swat != null && k < swat.n; k++) {
+            int i = swat.mem[k];
+            if (w.e.loc[i] != Ents.FREE) continue;
+            ax += w.e.x[i];
+            ay += w.e.y[i];
+            na++;
+            String id = w.unitOf(i).id;
+            if (mark < 0 && w.aai.has(i) && (id.equals("marksman") || id.equals("sniper"))) mark = i;
+        }
+        if (na > 0) {
+            cx = ax / na;
+            cy = ay / na;
+        }
+        game.paused = true;
+        float[] zs = {1.2f, 0.8f, 0.6f, 0.5f, 0.4f, 0.3f, 0.25f, 0.2f, 0.12f};
+        for (float z : zs) {
+            if (mark >= 0) w.aai.bits[mark] |= ArmedAI.B_PERCHED;
+            game.cam.cx = cx;
+            game.cam.cy = cy;
+            game.cam.zoom = z;
+            frames(3);
+            shot("P-zoom-" + z);
+        }
+        tap("legend");
+        frames(2);
+        shot("P-legend");
+        int perched = 0;
+        for (int i = 0; i < w.e.top; i++) if (w.aai.has(i) && (w.aai.bits[i] & ArmedAI.B_PERCHED) != 0) perched++;
+        System.out.println("ok people: perched " + perched + ", drones " + w.aai.droneN);
+        w.shutdown();
+        System.exit(0);
+    }
+
     static void deleteAll(File f) {
         if (f.isDirectory()) for (File c : f.listFiles()) deleteAll(c);
         f.delete();
@@ -1284,6 +1343,11 @@ public final class UiShot {
 
     static void tap(String id) {
         float[] p = game.ui.find(id);
+        if (p == null && game.reveal(id)) {
+            // an option scrolled out of its strip: bring it into view first, as a finger would
+            frames(1);
+            p = game.ui.find(id);
+        }
         if (p == null) throw new IllegalStateException("no button " + id + " on screen " + game.screen());
         game.touch(Game.DOWN, 0, p[0], p[1]);
         game.touch(Game.UP, 0, p[0], p[1]);

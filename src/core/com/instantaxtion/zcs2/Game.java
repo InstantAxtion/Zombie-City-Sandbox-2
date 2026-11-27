@@ -339,6 +339,7 @@ public final class Game {
             frames = 0;
         }
         ui.begin(g, d());
+        modalY0 = modalY1 = -1;
         if (error != null) {
             errorScreen(g);
             return;
@@ -348,7 +349,7 @@ public final class Game {
             case S_NEW: newGame(g); break;
             case S_LOADING: loading(g, dt); break;
             case S_PLAY: play(g, dt); break;
-            case S_PAUSE: play(g, 0); pause(g); if (rulesSheet) rulesSheet(g); break;
+            case S_PAUSE: play(g, 0); pause(g); if (rulesSheet) modal(0, g.height()); if (rulesSheet) rulesSheet(g); break;
             case S_SETTINGS: settingsScreen(g); break;
             case S_REPORT: report(g); break;
             case S_RADIO: radio(g); break;
@@ -358,15 +359,28 @@ public final class Game {
             case S_EDITOR: dir.editor(g); break;
             case S_TIMELAPSE: dir.timelapse(g, dt); break;
             case S_REPLAYS: dir.replays(g); break;
-            case S_PLAYERS: play(g, 0); players(g); break;
+            case S_PLAYERS: play(g, 0); players(g); modal(0, g.height()); break;
             case S_HANDOFF: handoff(g); break;
             default:
         }
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
         if (msg != null && msgT > 0) {
-            msgT -= dt;
-            toastBox(g);
+            // over a menu the toast goes above or below its panel; with no room for it there it waits (its time
+            // doesn't run) until the menu closes, rather than covering the menu
+            toastLayout(g);
+            if (toastY >= 0) {
+                msgT -= dt;
+                toastBox(g);
+            }
         }
+    }
+
+    /** The panel of a menu drawn over the game this frame (its top and bottom), which a toast must not cover. */
+    private float modalY0 = -1, modalY1 = -1;
+
+    private void modal(float y0, float y1) {
+        modalY0 = modalY0 < 0 ? y0 : Math.min(modalY0, y0);
+        modalY1 = Math.max(modalY1, y1);
     }
 
     private final java.util.List<String> toastLines = new java.util.ArrayList<String>();
@@ -406,10 +420,15 @@ public final class Game {
         toastH = th;
         toastX = (l + r - tw) / 2;
         toastY = Math.max(t + ui.dp(8), Math.min(b - th - ui.dp(8), t + (b - t) * 0.38f));
+        if (modalY1 >= 0) {
+            float H = g.height(), gap = ui.dp(12);
+            if (H - modalY1 >= th + gap * 2) toastY = modalY1 + (H - modalY1 - th) / 2;
+            else if (modalY0 >= th + gap * 2) toastY = (modalY0 - th) / 2;
+            else toastY = -1;
+        }
     }
 
     private void toastBox(Gfx g) {
-        toastLayout(g);
         float ts = ui.dp(13.5f), lh = ts * 1.35f;
         g.color(0xE6000000);
         g.fillRoundRect(toastX, toastY, toastW, toastH, ui.dp(10));
@@ -1553,8 +1572,11 @@ public final class Game {
             if (keep == null) palCat.remove(t);
             else palCat.put(t, keep);
         }
-        return ui.dp(rows == 0 ? 30 : 22) + ui.dp(46) * rows + ui.dp(rows == 0 ? 0 : 8);
+        return ui.dp(rows == 0 ? 30 : PAL_CAP) + ui.dp(PAL_ROW) * rows + ui.dp(rows == 0 ? 0 : 4);
     }
+
+    /** The portrait palette: a caption line, then each row of options as one strip that scrolls sideways when full. */
+    private static final float PAL_CAP = 20, PAL_ROW = 40;
 
     // ------------------------------------------------------------------ the HUD
 
@@ -1636,7 +1658,8 @@ public final class Game {
             ui.iconButton("legend", freeL + m, ky, ui.dp(36), ui.dp(36), "help", "", false);
             keepHud(freeL + m - ui.dp(2), ky - ui.dp(2), freeL + m + ui.dp(38), ky + ui.dp(38));
         }
-        boolean mm = settings.minimap && cam.zoom > 0.25f && !w.strategic;
+        // sideways, an open sheet takes the right of the screen: the minimap gives the map beside it back
+        boolean mm = settings.minimap && cam.zoom > 0.25f && !w.strategic && !(landscape && inspectorOpen());
         // the numbers: a panel that opens and closes, under the key's button (or the key)
         {
             float sy0 = legendOpen || view.overlay > WorldView.OV_INFECTION ? ky : ky + ui.dp(44);
@@ -1911,14 +1934,30 @@ public final class Game {
         if (legendOpen) {
             String[] marks = {"Pulsing ring: a 911 call", "Number in it: the dead there", "Blue bar: a police cordon", "Framed cross: a formation",
                     "Red bleed: where the dead are", "Striped bar: a holdout", "Flag: where you sent them"};
-            float lh = ui.dp(16), ph = marks.length * lh + ui.dp(30);
+            // who's who: the tokens people are drawn as from the middle zooms, two to a line
+            String[] who = {"The dead", "People", "Police", "Soldiers", "Marksman's perch", "Drone (ring: it sees)"};
+            float lh = ui.dp(16), wh = ui.dp(19), ph = (who.length / 2) * wh + marks.length * lh + ui.dp(56);
             g.color(0xE0101318);
             g.fillRoundRect(x, yy + ui.dp(4), wdt, ph, ui.dp(8));
             g.color(0xFFFFFFFF);
-            g.text("The marks", x + ui.dp(8), yy + ui.dp(20), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            g.text("Who's who", x + ui.dp(8), yy + ui.dp(20), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            float half = (wdt - ui.dp(8)) / 2;
+            for (int k = 0; k < who.length; k++) {
+                float cx = x + ui.dp(16) + (k % 2) * half, cy = yy + ui.dp(33) + (k / 2) * wh;
+                if (k < 4) view.keyToken(g, k, cx, cy);
+                else if (k == 4) {
+                    view.keyToken(g, 2, cx, cy + ui.dp(3));
+                    view.perchMark(g, cx, cy + ui.dp(3), ui.dp(5), Float.NaN);
+                } else view.quad(g, cx, cy, ui.dp(5), 0.6f);
+                g.color(0xFFD0D0D0);
+                g.text(Ui.fit(g, who[k], half - ui.dp(26), ui.dp(Ui.S), false), cx + ui.dp(12), cy + ui.dp(4), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+            }
+            float my = yy + ui.dp(26) + (who.length / 2) * wh;
+            g.color(0xFFFFFFFF);
+            g.text("The marks", x + ui.dp(8), my + ui.dp(14), ui.dp(12), Gfx.ALIGN_LEFT, true);
             for (int k = 0; k < marks.length; k++) {
                 g.color(0xFFD0D0D0);
-                g.text(Ui.fit(g, marks[k], wdt - ui.dp(16), ui.dp(Ui.S), false), x + ui.dp(8), yy + ui.dp(38) + k * lh, ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                g.text(Ui.fit(g, marks[k], wdt - ui.dp(16), ui.dp(Ui.S), false), x + ui.dp(8), my + ui.dp(32) + k * lh, ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
             }
             yy += ph + ui.dp(4);
         }
@@ -2353,6 +2392,9 @@ public final class Game {
         }
     }
 
+    /** Rows no longer wrap: each is a strip that scrolls sideways (two short strips beat four tall rows). */
+    private static final boolean STRIPS = true;
+
     /** The palette's rows as drawn: a row too long for the width wraps onto more rows (labels never shrink). */
     private java.util.List<String[]> wrapped(String[][] rows, float wdt) {
         java.util.List<String[]> out = new java.util.ArrayList<String[]>();
@@ -2361,7 +2403,7 @@ public final class Game {
         float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(44);
         for (String[] row : rows) {
             if (row.length == 0) continue;
-            if (g == null || landscape) {
+            if (g == null || landscape || STRIPS) {
                 out.add(row);
                 continue;
             }
@@ -2442,6 +2484,9 @@ public final class Game {
     /** The tools (a bar along the bottom, or a rail down the left side), and the current tool's options. */
     private void bottomBars(Gfx g) {
         int W = g.width(), H = g.height();
+        stripN = 0;
+        stripItem.clear();
+        stripOfItem.clear();
         String[] ts = tools();
         if (landscape) {
             g.color(Ui.BAR);
@@ -2487,11 +2532,113 @@ public final class Game {
         String cap = paletteCaption();
         if (cap != null) {
             g.color(Ui.DIM);
-            g.text(Ui.fit(g, cap, W - ui.dp(20), ui.dp(Ui.S + 0.5f), false), ui.dp(10), py + ui.dp(16), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, false);
+            g.text(Ui.fit(g, cap, W - ui.dp(20), ui.dp(Ui.S + 0.5f), false), ui.dp(10), py + ui.dp(14.5f), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, false);
         }
-        float rh = ui.dp(46);
+        float rh = ui.dp(PAL_ROW);
         java.util.List<String[]> wr = wrapped(rows, W - ui.dp(8));
-        for (int r = 0; r < wr.size(); r++) paletteRow(g, wr.get(r), ui.dp(4), py + ui.dp(22) + r * rh, W - ui.dp(8), rh - ui.dp(6));
+        for (int r = 0; r < wr.size(); r++) stripRow(g, tool + ":" + palKey() + ":" + r, wr.get(r), ui.dp(4), py + ui.dp(PAL_CAP) + r * rh, W - ui.dp(8), rh - ui.dp(6));
+    }
+
+    /** Which of a tool's categories is open (each keeps its own scroll). */
+    private String palKey() {
+        String c = palCat.get(tool);
+        return c == null ? "" : c;
+    }
+
+    // the strips drawn this frame: where they are, how far each can scroll, and where each option sits in its strip
+    private final java.util.HashMap<String, Float> stripOff = new java.util.HashMap<String, Float>();
+    private final java.util.HashMap<String, float[]> stripItem = new java.util.HashMap<String, float[]>();
+    private final java.util.HashMap<String, String> stripOfItem = new java.util.HashMap<String, String>();
+    private final float[] stripR = new float[8 * 5];
+    private final String[] stripKey = new String[8];
+    private int stripN, stripDown = -1;
+    private boolean stripDrag;
+
+    /**
+     * One row of options as a strip: each as wide as its label wants. If they fit they fill the width (in proportion,
+     * like before); if not they keep their widths and the strip scrolls sideways under a finger, with a fade and an
+     * arrow at the edge that has more.
+     */
+    private void stripRow(Gfx g, String key, String[] row, float x, float y, float wdt, float h) {
+        int n = row.length / 2;
+        if (n == 0) return;
+        float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(STRIP_MIN);
+        float want = 0;
+        for (int i = 0; i < n; i++) want += Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(20));
+        want += gap * (n - 1);
+        // a short row (the brush sizes) fits as a segmented row with narrower buttons
+        if (want <= wdt) {
+            paletteRow(g, row, x, y, wdt, h);
+            return;
+        }
+        float max = want - wdt;
+        Float o = stripOff.get(key);
+        float off = Math.max(0, Math.min(max, o == null ? 0 : o));
+        stripOff.put(key, off);
+        if (stripN < stripKey.length) {
+            stripKey[stripN] = key;
+            int k = stripN * 5;
+            stripR[k] = x;
+            stripR[k + 1] = y - ui.dp(3);
+            stripR[k + 2] = wdt;
+            stripR[k + 3] = h + ui.dp(6);
+            stripR[k + 4] = max;
+            stripN++;
+        }
+        g.save();
+        g.clip(x, y - ui.dp(3), wdt, h + ui.dp(6));
+        float bx = x - off;
+        for (int i = 0; i < n; i++) {
+            float bw = Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(20));
+            stripItem.put(row[i * 2], new float[]{bx + off - x, bw, wdt});
+            stripOfItem.put(row[i * 2], key);
+            // only what is on screen takes taps (one cut by the edge still does, inside the strip)
+            if (bx + bw > x && bx < x + wdt) option(row[i * 2], row[i * 2 + 1], bx, y, bw, h);
+            bx += bw + gap;
+        }
+        g.restore();
+        // more to one side: a fade over the edge and a small arrow
+        float fw = ui.dp(26);
+        if (off > 1) stripEdge(g, x, y, fw, h, true);
+        if (off < max - 1) stripEdge(g, x + wdt - fw, y, fw, h, false);
+        ui.block(x - ui.dp(4), y - ui.dp(3), ui.dp(4), h + ui.dp(6));
+    }
+
+    /** The narrowest a strip's option gets (a touch target still 34 dp tall and at least this wide). */
+    private static final float STRIP_MIN = 38;
+
+    private void stripEdge(Gfx g, float x, float y, float fw, float h, boolean left) {
+        for (int s = 0; s < 6; s++) {
+            float a = (left ? 6 - s : s + 1) / 6f;
+            g.color(MapPainter.alpha(0xFF121820, Math.min(1, a * 1.1f)));
+            g.fillRect(x + s * fw / 6, y - ui.dp(3), fw / 6 + 0.5f, h + ui.dp(6));
+        }
+        float cx = left ? x + ui.dp(8) : x + fw - ui.dp(8), cy = y + h / 2, d = ui.dp(4) * (left ? -1 : 1);
+        g.color(Ui.TEXT);
+        g.line(cx - d * 0.6f, cy - ui.dp(5), cx + d * 0.6f, cy, ui.dp(2));
+        g.line(cx + d * 0.6f, cy, cx - d * 0.6f, cy + ui.dp(5), ui.dp(2));
+    }
+
+    /** Scrolls the strip that holds this option so it is in view (scripted taps; a picked option kept in sight). */
+    boolean reveal(String id) {
+        String key = stripOfItem.get(id);
+        float[] it = stripItem.get(id);
+        if (key == null || it == null) return false;
+        Float o = stripOff.get(key);
+        float off = o == null ? 0 : o;
+        if (it[0] < off) off = it[0] - ui.dp(30);
+        else if (it[0] + it[1] > off + it[2]) off = it[0] + it[1] - it[2] + ui.dp(30);
+        stripOff.put(key, Math.max(0, off));
+        return true;
+    }
+
+    /** The strip under a point, from the last frame, or -1. */
+    private int stripAt(float x, float y) {
+        for (int i = 0; i < stripN; i++) {
+            int k = i * 5;
+            if (x >= stripR[k] && y >= stripR[k + 1] && x < stripR[k] + stripR[k + 2] && y < stripR[k + 1] + stripR[k + 3]) return i;
+        }
+        return -1;
     }
 
     private void toolButton(String t, float x, float y, float w2, float h) {
@@ -2514,7 +2661,7 @@ public final class Game {
     private void paletteRow(Gfx g, String[] row, float x, float y, float wdt, float h) {
         int n = row.length / 2;
         if (n == 0) return;
-        float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(44);
+        float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(STRIP_MIN);
         float want = 0;
         for (int i = 0; i < n; i++) want += Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(18));
         // each as wide as its label wants, in proportion: a long name gets the room it needs
@@ -3283,6 +3430,7 @@ public final class Game {
         ph = Math.min(ph, H - ui.dp(16));
         float x = (W - pw) / 2, y = (H - ph) / 2;
         ui.panel(x, y, pw, ph);
+        modal(y, y + ph);
         g.color(Ui.TEXT);
         g.text("Paused", x + pw / 2, y + ui.dp(30), ui.dp(Ui.XL), Gfx.ALIGN_CENTER, true);
         g.color(Ui.DIM);
@@ -4976,6 +5124,8 @@ public final class Game {
                 String hit = ui.at(x, y);
                 toUi = hit != null;
                 ui.pressed = hit;
+                stripDown = screen == S_PLAY && !landscape ? stripAt(x, y) : -1;
+                stripDrag = false;
                 if (screen == S_PLAY && w != null && stickOn() && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
                     joyPtr = id;
                     toUi = true;
@@ -5005,6 +5155,15 @@ public final class Game {
             }
             if (Math.abs(x - downX) + Math.abs(y - downY) > ui.dp(10)) moved = true;
             if (toUi) {
+                if (stripDown >= 0 && stripDown < stripN && (stripDrag || moved && Math.abs(x - downX) > Math.abs(y - downY))) {
+                    // a sideways drag on a strip of options scrolls it instead of pressing what it started on
+                    stripDrag = true;
+                    ui.pressed = null;
+                    String key = stripKey[stripDown];
+                    Float o = stripOff.get(key);
+                    stripOff.put(key, Math.max(0, Math.min(stripR[stripDown * 5 + 4], (o == null ? 0 : o) - (x - ox))));
+                    return;
+                }
                 if (isScrollScreen() && moved) {
                     ui.pressed = null;
                     scroll = Math.max(0, Math.min(maxScroll, scroll - (y - oy)));
