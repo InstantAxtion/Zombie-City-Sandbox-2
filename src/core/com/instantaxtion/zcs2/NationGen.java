@@ -129,6 +129,7 @@ public final class NationGen {
         g.countryside();
         g.lap("countryside");
         g.statesAndNetworks();
+        g.powerLines();
         g.lap("statesAndNetworks");
         g.doors();
         g.lap("doors");
@@ -3321,6 +3322,97 @@ public final class NationGen {
         for (Region.Settlement s : n.settlements) {
             for (int id : attach.get(s.id)) if (!s.edgeNodes.contains(id)) s.edgeNodes.add(id);
             if (s.edgeNodes.isEmpty() && s.hubNode >= 0) s.edgeNodes.add(s.hubNode);
+        }
+    }
+
+    /**
+     * Transmission lines: for each power station, a tree over the towns of its grid grown from the station (each town
+     * fed from the nearest station or town already on the line), each line a run of pylons from the station or the
+     * feeding town's edge to the edge of the town it feeds, bending a little between them.
+     */
+    private void powerLines() {
+        int ns = n.settlements.size();
+        n.feedLine = new int[ns];
+        Arrays.fill(n.feedLine, -1);
+        for (Region.Facility p : n.facilities) {
+            if (p.kind != Region.F_POWER || p.grid < 0) continue;
+            List<Region.Settlement> towns = new ArrayList<Region.Settlement>();
+            for (Region.Settlement s : n.settlements) if (town(s.kind) && s.grid == p.grid && s.residents > 0) towns.add(s);
+            int m = towns.size();
+            boolean[] in = new boolean[m];
+            int[] lineOf = new int[m];
+            Arrays.fill(lineOf, -1);
+            // the station's own town is fed straight from it
+            for (int k = 0; k < m; k++) if (towns.get(k).id == p.settlement) in[k] = true;
+            for (int added = 0; added < m; added++) {
+                // the nearest town not yet on the line, to the station or to a town that is
+                int bt = -1, bf = -2;
+                float bd = Float.MAX_VALUE;
+                for (int k = 0; k < m; k++) {
+                    if (in[k]) continue;
+                    Region.Settlement t = towns.get(k);
+                    float dx = p.x / 16 - t.cx, dy = p.y / 16 - t.cy, d = dx * dx + dy * dy;
+                    if (d < bd) {
+                        bd = d;
+                        bt = k;
+                        bf = -1;
+                    }
+                    for (int j = 0; j < m; j++) {
+                        if (!in[j]) continue;
+                        Region.Settlement f = towns.get(j);
+                        // a town feeds on only if it's no smaller than a village
+                        float ex = f.cx - t.cx, ey = f.cy - t.cy, e = (ex * ex + ey * ey) * (f.kind == Region.S_VILLAGE ? 1.6f : 1);
+                        if (e < bd) {
+                            bd = e;
+                            bt = k;
+                            bf = j;
+                        }
+                    }
+                }
+                if (bt < 0) break;
+                in[bt] = true;
+                Region.Settlement t = towns.get(bt);
+                float ax, ay;
+                int parent = -1, from = -1;
+                if (bf < 0) {
+                    ax = p.x / 16;
+                    ay = p.y / 16;
+                } else {
+                    Region.Settlement f = towns.get(bf);
+                    // from the feeding town's substation on its edge, facing the new town
+                    float dx = t.cx - f.cx, dy = t.cy - f.cy, l = (float) Math.max(1, Math.hypot(dx, dy));
+                    float r = Math.min(f.radius * 0.85f, l * 0.4f);
+                    ax = f.cx + dx / l * r;
+                    ay = f.cy + dy / l * r;
+                    parent = lineOf[bf];
+                    from = f.id;
+                }
+                float dx = t.cx - ax, dy = t.cy - ay, l = (float) Math.max(1, Math.hypot(dx, dy));
+                float r = Math.min(t.radius * 0.85f, l * 0.4f);
+                float bx = t.cx - dx / l * r, by = t.cy - dy / l * r;
+                Nation.PowerLine pl = new Nation.PowerLine();
+                pl.grid = p.grid;
+                pl.plant = p.id;
+                pl.from = from;
+                pl.to = t.id;
+                pl.parent = parent;
+                // a pylon every 300 m or so, the line bending gently (smooth noise across it)
+                float len = (float) Math.hypot(bx - ax, by - ay);
+                int k = Math.max(1, Math.round(len / 75));
+                pl.pts = new float[(k + 1) * 2];
+                pl.wet = new byte[k + 1];
+                float nx = -(by - ay) / Math.max(1, len), ny = (bx - ax) / Math.max(1, len);
+                for (int i = 0; i <= k; i++) {
+                    float u = i / (float) k, bend = (float) Math.sin(u * Math.PI) * nWob.value(t.id * 3.7f + u * 2.3f, p.id * 1.3f) * Math.min(400, len * 0.12f);
+                    float x = ax + (bx - ax) * u + nx * bend, y = ay + (by - ay) * u + ny * bend;
+                    pl.pts[i * 2] = x * 16 + 8;
+                    pl.pts[i * 2 + 1] = y * 16 + 8;
+                    pl.wet[i] = (byte) (Nation.wet(n.coverAt((int) x, (int) y)) ? 1 : 0);
+                }
+                lineOf[bt] = n.powerLines.size();
+                n.feedLine[t.id] = lineOf[bt];
+                n.powerLines.add(pl);
+            }
         }
     }
 

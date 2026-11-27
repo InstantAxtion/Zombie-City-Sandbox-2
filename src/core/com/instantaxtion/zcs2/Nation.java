@@ -114,6 +114,23 @@ public final class Nation {
 
     public final List<Landmark> landmarks = new ArrayList<Landmark>();
 
+    /**
+     * A transmission line: from a power station (or the substation of a town it already feeds) to the next town of its
+     * grid, as a polyline in px with a pylon at each point. Each town is fed through the lines back to its station.
+     */
+    public static final class PowerLine {
+        public int grid, plant, from = -1, to;
+        /** The line before this one on the way from the station (-1: it starts at the station). */
+        public int parent = -1;
+        public float[] pts;
+        /** Per point: 1 where the line crosses open water there (a cable under it, no pylon). */
+        public byte[] wet;
+    }
+
+    public final List<PowerLine> powerLines = new ArrayList<PowerLine>();
+    /** Per settlement: the line that brings its power in (-1 none: the station's own town, or no grid). */
+    public int[] feedLine;
+
     /** The landmark whose block holds tile (tx, ty), or null (bridges have no block). */
     public Landmark landmarkAt(int tx, int ty) {
         for (Landmark l : landmarks)
@@ -350,6 +367,7 @@ public final class Nation {
             for (int e = 0; e < g.edgeCount; e++) h = (h ^ ((long) g.ea[e] << 32 | g.eb[e]) ^ g.ekind[e] ^ (g.ebridge[e] ? 77 : 0)) * 1099511628211L;
         }
         for (int[] f : ferries) h = (h ^ f[0] * 131L ^ f[1] * 7L) * 1099511628211L;
+        for (PowerLine l : powerLines) for (float v : l.pts) h = (h ^ Float.floatToIntBits(v)) * 1099511628211L;
         for (Landmark l : landmarks) h = (h ^ l.x0 * 31L ^ l.y0 * 977L ^ l.building ^ l.edge * 13L ^ l.name.hashCode()) * 1099511628211L;
         for (Region.Settlement s : settlements) h = (h ^ s.cx * 31L ^ s.cy * 7919L ^ s.residents ^ s.hubNode * 131L) * 1099511628211L;
         for (Region.Facility f : facilities) h = (h ^ f.kind ^ Float.floatToIntBits(f.x) ^ (long) Float.floatToIntBits(f.y) << 20 ^ f.node) * 1099511628211L;

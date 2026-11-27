@@ -89,6 +89,14 @@ public final class VarietyShot {
             all.add(new Object[]{"lm_" + l.id, l.edge >= 0 ? 0.12f : 0.3f, l.x, l.y});
         }
         all.add(new Object[]{"lm_capital_district", 0.022f, cap.cx * 16f, cap.cy * 16f});
+        if (!n.powerLines.isEmpty()) {
+            Nation.PowerLine best = n.powerLines.get(0);
+            for (Nation.PowerLine l : n.powerLines) if (l.pts.length > best.pts.length && l.pts.length < 40) best = l;
+            int m = best.pts.length / 4 * 2;
+            all.add(new Object[]{"power_region", 0.007f, best.pts[m], best.pts[m + 1]});
+            all.add(new Object[]{"power_town", 0.06f, best.pts[m], best.pts[m + 1]});
+            all.add(new Object[]{"power_street", 0.4f, best.pts[m], best.pts[m + 1]});
+        }
         for (Object[] v : extra) all.add(v);
         for (Object[] v : all) {
             String name = (String) v[0];

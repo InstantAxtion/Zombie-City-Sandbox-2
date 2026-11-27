@@ -25,8 +25,8 @@ public final class Engineers extends Module {
 
     // ------------------------------------------------------------------ work on site (rule engineersOnSite)
 
-    public static final int J_BARRICADE = 0, J_WALL = 1, J_FOB = 2, J_BRIDGE = 3;
-    public static final String[] J_NAMES = {"a barricade", "a wall", "a forward base", "blowing a bridge"};
+    public static final int J_BARRICADE = 0, J_WALL = 1, J_FOB = 2, J_BRIDGE = 3, J_LINE = 4;
+    public static final String[] J_NAMES = {"a barricade", "a wall", "a forward base", "blowing a bridge", "mending a power line"};
 
     /** A job: what, where (and which way the street runs, the dead's side), the work done, the squad doing it. */
     public static final class Job {
@@ -46,6 +46,7 @@ public final class Engineers extends Module {
             case J_WALL: return w.rule("buildWall", 90);
             case J_FOB: return w.rule("buildFob", 240);
             case J_BRIDGE: return w.rule("buildBridge", 60);
+            case J_LINE: return w.rule("mendLine", 150);
             default: return w.rule("buildBarricade", 40);
         }
     }
@@ -98,6 +99,28 @@ public final class Engineers extends Module {
         jobs.add(j);
         w.news.radio("Engineers: on our way to build " + J_NAMES[kind].replace("blowing", "blow"), j.x, j.y, News.UNIT);
         return true;
+    }
+
+    /**
+     * A power line is down at (x, y) (Infrastructure.cutLine): engineers drive out to mend it, if they work on site
+     * (else a utility crew mends it in time). The line is the job's edge.
+     */
+    public void mendLine(int line, float x, float y) {
+        if (!onSite || mending(line)) return;
+        Job j = new Job();
+        j.kind = J_LINE;
+        j.edge = line;
+        j.x = x;
+        j.y = y;
+        j.need = need(J_LINE);
+        jobs.add(j);
+        w.news.radio("Engineers: on our way to mend the power line", x, y, News.UNIT);
+    }
+
+    /** True if engineers are on their way to (or at work on) power line i. */
+    public boolean mending(int line) {
+        for (Job j : jobs) if (j.kind == J_LINE && j.edge == line && !j.stopped) return true;
+        return false;
     }
 
     /** Somewhere engineers can come from for a job at (x, y): the nearest formation with engineers, else a base. */
@@ -206,6 +229,9 @@ public final class Engineers extends Module {
             case J_BRIDGE:
                 w.strat.blowBridge(j.edge, true);
                 w.news.radio("Engineers: the bridge is down", j.x, j.y, News.COMMAND);
+                break;
+            case J_LINE:
+                w.infra.mendLine(j.edge);
                 break;
             case J_FOB: {
                 Forces.Formation f = j.formation >= 0 && j.formation < w.forces.formations.size() ? w.forces.formations.get(j.formation) : null;

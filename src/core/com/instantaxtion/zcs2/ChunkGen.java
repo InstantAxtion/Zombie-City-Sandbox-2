@@ -1373,9 +1373,14 @@ public final class ChunkGen {
     private boolean farmstead(int x, int y, Rng r) {
         if (x < 1 || y < 1 || x + 13 > S - 1 || y + 9 > S - 1) return false;
         for (int yy = y; yy < y + 9; yy++) for (int xx = x; xx < x + 13; xx++) if (!natural(t[yy * S + xx])) return false;
-        for (int yy = y; yy < y + 9; yy++) for (int xx = x; xx < x + 13; xx++) t[yy * S + xx] = Tile.YARD;
-        build(x + 1, y + 2, 4, 4, Region.B_FARMHOUSE, r.chance(0.5f) ? 2 : 1, roof(Region.B_FARMHOUSE, r));
-        build(x + 7, y + 1, 5, 6, Region.B_BARN, 2, roof(Region.B_BARN, r));
+        for (int yy = y; yy < y + 9; yy++) for (int xx = x; xx < x + 13; xx++) t[yy * S + xx] = r.chance(0.12f) ? Tile.LOT : Tile.YARD;
+        // the house and the barn either way round, of their own sizes, and now and then a shed or a second barn
+        boolean flip = r.chance(0.5f);
+        int hw = r.range(3, 5), hh = r.range(3, 4), bw = r.range(4, 6), bh = r.range(4, 7);
+        build(flip ? x + 13 - 1 - hw : x + 1, y + r.range(1, 9 - hh - 1), hw, hh, Region.B_FARMHOUSE, r.chance(0.5f) ? 2 : 1, roof(Region.B_FARMHOUSE, r));
+        int bx = flip ? x + 1 : x + 13 - 1 - bw;
+        build(bx, y + 1, bw, Math.min(bh, 7), Region.B_BARN, 2, roof(Region.B_BARN, r));
+        if (r.chance(0.45f)) build(flip ? x + 13 - 1 - 3 : x + 1, y + 9 - 3, r.range(2, 3), 2, Region.B_WAREHOUSE, 1, roof(Region.B_WAREHOUSE, r));
         return true;
     }
 

@@ -1595,7 +1595,10 @@ public final class WorldView {
                 }
             }
         }
-        if (overlay == OV_UTIL) utilities(g, cam);
+        if (overlay == OV_UTIL) {
+            if (nat != null) powerLines(g, cam, cam.x0() - 80, cam.y0() - 80, cam.x1() + 80, cam.y1() + 80, true);
+            utilities(g, cam);
+        }
         if (overlay == OV_SUPPLY) supplies(g, cam);
         if (z < 0.6f) for (Strategic.Column c : w.strat.columns) {
             if (!c.alive) continue;
@@ -2146,6 +2149,7 @@ public final class WorldView {
             }
         }
         ferryLines(g, cam, x0, y0, x1, y1);
+        powerLines(g, cam, x0, y0, x1, y1, false);
         if (z >= 0.45f) return;
         RoadGraph rail = nat.rails;
         if (rail.edgeCount > 0) {
@@ -2224,6 +2228,108 @@ public final class WorldView {
             g.color(0xFF2E5A8C);
             g.line(px - hx * L * 0.25f, py - hy * L * 0.25f, px + hx * L * 0.15f, py + hy * L * 0.15f, B * 0.45f);
         }
+    }
+
+    /**
+     * The transmission lines from the power stations to the towns they feed: from the region view a thin grey line,
+     * at street zoom the pylons (a lattice tower every 300 m) with the wires sagging between; a line that's down is
+     * dashed red. On the utilities layer every line is drawn bold in its grid's colour, green while it carries power,
+     * red where it's cut or its station is lost, so it shows which towns each station feeds.
+     */
+    private void powerLines(Gfx g, Camera cam, float x0, float y0, float x1, float y1, boolean layer) {
+        java.util.List<Nation.PowerLine> pl = nat.powerLines;
+        if (pl.isEmpty()) return;
+        float z = cam.zoom;
+        if (!layer && z < 0.004f) return;
+        boolean pylons = !layer && z >= 0.12f;
+        for (int i = 0; i < pl.size(); i++) {
+            Nation.PowerLine l = pl.get(i);
+            float[] p = l.pts;
+            float mnx = Float.MAX_VALUE, mny = Float.MAX_VALUE, mxx = -Float.MAX_VALUE, mxy = -Float.MAX_VALUE;
+            for (int k = 0; k < p.length; k += 2) {
+                mnx = Math.min(mnx, p[k]);
+                mxx = Math.max(mxx, p[k]);
+                mny = Math.min(mny, p[k + 1]);
+                mxy = Math.max(mxy, p[k + 1]);
+            }
+            if (mxx < x0 || mnx > x1 || mxy < y0 || mny > y1) continue;
+            boolean cut = w != null && i < w.infra.lineCut.length && w.infra.lineCut[i];
+            boolean on = !cut && (w == null || l.grid < 0 || l.grid >= w.strat.gridOn.length || w.strat.gridOn[l.grid]) && (w == null || l.from < 0 || w.infra.fed(l.from));
+            int col;
+            float lw;
+            if (layer) {
+                col = on ? 0xF040C050 : 0xF0E04030;
+                lw = Math.max(2.2f * dp, 6 * z);
+            } else {
+                col = cut ? 0xD0D04030 : 0xC0B4A0D8; // a pale violet, apart from the roads' greys
+                lw = Math.max(1f * dp, 2.5f * z);
+            }
+            for (int k = 0; k + 3 < p.length; k += 2) {
+                float ax = cam.toScreenX(p[k]), ay = cam.toScreenY(p[k + 1]), bx = cam.toScreenX(p[k + 2]), by = cam.toScreenY(p[k + 3]);
+                boolean sea = l.wet[k / 2] != 0 && l.wet[k / 2 + 1] != 0;
+                if (layer) {
+                    g.color(0xA0000000);
+                    g.line(ax, ay, bx, by, lw + 2 * dp);
+                }
+                g.color(col);
+                if (cut || sea) { // dashed: down, or a cable under the water
+                    float len = (float) Math.hypot(bx - ax, by - ay), d = Math.max(4 * dp, lw * 3);
+                    for (float t = 0; t < len; t += d * 2) {
+                        float u0 = t / len, u1 = Math.min(1, (t + d) / len);
+                        g.line(ax + (bx - ax) * u0, ay + (by - ay) * u0, ax + (bx - ax) * u1, ay + (by - ay) * u1, lw);
+                    }
+                    continue;
+                }
+                if (!pylons) {
+                    g.line(ax, ay, bx, by, lw);
+                    if (!layer && z >= 0.02f) g.fillCircle(ax, ay, lw * 1.3f); // the pylons as dots
+                    continue;
+                }
+                // three wires, each sagging a little between the pylons
+                float dx = bx - ax, dy = by - ay, len = (float) Math.hypot(dx, dy);
+                if (len < 1) continue;
+                float nx = -dy / len, ny = dx / len, sp = Math.max(1.5f * dp, 22 * z);
+                g.color(0x60000000);
+                g.line(ax + 10 * z, ay + 14 * z, bx + 10 * z, by + 14 * z, Math.max(1, 1.2f * z));
+                g.color(0xD0404448);
+                for (int wv = -1; wv <= 1; wv++) {
+                    float ox = nx * sp * wv, oy = ny * sp * wv, sag = Math.max(1, 12 * z);
+                    float mx = (ax + bx) / 2 + ox, my = (ay + by) / 2 + oy + sag;
+                    g.line(ax + ox, ay + oy, mx, my, Math.max(1, 1.1f * z));
+                    g.line(mx, my, bx + ox, by + oy, Math.max(1, 1.1f * z));
+                }
+            }
+            if (pylons)
+                for (int k = 0; k < p.length; k += 2) {
+                    if (l.wet[k / 2] != 0) continue;
+                    float sx = cam.toScreenX(p[k]), sy = cam.toScreenY(p[k + 1]);
+                    if (sx < -20 || sy < -20 || sx > cam.sw + 20 || sy > cam.sh + 20) continue;
+                    float r = Math.max(2.5f * dp, 40 * z);
+                    // a lattice tower from above: its square footing, the cross bracing, the arms across the line
+                    g.color(0x50000000);
+                    g.fillRect(sx - r * 0.5f + r * 0.4f, sy - r * 0.5f + r * 0.6f, r, r);
+                    g.color(0xFF5A5E62);
+                    g.strokeRect(sx - r * 0.5f, sy - r * 0.5f, r, r, Math.max(1, r * 0.12f));
+                    g.line(sx - r * 0.5f, sy - r * 0.5f, sx + r * 0.5f, sy + r * 0.5f, Math.max(1, r * 0.08f));
+                    g.line(sx + r * 0.5f, sy - r * 0.5f, sx - r * 0.5f, sy + r * 0.5f, Math.max(1, r * 0.08f));
+                    int k2 = Math.min(p.length - 2, k + 2), k1 = Math.max(0, k - 2);
+                    float dx = p[k2] - p[k1], dy = p[k2 + 1] - p[k1 + 1], len = (float) Math.hypot(dx, dy);
+                    if (len > 1) {
+                        float ax2 = -dy / len, ay2 = dx / len, arm = Math.max(1.5f * dp, 26 * z);
+                        g.color(0xFF6A6E72);
+                        g.line(sx - ax2 * arm * 1.3f, sy - ay2 * arm * 1.3f, sx + ax2 * arm * 1.3f, sy + ay2 * arm * 1.3f, Math.max(1, r * 0.14f));
+                    }
+                }
+        }
+        if (layer) // the stations, ringed in their state's colour
+            for (Region.Facility f : nat.facilities) {
+                if (f.kind != Region.F_POWER) continue;
+                float sx = cam.toScreenX(f.x), sy = cam.toScreenY(f.y);
+                if (sx < -30 || sy < -30 || sx > cam.sw + 30 || sy > cam.sh + 30) continue;
+                boolean on = w == null || f.grid < 0 || f.grid >= w.strat.gridOn.length || w.strat.gridOn[f.grid];
+                g.color(on ? 0xFF40C050 : 0xFFE04030);
+                g.strokeCircle(sx, sy, 12 * dp, 2.5f * dp);
+            }
     }
 
     private int[] natStamp;
