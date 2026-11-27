@@ -979,6 +979,13 @@ public final class Services extends Module {
             }
         }
         if (best == null) return;
+        // the station's traffic unit, if it's in: its officers take the junction and turn the town's traffic back
+        Content.SquadT tr = w.c.squadT("traffic");
+        if (tr != null && w.rule("checkpointTraffic", 0) > 0) {
+            boolean in = true;
+            for (Content.Unit u : tr.units) in &= best.pool[u.index] > 0;
+            if (in) t = tr;
+        }
         Squads.Squad s = w.forces.deploy(best, t);
         if (s == null) return;
         s.task = TASK_CHECKPOINT;
@@ -1441,6 +1448,8 @@ public final class Services extends Module {
     public boolean airportClosed;
     public int flown, seededTotal, flightsOut;
     private float flightT;
+    /** Game seconds the alert and the reported outbreak have been bad enough to close the airport. */
+    float airportRiskT;
     /** The last departure (for drawing it climbing away): the time it left and its heading. */
     private float departT = -1e9f, departHead;
     private int departFrom = -1;
@@ -1466,10 +1475,16 @@ public final class Services extends Module {
     private void flights(float dt) {
         Region.Facility f = airport();
         if (f == null || airportClosed || !w.strat.online(f.id)) return;
-        // the President closes it once the alert is high enough (unless the player makes that call)
+        // the President closes it once the alert is high enough (unless the player makes that call); on national maps
+        // only once the reported outbreak is big enough, and some hours after that (the alert climbs in the first
+        // minutes of a big outbreak, and before this no flight ever left)
         if (!w.roles.decidesNation() && w.gov.level >= w.rule("closeAirportAt", 2)) {
-            setAirport(true, false);
-            return;
+            float need = w.rule("closeAirportReported", 0);
+            if (need <= 0 || w.command.nationalReported() >= need) airportRiskT += dt;
+            if (airportRiskT >= w.rule("closeAirportDelay", 0)) {
+                setAirport(true, false);
+                return;
+            }
         }
         flightT += dt;
         if (flightT < 60) return;
@@ -1678,6 +1693,8 @@ public final class Services extends Module {
         o.writeFloat(departT); o.writeFloat(departHead); o.writeInt(departFrom);
         o.writeInt(seeded.size());
         for (int[] q : seeded) { o.writeInt(q[0]); o.writeInt(q[1]); }
+        // (added after 1.4, at the end: an older save's part simply stops before it)
+        o.writeFloat(airportRiskT);
     }
 
     @Override
@@ -1750,6 +1767,7 @@ public final class Services extends Module {
         seeded.clear();
         n = in.readInt();
         for (int k = 0; k < n; k++) seeded.add(new int[]{in.readInt(), in.readInt()});
+        airportRiskT = in.available() >= 4 ? in.readFloat() : 0;
     }
 
     // ================================================================== drawing

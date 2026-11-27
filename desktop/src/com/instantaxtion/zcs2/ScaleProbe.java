@@ -32,6 +32,59 @@ public final class ScaleProbe {
             String where = a.length > 3 ? a[3] : "centre";
             life(size, hour, where);
         }
+        if (what.equals("traffic")) {
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            float hour = a.length > 2 ? Float.parseFloat(a[2]) : 9.5f;
+            String where = a.length > 3 ? a[3] : "centre";
+            int minutes = a.length > 4 ? Integer.parseInt(a[4]) : 10;
+            traffic(size, hour, where, minutes);
+        }
+        if (what.equals("airport")) {
+            // ScaleProbe airport [size] [seed] [scenario] [hours at 1x] [hours]: the alert, the reported dead and the flights, every game half hour
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            int seed = a.length > 2 ? Integer.parseInt(a[2]) : 7;
+            String scen = a.length > 3 ? a[3] : "lab_leak";
+            float slow = a.length > 4 ? Float.parseFloat(a[4]) : 1;
+            float hours = a.length > 5 ? Float.parseFloat(a[5]) : 24;
+            World w = Setup.newGame(c, size, RegionGen.COAST, seed, c.scenario(scen), 2);
+            w.camX0 = Setup.originX - 1000; w.camX1 = Setup.originX + 1000; w.camY0 = Setup.originY - 1800; w.camY1 = Setup.originY + 1800;
+            w.camDetail = true;
+            double t0 = w.time, next = 0;
+            boolean closed = false;
+            while (w.time - t0 < hours * 60) {
+                if (w.time - t0 > slow * 60 && !w.strategic) {
+                    w.camDetail = false;
+                    w.setStrategic(true);
+                }
+                w.step();
+                if (w.time - t0 >= next || w.services.airportClosed != closed) {
+                    next = Math.floor((w.time - t0) / 30) * 30 + 30;
+                    closed = w.services.airportClosed;
+                    System.out.printf("%s  alert %d  reported %.0f  real dead %d  flights %d (%d seeded)  airport %s%n", w.clock(), w.gov.level, w.command.nationalReported(),
+                            w.totalZombies(), w.services.flightsOut, w.services.seededTotal, closed ? "CLOSED" : "open");
+                }
+            }
+            w.shutdown();
+        }
+        if (what.equals("nodes")) {
+            // the road graph round a point: ScaleProbe nodes size x y radius
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            World w = Setup.newGame(c, Integer.parseInt(a[1]), RegionGen.COAST, 7, c.scenario("sandbox"), 2);
+            float x = Float.parseFloat(a[2]), y = Float.parseFloat(a[3]), rad = Float.parseFloat(a[4]);
+            RoadGraph g = w.r.roads;
+            for (int n = 0; n < g.nodeCount; n++) {
+                if (Math.hypot(g.nx[n] - x, g.ny[n] - y) > rad) continue;
+                StringBuilder sb = new StringBuilder();
+                for (int k = g.adjStart[n]; k < g.adjStart[n + 1]; k++) {
+                    int e = g.adjEdge[k], o = g.other(e, n);
+                    sb.append(String.format(" ->%d (%.0f deg, %.0f px, half %.0f, kind %d)", o, Math.toDegrees(Math.atan2(g.ny[o] - g.ny[n], g.nx[o] - g.nx[n])),
+                            Math.hypot(g.nx[o] - g.nx[n], g.ny[o] - g.ny[n]), g.ehalf[e], g.ekind[e]));
+                }
+                System.out.printf("node %d at (%.0f, %.0f):%s%n", n, g.nx[n], g.ny[n], sb);
+            }
+            w.shutdown();
+        }
         if (what.equals("save")) {
             Content c = Content.load(new FileInputStream("assets/content.ini"));
             int[] sizes = a.length > 1 ? parse(a) : new int[]{1024, 2304, 3072};
@@ -259,6 +312,142 @@ public final class ScaleProbe {
         }
         System.out.printf("extra per step: %.3f ms%n", (ns[0] - ns[1]) / 1e6 / n);
         for (World w : ws) w.shutdown();
+    }
+
+    /**
+     * Street traffic at 1x (Life on): every second, how many road vehicles are driving, how many of those are stopped
+     * (and how many of the stopped are within 40 px of an acute junction: two roads meeting at under 60 degrees),
+     * overlapping pairs, and how many gave up waiting (Vehicles.giveUps) or squeezed past (ghosts) in all.
+     *   ScaleProbe traffic [size] [hour] [centre|suburb] [minutes]
+     */
+    static void traffic(int size, float hour, String where, int minutes) throws Exception {
+        Content c = Content.load(new FileInputStream("assets/content.ini"));
+        World w = Setup.newGame(c, size, RegionGen.COAST, 7, c.scenario("sandbox"), 2);
+        float[] at = lifeSpot(w, where);
+        w.camX0 = at[0] - 1080; w.camX1 = at[0] + 1080; w.camY0 = at[1] - 2400; w.camY1 = at[1] + 2400;
+        w.camDetail = false;
+        w.setStrategic(true);
+        while (w.hour() < hour - 1.05f || w.hour() > hour + 2) w.step();
+        w.setStrategic(false);
+        w.camDetail = true;
+        for (int k = 0; k < 60 * 20; k++) w.step();
+        RoadGraph g = w.r.roads;
+        boolean[] acute = new boolean[g.nodeCount];
+        int acuteN = 0;
+        for (int n = 0; n < g.nodeCount; n++) {
+            for (int i = g.adjStart[n]; i < g.adjStart[n + 1] && !acute[n]; i++)
+                for (int j = i + 1; j < g.adjStart[n + 1]; j++) {
+                    int o1 = g.other(g.adjEdge[i], n), o2 = g.other(g.adjEdge[j], n);
+                    double a1 = Math.atan2(g.ny[o1] - g.ny[n], g.nx[o1] - g.nx[n]), a2 = Math.atan2(g.ny[o2] - g.ny[n], g.nx[o2] - g.nx[n]);
+                    double d = Math.abs(a1 - a2);
+                    if (d > Math.PI) d = 2 * Math.PI - d;
+                    if (d < Math.PI / 3) { acute[n] = true; break; }
+                }
+            if (acute[n]) acuteN++;
+        }
+        Vehicles v = w.veh;
+        long drive = 0, stopped = 0, stoppedAcute = 0, overlap = 0, policeStopped = 0, policeDrive = 0, jam = 0;
+        double spdSum = 0;
+        long longWait = 0;
+        int peakOverlap = 0, samples = 0;
+        int give0 = v.giveUps, ghost0 = v.ghosts;
+        long worst = 0;
+        java.util.Map<Integer, Integer> hot = new java.util.HashMap<Integer, Integer>();
+        java.util.Map<String, Integer> whyN = new java.util.TreeMap<String, Integer>();
+        int pairsShown = 0, parkedShown = 0;
+        for (int k = 0; k < minutes * 60 * 20; k++) {
+            long s0 = System.nanoTime();
+            w.step();
+            worst = Math.max(worst, System.nanoTime() - s0);
+            if (k % 20 != 0) continue;
+            samples++;
+            for (int i = 0; i < v.top; i++) {
+                if (v.state[i] != Vehicles.V_DRIVE || v.flying(i)) continue;
+                if (!w.act.activePx(v.x[i], v.y[i])) continue;
+                boolean cop = v.type(i).faction.equals("police");
+                drive++;
+                spdSum += v.spd[i];
+                if (v.stuck[i] > 10 || v.wait[i] > 10) longWait++;
+                if (cop) policeDrive++;
+                if (v.spd[i] < 2) {
+                    stopped++;
+                    if (cop) policeStopped++;
+                    if (v.wait[i] > 3 || v.stuck[i] > 3) jam++;
+                    int wy = v.why[i], o = v.whyO[i];
+                    String key = "why" + wy;
+                    if ((wy == 1 || wy == 2) && o >= 0 && o < v.top) {
+                        float dot = (float) Math.cos(v.head[o] - v.head[i]);
+                        key += (v.state[o] != Vehicles.V_DRIVE ? " other " + Vehicles.STATE_NAMES[v.state[o]] : v.spd[o] < 2 ? " other stopped" : " other moving")
+                                + (dot > 0.7f ? " same way" : dot < -0.7f ? " oncoming" : " crossing")
+                                + (v.whyO[o] == i && v.spd[o] < 2 ? " MUTUAL" : "");
+                        if (System.getenv("PAIRS") != null && v.whyO[o] == i && v.spd[o] < 2 && i < o && pairsShown++ < 25) {
+                            System.out.printf("  pair why %d/%d: %d at (%.0f,%.0f) h%.2f lane? ghost %.1f wait %.1f %s | %d at (%.0f,%.0f) h%.2f ghost %.1f wait %.1f %s; d %.1f%n",
+                                    wy, v.why[o], i, v.x[i], v.y[i], v.head[i], v.ghost[i], v.wait[i], v.type(i).id, o, v.x[o], v.y[o], v.head[o], v.ghost[o], v.wait[o], v.type(o).id,
+                                    Math.hypot(v.x[i] - v.x[o], v.y[i] - v.y[o]));
+                            System.out.println("     " + i + ": " + v.explain(i) + "\n     " + o + ": " + v.explain(o));
+                        }
+                    }
+                    // the head of the queue this one is in
+                    int hd = i, steps = 0;
+                    while (steps++ < 60 && v.state[hd] == Vehicles.V_DRIVE && v.spd[hd] < 2 && v.why[hd] == 1 && v.whyO[hd] >= 0) hd = v.whyO[hd];
+                    String hk = steps >= 60 ? "head: a ring" : v.state[hd] != Vehicles.V_DRIVE ? "head: " + Vehicles.STATE_NAMES[v.state[hd]] + (v.role[hd] == Vehicles.R_LIFE ? " (life)" : "")
+                            : v.spd[hd] >= 2 ? "head: moving" : "head: why" + v.why[hd];
+                    if (hk.equals("head: why2") && v.whyO[hd] >= 0) {
+                        int bo = v.whyO[hd];
+                        float dot = (float) Math.cos(v.head[bo] - v.head[hd]);
+                        hk += (v.state[bo] != Vehicles.V_DRIVE ? " by " + Vehicles.STATE_NAMES[v.state[bo]] : v.spd[bo] < 2 ? " by stopped why" + v.why[bo] : " by moving")
+                                + (dot > 0.7f ? " same way" : dot < -0.7f ? " oncoming" : " crossing") + (v.whyO[bo] == hd ? " MUTUAL" : "")
+                                + (g.nearestNode(v.x[hd], v.y[hd], 50) >= 0 ? " @junction" : "");
+                    }
+                    whyN.put(hk, (whyN.containsKey(hk) ? whyN.get(hk) : 0) + 1);
+                    if (System.getenv("BOXES") != null && hd == i && v.why[i] == 6 && v.stuck[i] > 8 && parkedShown++ < 12)
+                        System.out.printf("  waiting %d (stuck %.1f, siren %b, %s) %s%n", i, v.stuck[i], v.siren[i], v.type(i).id, v.boxExplain(i));
+                    if (System.getenv("PARKED") != null && v.state[hd] == Vehicles.V_PARKED && hd != i && parkedShown++ < 30) {
+                        // where the parked car at a queue's head stands: off the nearest road's centre line, against its half width
+                        int nn = g.nearestNode(v.x[hd], v.y[hd], 400);
+                        String place = "";
+                        float bestOff = 1e9f;
+                        if (nn >= 0)
+                            for (int q = g.adjStart[nn]; q < g.adjStart[nn + 1]; q++) {
+                                int ee = g.adjEdge[q], oo = g.other(ee, nn);
+                                float ux = g.nx[oo] - g.nx[nn], uy = g.ny[oo] - g.ny[nn], ul = (float) Math.hypot(ux, uy);
+                                float rx = v.x[hd] - g.nx[nn], ry = v.y[hd] - g.ny[nn];
+                                float al = (rx * ux + ry * uy) / ul, off = Math.abs(rx * uy - ry * ux) / ul;
+                                if (al > -20 && al < ul + 20 && off < bestOff) {
+                                    bestOff = off;
+                                    place = String.format("off centre %.1f of half %.0f, %.0f px from the junction (deg %d), heading vs road %.2f", off, g.ehalf[ee], al, g.adjStart[nn + 1] - g.adjStart[nn],
+                                            Math.abs(Math.sin(v.head[hd] - Math.atan2(uy, ux))));
+                                }
+                            }
+                        int q1 = i; while (v.whyO[q1] != hd && v.whyO[q1] >= 0 && v.why[q1] == 1) q1 = v.whyO[q1];
+                        System.out.printf("  parked head %d (%s, kind %d): %s; behind it %d at (%.0f,%.0f) h %.2f spd %.1f ghost %.1f ri %d/%d, %s%n", hd, v.type(hd).id, (hd < w.life.kind.length ? w.life.kind[hd] : -1), place, q1, v.x[q1], v.y[q1], v.head[q1], v.spd[q1], v.ghost[q1], v.ri[q1], v.route[q1] == null ? -1 : v.route[q1].length, v.explain(q1));
+                    }
+                    int jn = g.nearestNode(v.x[i], v.y[i], 50);
+                    key += jn >= 0 && g.adjStart[jn + 1] - g.adjStart[jn] >= 3 ? " @junction" : " midroad";
+                    whyN.put(key, (whyN.containsKey(key) ? whyN.get(key) : 0) + 1);
+                    int n = g.nearestNode(v.x[i], v.y[i], 40);
+                    if (n >= 0 && acute[n]) {
+                        stoppedAcute++;
+                        hot.put(n, (hot.containsKey(n) ? hot.get(n) : 0) + 1);
+                    }
+                }
+            }
+            int o = v.overlapPairs();
+            overlap += o;
+            peakOverlap = Math.max(peakOverlap, o);
+        }
+        int worstNode = -1, worstN = 0;
+        for (java.util.Map.Entry<Integer, Integer> en : hot.entrySet()) if (en.getValue() > worstN) { worstN = en.getValue(); worstNode = en.getKey(); }
+        System.out.printf("traffic %d %s from %.1fh, %d min (%d acute junctions of %d): driving %.1f avg, stopped %.1f%% (%.1f%% of driving stopped at acute junctions), " +
+                        "jammed (waiting >3 s) %.2f avg; police driving %.1f, stopped %.1f%%; overlapping pairs %.3f avg (peak %d); gave up %d, squeezed past %d; worst step %.1f ms; worst junction %d stopped-seconds at (%.0f, %.0f)%n",
+                size, where, hour, minutes, acuteN, g.nodeCount, drive / (double) samples, 100.0 * stopped / Math.max(1, drive), 100.0 * stoppedAcute / Math.max(1, drive),
+                jam / (double) samples, policeDrive / (double) samples, 100.0 * policeStopped / Math.max(1, policeDrive), overlap / (double) samples, peakOverlap,
+                v.giveUps - give0, v.ghosts - ghost0, worst / 1e6, worstN, worstNode >= 0 ? g.nx[worstNode] : 0, worstNode >= 0 ? g.ny[worstNode] : 0);
+        System.out.printf("    mean speed of those driving %.1f px/s; waiting over 10 s %.2f avg%n", spdSum / Math.max(1, drive), longWait / (double) samples);
+        if (System.getenv("WHY") != null)
+            for (java.util.Map.Entry<String, Integer> en : whyN.entrySet())
+                if (en.getValue() * 200 >= stopped) System.out.printf("    %5.1f%%  %s%n", 100.0 * en.getValue() / stopped, en.getKey());
+        w.shutdown();
     }
 
     /** The capital's centre, or a suburb of it (a lived-in sector a few km out). */
