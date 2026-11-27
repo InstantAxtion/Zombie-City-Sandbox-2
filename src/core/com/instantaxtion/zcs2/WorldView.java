@@ -2130,7 +2130,7 @@ public final class WorldView {
         float z = cam.zoom;
         float fade = 1 - districtFade(z);
         if (fade > 0) {
-            g.color(MapPainter.alpha(NationPainter.RIVER, fade));
+            g.color(MapPainter.alpha(nat.biome == Data.B_FROZEN ? 0xFFB8CCD8 : NationPainter.RIVER, fade)); // (frozen rivers white)
             for (int r = 0; r < nat.rivers.size(); r++) {
                 float[] p = nat.rivers.get(r);
                 float lw = Math.max(1.1f * dp, nat.riverWidth.get(r) * 16 * z);

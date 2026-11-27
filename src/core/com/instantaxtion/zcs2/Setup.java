@@ -601,7 +601,19 @@ public final class Setup {
                 if (p[0].equals("squad")) {
                     Squads.Squad s = Tools.placeTemplate(w, p[1], x, y);
                     if (s != null) s.player = true;
-                } else Tools.placeDefence(w, Integer.parseInt(p[1]), x, y);
+                } else {
+                    // on the nearest open ground (a scenario's spot may fall on a building or the water)
+                    for (int ring = 1; ring <= 12 && !r.walkablePx(x, y); ring++)
+                        for (int k = 0; k < 8; k++) {
+                            float qx = x + (float) Math.cos(k * Math.PI / 4) * ring * 16, qy = y + (float) Math.sin(k * Math.PI / 4) * ring * 16;
+                            if (r.walkablePx(qx, qy)) {
+                                x = qx;
+                                y = qy;
+                                break;
+                            }
+                        }
+                    Tools.placeDefence(w, Integer.parseInt(p[1]), x, y);
+                }
             }
         } catch (java.io.IOException e) {
             // (checked when the scenario was read: nothing gets here)

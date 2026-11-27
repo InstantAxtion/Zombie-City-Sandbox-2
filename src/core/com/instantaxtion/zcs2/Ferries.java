@@ -119,7 +119,7 @@ public final class Ferries extends Module {
             float before = at[i];
             at[i] += dt;
             // a sailing arrives each time a crossing's worth of time comes round
-            if ((int) (before / c) != (int) (at[i] / c)) arrive(i, ((int) (at[i] / c) & 1) == 1);
+            if ((int) (before / c) != (int) (at[i] / c)) arrive(i, ((int) (at[i] / c) & 1) == 0); // (crossing k - 1 just ended: an even one went from end 0 to end 1)
             if (at[i] > 1e6f) at[i] -= 2 * c * (int) (1e6f / (2 * c)); // (keep the float precise)
         }
     }

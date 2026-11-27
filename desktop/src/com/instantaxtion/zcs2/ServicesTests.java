@@ -473,7 +473,8 @@ final class ServicesTests {
         check(w.fires.heat(b) < peak, "the hoses did nothing: " + w.fires.heat(b) + " vs " + peak);
         check(Audit.ledger(w) == 0, "ledger " + Audit.ledger(w));
         // the dead come: they run back to the engine and it pulls out
-        Tools.paintZombies(w, bx + 120, by + 60, 25, 40, -1);
+        float[] zq = w.r.openGroundNear(bx + 120, by + 60, false); // (open ground: the spot may be a house's)
+        Tools.paintZombies(w, zq[0], zq[1], 25, 40, -1);
         int working = 1;
         boolean pulledOut = false;
         for (int k = 0; k < 20 * 40 && !pulledOut; k++) {
@@ -486,7 +487,8 @@ final class ServicesTests {
             }
             // the engine pulls out (and heads home)
             for (int v = 0; v < w.veh.top; v++)
-                if (w.veh.usable(v) && w.veh.type(v).id.equals("fire_engine") && w.veh.state[v] == Vehicles.V_DRIVE && w.veh.destX[v] == w.veh.homeX[v] && w.veh.destY[v] == w.veh.homeY[v]
+                // (heading home, or home already: a station round the corner from the fire is reached in moments)
+                if (w.veh.usable(v) && w.veh.type(v).id.equals("fire_engine") && w.veh.destX[v] == w.veh.homeX[v] && w.veh.destY[v] == w.veh.homeY[v]
                         && Math.hypot(w.veh.x[v] - bx, w.veh.y[v] - by) < 900) pulledOut = true;
         }
         check(pulledOut, "the engine never pulled out");

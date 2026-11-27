@@ -592,6 +592,32 @@ public final class UiShot {
         frames(3);
         shot("n7-district");
         game.closeInspector();
+        // the country's variety: a landmark's sheet, the power lines on the utilities layer, a ferry
+        Nation nat = w.r.nation;
+        for (Nation.Landmark l : nat.landmarks)
+            if (l.building >= 0) {
+                look(0.3f, l.x, l.y);
+                game.inspBuilding = l.building;
+                frames(3);
+                shot("n11-landmark");
+                game.closeInspector();
+                break;
+            }
+        int ov = game.view.overlay;
+        game.view.overlay = WorldView.OV_UTIL;
+        look(0.008f, cap.cx * 16f, cap.cy * 16f);
+        shot("n12-power-layer");
+        game.view.overlay = ov;
+        if (!nat.powerLines.isEmpty()) {
+            float[] pp = nat.powerLines.get(0).pts;
+            look(0.35f, pp[pp.length / 4 * 2], pp[pp.length / 4 * 2 + 1]);
+            shot("n13-power-street");
+        }
+        if (!nat.ferries.isEmpty()) {
+            int[] f = nat.ferries.get(0);
+            look(0.03f, (w.r.roads.nx[f[0]] + w.r.roads.nx[f[1]]) / 2, (w.r.roads.ny[f[0]] + w.r.roads.ny[f[1]]) / 2);
+            shot("n14-ferry");
+        }
         // night over the capital: windows, street lamps, towns glowing from high up
         w.time += (22 - w.hour() + 24) % 24 * 60;
         look(0.4f, cap.cx * 16f, cap.cy * 16f);

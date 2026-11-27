@@ -640,7 +640,7 @@ public final class NationPainter {
                 if (kw[q] != 0) {
                     // lighter along the shore
                     boolean shore = kAt(kw, x - 1, y) == 0 || kAt(kw, x + 1, y) == 0 || kAt(kw, x, y - 1) == 0 || kAt(kw, x, y + 1) == 0;
-                    c = shore ? MapPainter.waterColorAt(3.2f) : kd[q] != 0 ? WATER_DEEP : WATER_OPEN;
+                    c = kd[q] == 0 && n.biome == Data.B_FROZEN ? G[Tile.WATER] : shore ? MapPainter.waterColorAt(3.2f) : kd[q] != 0 ? WATER_DEEP : WATER_OPEN;
                 } else {
                     int s = (y / 4) * n.sw + x / 4;
                     c = secColour[s] != 0 ? secColour[s] : dry[q] == Nation.C_FARM ? farAverage(x * 16 + 8, y * 16 + 8) : AVG[dry[q]];
@@ -982,7 +982,7 @@ public final class NationPainter {
             // as MapPainter: the distance (to the pixel's middle) capped at 6 tiles, deep water 2.5 further
             float d = Math.min(6, Math.max(0.5f, dist[i] - tpp * 0.5f + 0.5f));
             if (deep[i] != 0) d += 2.5f;
-            int wc = MapPainter.waterColorAt(d);
+            int wc = n.biome == Data.B_FROZEN && deep[i] == 0 ? G[Tile.WATER] : MapPainter.waterColorAt(d); // (the frozen north's lakes and rivers under ice)
             out[i] = wf >= 1 ? wc : MapPainter.mix(out[i], wc, wf);
             if (wf >= 0.5f) hard[i] = 1;
         }
