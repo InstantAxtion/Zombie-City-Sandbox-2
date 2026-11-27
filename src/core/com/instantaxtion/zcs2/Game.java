@@ -2184,7 +2184,8 @@ public final class Game {
                         lv <= 0 ? "x:lower" : "n:lower", "Lower alert"};
                 String[] row3 = {"n:martial", lv >= 3 ? "Lift martial law" : "Martial law", "n:mobilise", lv >= 4 ? "End mobilisation" : "Mobilise",
                         "n:airport", w.services.airportClosed ? "Open airport" : "Close airport"};
-                String[] row4 = {"tm:corr", "Escorted corridor", "tm:amb", "Bitten to hospital?"};
+                String[] row4 = w.ferries == null ? new String[]{"tm:corr", "Escorted corridor", "tm:amb", "Bitten to hospital?"}
+                        : new String[]{"tm:corr", "Escorted corridor", "tm:amb", "Bitten to hospital?", "n:ferries", w.ferries.allClosed() ? "Run ferries" : "Stop ferries"};
                 return new String[][]{row1, row2, row3, row4};
             }
             case "send": {
@@ -4506,6 +4507,11 @@ public final class Game {
             // lifting martial law goes back to a state of emergency; ending mobilisation back to martial law
             case "n:martial": Actions.level(w, w.gov.level < 3 ? 3 : 2); return;
             case "n:mobilise": Actions.level(w, w.gov.level < 4 ? 4 : 3); return;
+            case "n:ferries":
+                if (w.ferries == null) return;
+                Actions.ferries(w, !w.ferries.allClosed());
+                toast(w.ferries.allClosed() ? "The ferries are stopped" : "The ferries are running again");
+                return;
             case "n:airport":
                 Actions.airport(w, !w.services.airportClosed);
                 toast(w.services.airportClosed ? "The airport is closed to civilian flights" : "The airport is open again");

@@ -28,6 +28,8 @@ public final class Nation {
     // district types, one byte per sector
     public static final byte D_NONE = 0, D_CORE = 1, D_DENSE = 2, D_MIXED = 3, D_SUBURB = 4, D_INDUSTRIAL = 5, D_PARK = 6,
             D_CAMPUS = 7, D_RURAL = 8;
+    /** District types as content.ini names them ([landmark] districts). */
+    public static final String[] DISTRICT_IDS = {"countryside", "core", "dense", "mixed", "suburb", "industrial", "park", "campus", "fringe"};
     public static final String[] DISTRICT_NAMES = {"Countryside", "Centre", "Dense", "Mixed", "Suburb", "Industrial",
             "Park", "Campus", "Fringe"};
 
@@ -100,6 +102,37 @@ public final class Nation {
      * none)}. The road graph has no edge across: hordes and cars don't cross, a ferry carries people on its schedule.
      */
     public final List<int[]> ferries = new ArrayList<int[]>();
+
+    /** A named landmark (content.ini's [landmark]): its block (tiles), its main national building, or a bridge's edge. */
+    public static final class Landmark {
+        public String id, name, desc;
+        public int settlement, building = -1, edge = -1;
+        public int x0, y0, x1, y1;
+        /** Its middle (px), where its label and icon stand. */
+        public float x, y;
+    }
+
+    public final List<Landmark> landmarks = new ArrayList<Landmark>();
+
+    /** The landmark whose block holds tile (tx, ty), or null (bridges have no block). */
+    public Landmark landmarkAt(int tx, int ty) {
+        for (Landmark l : landmarks)
+            if (l.edge < 0 && tx >= l.x0 && tx <= l.x1 && ty >= l.y0 && ty <= l.y1) return l;
+        return null;
+    }
+
+    /** The landmark national building b stands for (its main building or one of its others), or null. */
+    public Landmark landmarkOf(int b) {
+        if (b < 0 || b >= bCount) return null;
+        return landmarkAt(bx[b] + bw[b] / 2, by[b] + bh[b] / 2);
+    }
+
+    /** True if a block (tiles, inclusive) overlaps a landmark's. */
+    public boolean landmarkBlock(int x0, int y0, int x1, int y1) {
+        for (Landmark l : landmarks)
+            if (l.edge < 0 && l.x0 <= x1 && l.x1 >= x0 && l.y0 <= y1 && l.y1 >= y0) return true;
+        return false;
+    }
     public final List<Integer> entryNodes = new ArrayList<Integer>();
     public final List<Integer> railEntries = new ArrayList<Integer>();
     public String name;
@@ -317,6 +350,7 @@ public final class Nation {
             for (int e = 0; e < g.edgeCount; e++) h = (h ^ ((long) g.ea[e] << 32 | g.eb[e]) ^ g.ekind[e] ^ (g.ebridge[e] ? 77 : 0)) * 1099511628211L;
         }
         for (int[] f : ferries) h = (h ^ f[0] * 131L ^ f[1] * 7L) * 1099511628211L;
+        for (Landmark l : landmarks) h = (h ^ l.x0 * 31L ^ l.y0 * 977L ^ l.building ^ l.edge * 13L ^ l.name.hashCode()) * 1099511628211L;
         for (Region.Settlement s : settlements) h = (h ^ s.cx * 31L ^ s.cy * 7919L ^ s.residents ^ s.hubNode * 131L) * 1099511628211L;
         for (Region.Facility f : facilities) h = (h ^ f.kind ^ Float.floatToIntBits(f.x) ^ (long) Float.floatToIntBits(f.y) << 20 ^ f.node) * 1099511628211L;
         for (int i = 0; i < bCount; i++) h = (h ^ bx[i] ^ (long) by[i] << 20 ^ bw[i] << 8 ^ bkind[i]) * 1099511628211L;

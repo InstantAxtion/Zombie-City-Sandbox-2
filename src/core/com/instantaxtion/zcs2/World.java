@@ -49,6 +49,8 @@ public final class World {
     public final Weather weather;
     public final Infrastructure infra;
     public final Logistics logistics;
+    /** The ferries of an island country (null on a map without them). */
+    public final Ferries ferries;
     public final Command command;
     public final Media media;
     public final Society society;
@@ -170,6 +172,9 @@ public final class World {
         logistics = new Logistics(this);
         modules.add(infra);
         modules.add(logistics);
+        // (only on a nation with ferries: every other game is exactly as before)
+        ferries = r.nation != null && !r.nation.ferries.isEmpty() ? new Ferries(this) : null;
+        if (ferries != null) modules.add(ferries);
         command = new Command(this);
         media = new Media(this);
         society = new Society(this);

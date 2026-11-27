@@ -76,7 +76,21 @@ public final class VarietyShot {
                 {"small_town", 0.08f, small.cx * 16f, small.cy * 16f},
                 {"small_street", 0.35f, small.cx * 16f, small.cy * 16f},
         };
-        for (Object[] v : views) {
+        java.util.List<Object[]> all = new java.util.ArrayList<Object[]>(java.util.Arrays.asList(views));
+        if (!n.ferries.isEmpty()) {
+            int[] f = n.ferries.get(0);
+            float ax = n.roads.nx[f[0]], ay = n.roads.ny[f[0]], bx = n.roads.nx[f[1]], by = n.roads.ny[f[1]];
+            all.add(new Object[]{"ferry_district", 0.02f, (ax + bx) / 2, (ay + by) / 2});
+            all.add(new Object[]{"ferry_town", 0.1f, ax, ay});
+            all.add(new Object[]{"ferry_street", 0.4f, ax, ay});
+        }
+        for (Nation.Landmark l : n.landmarks) {
+            if (l.settlement != cap.id && l.edge < 0) continue;
+            all.add(new Object[]{"lm_" + l.id, l.edge >= 0 ? 0.12f : 0.3f, l.x, l.y});
+        }
+        all.add(new Object[]{"lm_capital_district", 0.022f, cap.cx * 16f, cap.cy * 16f});
+        for (Object[] v : extra) all.add(v);
+        for (Object[] v : all) {
             String name = (String) v[0];
             if (only != null && !name.matches(only)) continue;
             place((Float) v[1], (Float) v[2], (Float) v[3]);
@@ -89,6 +103,9 @@ public final class VarietyShot {
     }
 
     /** Where the capital's central station is (the rail node nearest its centre), or its centre. */
+    /** More views, added by other tools (landmarks, power lines). */
+    static java.util.List<Object[]> extra = new java.util.ArrayList<Object[]>();
+
     static float[] stationOf(Region.Settlement s) {
         for (Region.Facility f : n.facilities)
             if (f.kind == Region.F_STATION && f.settlement == s.id) return new float[]{f.x, f.y};

@@ -1002,7 +1002,7 @@ public final class NationPainter {
                 for (int j = 0; j + 1 < ys.length; j++)
                     for (int i = 0; i + 1 < xs.length; i++) {
                         int[] bl = Nation.block(SX, SY, xs[i], xs[i + 1], ys[j], ys[j + 1]);
-                        if (reserved(s, bl)) continue;
+                        if (reserved(s, bl) || n.landmarkBlock(bl[0], bl[1], bl[2], bl[3])) continue;
                         // ChunkGen leaves blocks under four tiles wide unbuilt: a sidewalk at most
                         boolean tiny = bl[2] - bl[0] < 4 || bl[3] - bl[1] < 4;
                         long bh = Rng.hash(seed ^ 0xB10CL, bl[0], bl[1]);

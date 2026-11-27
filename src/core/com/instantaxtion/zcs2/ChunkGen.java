@@ -664,7 +664,7 @@ public final class ChunkGen {
                     Region.Facility f = n.facilities.get((int) fa[p]);
                     reserved = f.bx0 <= b[2] && f.bx1 >= b[0] && f.by0 <= b[3] && f.by1 >= b[1];
                 }
-                if (reserved) continue;
+                if (reserved || n.landmarkBlock(b[0], b[1], b[2], b[3])) continue; // (a landmark's ground is its site's)
                 fillBlock(b[0] - X0, b[1] - Y0, b[2] - X0, b[3] - Y0, new Rng(Rng.hash(seed ^ 0xB10CL, b[0], b[1])));
             }
     }
