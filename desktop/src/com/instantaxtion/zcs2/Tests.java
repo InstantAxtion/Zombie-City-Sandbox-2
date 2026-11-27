@@ -4612,6 +4612,29 @@ public final class Tests {
         return n.secSettlement[s] >= 0 && n.district[s] == Nation.D_NONE;
     }
 
+    /** Whether some road edge (as ChunkGen marks it: a band along the grid, a capsule, a turning circle) covers tile (tx, ty). */
+    static boolean roadShape(Nation n, int tx, int ty) {
+        RoadGraph g = n.roads;
+        int c = n.sector(tx, ty);
+        float px = tx * 16 + 8, py = ty * 16 + 8;
+        for (int k = g.chunkEdgeStart[c]; k < g.chunkEdgeStart[c + 1]; k++) {
+            int e = g.chunkEdge[k];
+            float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
+            if (ax == bx || ay == by) {
+                int lh = (int) (g.ehalf[e] / 16);
+                if (tx >= (int) Math.floor(Math.min(ax, bx) / 16) - lh && tx <= (int) Math.floor(Math.max(ax, bx) / 16) + lh
+                        && ty >= (int) Math.floor(Math.min(ay, by) / 16) - lh && ty <= (int) Math.floor(Math.max(ay, by) / 16) + lh) return true;
+            } else {
+                float r = Math.max(g.ehalf[e] - 4, 24);
+                if (NationPainter.segDist2(px, py, ax, ay, bx, by) <= r * r) return true;
+            }
+            if (g.ekind[e] != RoadGraph.HIGHWAY && g.ehalf[e] <= 24)
+                for (int j : new int[]{g.ea[e], g.eb[e]})
+                    if (ChunkGen.bulb(n, j) && NationPainter.segDist2(px, py, g.nx[j], g.ny[j], g.nx[j], g.ny[j]) <= ChunkGen.BULB * ChunkGen.BULB) return true;
+        }
+        return false;
+    }
+
     private static boolean roadTile(int t) {
         return t == Tile.ROAD || t == Tile.HIGHWAY || t == Tile.BRIDGE;
     }
@@ -4685,14 +4708,17 @@ public final class Tests {
                                     + ": " + Tile.NAMES[ta] + " / " + Tile.NAMES[tb]);
                             seams++;
                         }
-                        // and along the whole seam, road meets road (a diagonal road may shift by a tile)
+                        // and along the whole seam, each side's road tiles are exactly where the road shapes put them (a
+                        // curving street running along the seam leaves road on one side only, by its true course)
                         int mismatch = 0, road = 0;
                         for (int k = 0; k < 64; k++) {
-                            boolean ra = roadTile(dir == 0 ? a.t(63, k) : a.t(k, 63)), rb = roadTile(dir == 0 ? b.t(0, k) : b.t(k, 0));
+                            int ax0 = dir == 0 ? 63 : k, ay0 = dir == 0 ? k : 63, bx0 = dir == 0 ? 0 : k, by0 = dir == 0 ? k : 0;
+                            boolean ra = roadTile(a.t(ax0, ay0)), rb = roadTile(b.t(bx0, by0));
                             if (ra || rb) road++;
-                            if (ra != rb) mismatch++;
+                            if (ra != roadShape(n, cx * 64 + ax0, cy * 64 + ay0)) mismatch++;
+                            if (rb != roadShape(n, bx * 64 + bx0, by * 64 + by0)) mismatch++;
                         }
-                        check(mismatch <= Math.max(4, road / 3), mismatch + " of " + road + " road tiles don't match at the seam of " + cx + "," + cy);
+                        check(mismatch <= 2, mismatch + " of " + road + " road tiles aren't where the roads run at the seam of " + cx + "," + cy);
                     }
                 }
                 check(seams > 500, "only " + seams + " roads crossing seams looked at");

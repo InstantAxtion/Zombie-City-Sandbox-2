@@ -1215,6 +1215,7 @@ public final class NationGen {
             // a curving sector on the town's edge: its streets stop short of it, by a ragged distance
             raggedSec = n.organic[s] != Nation.O_GRID && n.organic[s] != Nation.O_PARK && !(up && left && down && right) ? s : -1;
             raggedSides = (up ? 0 : 1) | (left ? 0 : 2) | (down ? 0 : 4) | (right ? 0 : 8);
+            int k0 = candN;
             hLine(X0, Y0, mv | (up ? n.lines[s - SW] & 7 : 0), set, true, edgeDrop(s, up ? s - SW : -1, Y0, 0));
             vLine(X0, Y0, mh | (left ? (n.lines[s - 1] >> 3) & 7 : 0), set, true, edgeDrop(s, left ? s - 1 : -1, X0, 1));
             if (!down) hLine(X0, Y0 + Nation.SECT, mv, set, true, edgeDrop(s, -1, Y0 + Nation.SECT, 2));
@@ -1225,7 +1226,20 @@ public final class NationGen {
                 if ((mh >> i & 1) != 0) hLine(X0, Y0 + Nation.STREET * (i + 1), mv, set, false, ends <= 0 ? 0 : endDrop(s, i, ends));
                 if ((mv >> i & 1) != 0) vLine(X0 + Nation.STREET * (i + 1), Y0, mh, set, false, ends <= 0 ? 0 : endDrop(s, 3 + i, ends));
             }
+            if (st != Nation.O_GRID && st != Nation.O_PARK) {
+                // a place keeps a street: a small village whose every street fell away gets one through its middle
+                boolean any = false;
+                for (int k = k0; k < candN && !any; k++) any = (cand[k * SEG_INTS + 5] & SEG_DROP) == 0;
+                if (!any) {
+                    int k1 = candN;
+                    raggedSec = -1;
+                    if ((sx + sy & 1) == 0) hLine(X0, Y0 + Nation.SECT / 2, 0, set, false, 0);
+                    else vLine(X0 + Nation.SECT / 2, Y0, 0, set, false, 0);
+                    if (candN == k1) for (int k = k0; k < candN; k++) cand[k * SEG_INTS + 5] &= ~SEG_DROP;
+                }
+            }
         }
+        raggedSec = -1;
         keepConnected();
         for (int k = 0; k < candN; k++) {
             int o = k * SEG_INTS;
@@ -1553,9 +1567,9 @@ public final class NationGen {
             int L = latOf(i);
             if (L < 0) continue;
             int X = L >>> 16, Y = L & 0xFFFF;
-            if (X % Nation.SECT != 0 && Y % Nation.SECT != 0) continue;
             Region.Settlement st = n.settlements.get(s);
-            float dx = X - st.cx, dy = Y - st.cy, d = dx * dx + dy * dy;
+            // an avenue junction, else (a curving village may have none) any of its junctions, a long way behind
+            float dx = X - st.cx, dy = Y - st.cy, d = dx * dx + dy * dy + (X % Nation.SECT != 0 && Y % Nation.SECT != 0 ? 1e9f : 0);
             if (d < bd[s]) {
                 bd[s] = d;
                 st.hubNode = i;
@@ -2432,9 +2446,9 @@ public final class NationGen {
     /** A lattice junction off the avenues (only minor streets meet there). */
     private boolean inBlock(int node) {
         int L = latOf(node);
-        if (L < 0) return node >= lat0 && node < latEnd; // a bend in a lattice street
+        if (L < 0) return false;
         int X = L >>> 16, Y = L & 0xFFFF;
-        return X % Nation.AVENUE != 0 && Y % Nation.AVENUE != 0;
+        return X % Nation.AVENUE != 0 && Y % Nation.AVENUE != 0 && n.organic[secAt(X, Y)] == Nation.O_GRID;
     }
 
     private int gcell(int node, int cell, int gw) {
