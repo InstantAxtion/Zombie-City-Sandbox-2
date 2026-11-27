@@ -5667,6 +5667,13 @@ public final class Game {
                 return;
             }
         }
+        if (w.r.nation != null)
+            // a landmark's badge, at any zoom it's shown at: its sheet
+            for (Nation.Landmark l : w.r.nation.landmarks)
+                if (l.building >= 0 && dist(cam.toScreenX(l.x), cam.toScreenY(l.y), sx, sy) < ui.dp(16)) {
+                    inspBuilding = l.building;
+                    return;
+                }
         if (w.r.nation != null && x >= 0 && y >= 0 && x < w.r.px() && y < w.r.px()) {
             // a national map: a building from the street view, a district from the district view
             if (cam.zoom >= 0.22f) {
@@ -5722,6 +5729,9 @@ public final class Game {
             set = r.bset[b];
         }
         String where = set >= 0 && set < r.settlements.size() ? r.settlements.get(set).name : "the countryside";
+        Nation.Landmark lm = r.nation != null && !Chunk.isChunkBuilding(b) ? r.nation.landmarkOf(b) : null;
+        if (lm != null) // a landmark: its name, and what it is
+            return new String[]{lm.name, Data.buildingName(kind) + ", " + where, lm.desc + ". "};
         String sub = floors <= 0 ? "Destroyed" : floors + (floors == 1 ? " floor" : " floors") + ", " + where;
         StringBuilder body = new StringBuilder();
         if (res > 0) {
