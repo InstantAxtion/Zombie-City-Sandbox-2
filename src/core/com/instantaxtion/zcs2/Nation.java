@@ -56,6 +56,13 @@ public final class Nation {
      * edges are always there when a neighbouring sector is built.
      */
     public final byte[] lines;
+    /**
+     * Per sector, how its streets are laid: O_GRID keeps the straight lattice (downtown, dense, city districts,
+     * industry, campuses and sectors with water or a big facility); the others bend it into curving streets, drop
+     * some to make cul-de-sacs and bigger, irregular blocks, and fill along the streets rather than by blocks.
+     */
+    public final byte[] organic;
+    public static final byte O_GRID = 0, O_SUBURB = 1, O_FRINGE = 2, O_OLD = 3, O_PARK = 4;
     /** Residents per sector, worked out once here: the authoritative count. */
     public final int[] residents;
     /** Sector summaries, sums[SUM_x][sector]. */
@@ -106,6 +113,7 @@ public final class Nation {
         district = new byte[ns];
         density = new byte[ns];
         lines = new byte[ns];
+        organic = new byte[ns];
         residents = new int[ns];
         sums = new byte[SUMS][ns];
     }
@@ -150,6 +158,30 @@ public final class Nation {
 
     public int sector(int tx, int ty) {
         return (ty / SECT) * sw + tx / SECT;
+    }
+
+    /** The sector's street style (O_GRID off the map). */
+    public int organicAt(int s) {
+        return s < 0 || s >= organic.length ? O_GRID : organic[s];
+    }
+
+    /**
+     * The land a town's edge gives way to round sector s: the commonest open cover (farmland, grass, forest, sand)
+     * among the coarse cells in a ring round it, or grass. What lies beyond a curving suburb's last houses.
+     */
+    public int outerCover(int s) {
+        int sx = (s % sw) * 4, sy = (s / sw) * 4;
+        int[] cnt = new int[11];
+        for (int y = sy - 2; y < sy + 6; y++)
+            for (int x = sx - 2; x < sx + 6; x++) {
+                if (x >= sx && x < sx + 4 && y >= sy && y < sy + 4) continue;
+                if (x < 0 || y < 0 || x >= cw || y >= cw) continue;
+                int k = cover[y * cw + x];
+                if (k == C_FARM || k == C_GRASS || k == C_FOREST || k == C_SAND) cnt[k]++;
+            }
+        int best = C_GRASS;
+        for (int k : new int[]{C_FARM, C_FOREST, C_SAND}) if (cnt[k] > cnt[best]) best = k;
+        return best;
     }
 
     /** True if the sector has streets (it belongs to a town, city or village, not to a site or the countryside). */
@@ -249,6 +281,7 @@ public final class Nation {
         h = fnv(h, district);
         h = fnv(h, density);
         h = fnv(h, lines);
+        h = fnv(h, organic);
         for (int r : residents) h = (h ^ r) * 1099511628211L;
         for (byte[] s : sums) h = fnv(h, s);
         RoadGraph[] gs = {roads, rails};
@@ -271,7 +304,7 @@ public final class Nation {
     /** Bytes held by the nation's arrays and graphs (the lists of settlements and facilities are a few KB more). */
     public long memoryBytes() {
         long b = cover.length + height.length;
-        b += 2L * secSettlement.length + district.length + density.length + lines.length + 4L * residents.length;
+        b += 2L * secSettlement.length + district.length + density.length + lines.length + organic.length + 4L * residents.length;
         for (byte[] s : sums) b += s.length;
         for (float[] r : rivers) b += 4L * r.length;
         b += 4L * 7 * bx.length + 2L * bx.length + 2L * bset.length + 4L * siteOps.length;

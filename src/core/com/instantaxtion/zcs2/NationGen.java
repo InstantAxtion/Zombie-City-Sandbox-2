@@ -1075,40 +1075,169 @@ public final class NationGen {
         long k = latKey(X, Y);
         int id = lat.get(k);
         if (id < 0) {
-            id = roads.addNode(X * 16 + 8, Y * 16 + 8, set);
+            float[] p = warp(X, Y);
+            id = roads.addNode(p[0] * 16 + 8, p[1] * 16 + 8, set);
             lat.put(k, id);
+            latOfNode(id, X, Y);
         }
         return id;
     }
 
+    /** Each junction's lattice point (X << 16 | Y, in tiles), or -1 for junctions off the lattice. */
+    private int[] nodeLat = new int[0];
+
+    private void latOfNode(int id, int X, int Y) {
+        if (id >= nodeLat.length) {
+            int old = nodeLat.length;
+            nodeLat = Arrays.copyOf(nodeLat, Math.max(id + 1, Math.max(1024, old * 2)));
+            Arrays.fill(nodeLat, old, nodeLat.length, -1);
+        }
+        nodeLat[id] = X << 16 | Y;
+    }
+
+    /** The lattice point of a junction (tiles, packed X << 16 | Y), or -1. */
+    private int latOf(int id) {
+        return id < nodeLat.length ? nodeLat[id] : -1;
+    }
+
+    // ------------------------------------------------------------------ organic streets
+
+    private Noise nWarpX, nWarpY;
+    private RoadGraph.LongIntMap pinned; // lattice points round facility blocks: their streets stay straight
+
+    /** How strongly each street style bends the lattice (0 keeps it straight). */
+    private static float styleAmp(int style) {
+        switch (style) {
+            case Nation.O_SUBURB:
+            case Nation.O_FRINGE:
+            case Nation.O_PARK: return 1f;
+            case Nation.O_OLD: return 0.55f;
+            default: return 0;
+        }
+    }
+
+    /** Which sectors bend their streets, and the lattice points that must stay put round facility blocks. */
+    private void organicPlan() {
+        nWarpX = new Noise(seed + 0x0A61);
+        nWarpY = new Noise(seed + 0x0A62);
+        pinned = new RoadGraph.LongIntMap(4096);
+        for (int s = 0; s < SW * SW; s++) {
+            if (!n.built(s) || reserved[s] == -1 || cWater[s] > 0) continue;
+            int set = n.secSettlement[s], kind = n.settlements.get(set).kind;
+            byte st;
+            switch (n.district[s]) {
+                case Nation.D_SUBURB: st = Nation.O_SUBURB; break;
+                case Nation.D_RURAL: st = Nation.O_FRINGE; break;
+                case Nation.D_PARK: st = Nation.O_PARK; break;
+                case Nation.D_MIXED: st = kind == Region.S_CITY ? Nation.O_GRID : Nation.O_OLD; break;
+                default: st = Nation.O_GRID;
+            }
+            n.organic[s] = st;
+            if (st == Nation.O_GRID || reserved[s] == 0) continue;
+            // a facility's block keeps the straight streets round it
+            int X0 = (s % SW) * Nation.SECT, Y0 = (s / SW) * Nation.SECT;
+            int[] xs = n.lineOffsets(s, true), ys = n.lineOffsets(s, false);
+            int nx = xs.length - 1;
+            for (int b = 0; b < 15; b++) {
+                if ((reserved[s] >> b & 1) == 0) continue;
+                int i = b % nx, j = b / nx;
+                if (j + 1 >= ys.length) continue;
+                for (int x = xs[i]; x <= xs[i + 1]; x += Nation.STREET) {
+                    pinned.put(latKey(X0 + x, Y0 + ys[j]), 1);
+                    pinned.put(latKey(X0 + x, Y0 + ys[j + 1]), 1);
+                }
+                for (int y = ys[j]; y <= ys[j + 1]; y += Nation.STREET) {
+                    pinned.put(latKey(X0 + xs[i], Y0 + y), 1);
+                    pinned.put(latKey(X0 + xs[i + 1], Y0 + y), 1);
+                }
+            }
+        }
+    }
+
+    /** The bend at a sector corner: the weakest of the built sectors round it (none built: 0). */
+    private float cornerAmp(int CX, int CY) {
+        float a = Float.MAX_VALUE;
+        for (int dy = -1; dy <= 0; dy++)
+            for (int dx = -1; dx <= 0; dx++) {
+                int sx = CX + dx, sy = CY + dy;
+                if (sx < 0 || sy < 0 || sx >= SW || sy >= SW) continue;
+                int s = sy * SW + sx;
+                if (!n.built(s)) continue;
+                a = Math.min(a, cWater[s] > 0 ? 0 : styleAmp(n.organic[s]));
+            }
+        return a == Float.MAX_VALUE ? 0 : a;
+    }
+
+    /** How far the lattice bends at tile (X, Y): the corners' bends, bilinear across the sector; 0 where pinned. */
+    private float ampAt(int X, int Y) {
+        if (X % Nation.STREET == 0 && Y % Nation.STREET == 0) {
+            if (pinned.get(latKey(X, Y)) >= 0) return 0;
+        } else {
+            // between two lattice points of a pinned side
+            int xa = X - X % Nation.STREET, ya = Y - Y % Nation.STREET;
+            int xb = X % Nation.STREET == 0 ? xa : xa + Nation.STREET, yb = Y % Nation.STREET == 0 ? ya : ya + Nation.STREET;
+            if (pinned.get(latKey(xa, ya)) >= 0 && pinned.get(latKey(xb, yb)) >= 0) return 0;
+        }
+        int sx = Math.min(SW - 1, X / Nation.SECT), sy = Math.min(SW - 1, Y / Nation.SECT);
+        float fx = (X - sx * Nation.SECT) / (float) Nation.SECT, fy = (Y - sy * Nation.SECT) / (float) Nation.SECT;
+        float a = cornerAmp(sx, sy), b = cornerAmp(sx + 1, sy), c = cornerAmp(sx, sy + 1), d = cornerAmp(sx + 1, sy + 1);
+        if (a == 0 && b == 0 && c == 0 && d == 0) return 0;
+        float top = a + (b - a) * fx, bot = c + (d - c) * fx;
+        return top + (bot - top) * fy;
+    }
+
+    /** Where lattice point (X, Y) (tiles) really lies: bent by a smooth field, so streets curve and blocks go irregular. */
+    private float[] warp(int X, int Y) {
+        float a = ampAt(X, Y);
+        if (a == 0) return new float[]{X, Y};
+        float dx = nWarpX.value(X / 61f, Y / 61f) * 15 + nWarpX.value(X / 21f + 50, Y / 21f) * 4.5f;
+        float dy = nWarpY.value(X / 61f, Y / 61f) * 15 + nWarpY.value(X / 21f + 50, Y / 21f) * 4.5f;
+        return new float[]{X + dx * a, Y + dy * a};
+    }
+
+    // candidate lattice segments: xa, ya, xb, yb, settlement, flags
+    private static final int SEG_AVENUE = 1, SEG_DROP = 2, SEG_BRIDGE = 4, SEG_BACK = 8, SEG_INTS = 6;
+    private int[] cand = new int[SEG_INTS * 4096];
+    private int lat0, latEnd; // the junctions the lattice made
+    private int candN;
+
     private void lattice() {
         lat = new RoadGraph.LongIntMap(1 << 18);
+        lat0 = roads.nodeCount;
+        organicPlan();
+        candN = 0;
         for (int s = 0; s < SW * SW; s++) {
             if (!n.built(s)) continue;
             int sx = s % SW, sy = s / SW, X0 = sx * Nation.SECT, Y0 = sy * Nation.SECT, set = n.secSettlement[s];
             int mv = n.lines[s] & 7, mh = (n.lines[s] >> 3) & 7;
             boolean up = sy > 0 && n.built(s - SW), left = sx > 0 && n.built(s - 1);
             boolean down = sy < SW - 1 && n.built(s + SW), right = sx < SW - 1 && n.built(s + 1);
-            hLine(X0, Y0, mv | (up ? n.lines[s - SW] & 7 : 0), set, true);
-            vLine(X0, Y0, mh | (left ? (n.lines[s - 1] >> 3) & 7 : 0), set, true);
-            if (!down) hLine(X0, Y0 + Nation.SECT, mv, set, true);
-            if (!right) vLine(X0 + Nation.SECT, Y0, mh, set, true);
+            // a curving sector on the town's edge: its streets stop short of it, by a ragged distance
+            raggedSec = n.organic[s] != Nation.O_GRID && n.organic[s] != Nation.O_PARK && !(up && left && down && right) ? s : -1;
+            raggedSides = (up ? 0 : 1) | (left ? 0 : 2) | (down ? 0 : 4) | (right ? 0 : 8);
+            hLine(X0, Y0, mv | (up ? n.lines[s - SW] & 7 : 0), set, true, edgeDrop(s, up ? s - SW : -1, Y0, 0));
+            vLine(X0, Y0, mh | (left ? (n.lines[s - 1] >> 3) & 7 : 0), set, true, edgeDrop(s, left ? s - 1 : -1, X0, 1));
+            if (!down) hLine(X0, Y0 + Nation.SECT, mv, set, true, edgeDrop(s, -1, Y0 + Nation.SECT, 2));
+            if (!right) vLine(X0 + Nation.SECT, Y0, mh, set, true, edgeDrop(s, -1, X0 + Nation.SECT, 3));
+            int st = n.organic[s];
+            float ends = st == Nation.O_SUBURB ? 0.3f : st == Nation.O_FRINGE ? 0.4f : st == Nation.O_OLD ? 0.12f : 0;
             for (int i = 0; i < 3; i++) {
-                if ((mh >> i & 1) != 0) hLine(X0, Y0 + Nation.STREET * (i + 1), mv, set, false);
-                if ((mv >> i & 1) != 0) vLine(X0 + Nation.STREET * (i + 1), Y0, mh, set, false);
-            }
-            if (roadNode[s] < 0) {
-                int id = lat.get(latKey(X0, Y0));
-                if (id >= 0) {
-                    roadNode[s] = id;
-                    roadOwner[s] = (short) set;
-                }
+                if ((mh >> i & 1) != 0) hLine(X0, Y0 + Nation.STREET * (i + 1), mv, set, false, ends <= 0 ? 0 : endDrop(s, i, ends));
+                if ((mv >> i & 1) != 0) vLine(X0 + Nation.STREET * (i + 1), Y0, mh, set, false, ends <= 0 ? 0 : endDrop(s, 3 + i, ends));
             }
         }
-        // a sector whose top-left corner had no road still has a junction somewhere on its edge
+        keepConnected();
+        for (int k = 0; k < candN; k++) {
+            int o = k * SEG_INTS;
+            if ((cand[o + 5] & SEG_DROP) != 0) continue;
+            segment(cand[o], cand[o + 1], cand[o + 2], cand[o + 3], cand[o + 4], (cand[o + 5] & SEG_AVENUE) != 0, (cand[o + 5] & SEG_BRIDGE) != 0);
+        }
+        cand = null;
+        latEnd = roads.nodeCount;
         for (int s = 0; s < SW * SW; s++) {
             if (!n.built(s) || roadNode[s] >= 0) continue;
-            int id = nearestCorner(s, secCX(s), secCY(s));
+            int id = lat.get(latKey((s % SW) * Nation.SECT, (s / SW) * Nation.SECT));
+            if (id < 0) id = nearestCorner(s, secCX(s), secCY(s));
             if (id >= 0) {
                 roadNode[s] = id;
                 roadOwner[s] = n.secSettlement[s];
@@ -1116,35 +1245,185 @@ public final class NationGen {
         }
     }
 
+    /**
+     * Whether the avenue on sector s's edge (side 0 top, 1 left, 2 bottom, 3 right; shared with built sector t, or the
+     * town's edge if t < 0) is left out: 1 if so. Only between curving sectors and never on an arterial.
+     */
+    private int edgeDrop(int s, int t, int line, int side) {
+        if (line % Nation.ARTERIAL == 0) return 0;
+        int a = n.organic[s], b = t >= 0 ? n.organic[t] : -1;
+        if (a == Nation.O_GRID || b == Nation.O_GRID) return 0;
+        float p;
+        if (b < 0) p = a == Nation.O_PARK ? 0.95f : a == Nation.O_OLD ? 0.4f : 0.8f;
+        else if (a == Nation.O_PARK && b == Nation.O_PARK) p = 0.96f;
+        else if (a == Nation.O_PARK || b == Nation.O_PARK) p = 0.7f;
+        else if (a == Nation.O_OLD && b == Nation.O_OLD) p = 0.3f;
+        else p = 0.55f;
+        return Rng.unit(seed ^ 0xED6EL, (long) s * 4 + side, line) < p ? 1 : 0;
+    }
+
+    /** For a minor street (index i of sector s): 4 drops its first piece, 8 its last (a cul-de-sac). */
+    private int endDrop(int s, int i, float p) {
+        float u = Rng.unit(seed ^ 0xC0DL, s, i);
+        return u < p * 0.5f ? 4 : u < p ? 8 : 0;
+    }
+
     /** An east-west lattice line at Y across one sector from X0, split where the streets in 'split' meet it. */
-    private void hLine(int X0, int Y, int split, int set, boolean avenue) {
-        int a = 0;
+    private void hLine(int X0, int Y, int split, int set, boolean avenue, int drop) {
+        line(X0, Y, true, split, set, avenue, drop);
+    }
+
+    private void vLine(int X, int Y0, int split, int set, boolean avenue, int drop) {
+        line(X, Y0, false, split, set, avenue, drop);
+    }
+
+    private void line(int X, int Y, boolean horiz, int split, int set, boolean avenue, int drop) {
+        int a = 0, pieces = 0;
+        for (int i = 0; i <= 3; i++) if (i == 3 || (split >> i & 1) != 0) pieces++;
+        int k = 0;
         for (int i = 0; i <= 3; i++) {
             if (i < 3 && (split >> i & 1) == 0) continue;
             int b = Nation.STREET * (i + 1);
-            segment(X0 + a, Y, X0 + b, Y, set, avenue);
+            boolean d = drop == 1 || (drop & 4) != 0 && k == 0 || (drop & 8) != 0 && k == pieces - 1;
+            if (horiz) candidate(X + a, Y, X + b, Y, set, avenue, d);
+            else candidate(X, Y + a, X, Y + b, set, avenue, d);
             a = b;
+            k++;
         }
     }
 
-    private void vLine(int X, int Y0, int split, int set, boolean avenue) {
-        int a = 0;
-        for (int i = 0; i <= 3; i++) {
-            if (i < 3 && (split >> i & 1) == 0) continue;
-            int b = Nation.STREET * (i + 1);
-            segment(X, Y0 + a, X, Y0 + b, set, avenue);
-            a = b;
-        }
-    }
-
-    private void segment(int xa, int ya, int xb, int yb, int set, boolean avenue) {
-        boolean horiz = ya == yb;
+    private void candidate(int xa, int ya, int xb, int yb, int set, boolean avenue, boolean drop) {
         boolean wet = segWet(xa, ya, xb, yb);
         if (wet && (!avenue || !shortCrossing(xa, ya, xb, yb))) return;
+        // a street round a facility's block is never left out
+        if (raggedSec >= 0 && !drop && (outside(xa, ya) || outside(xb, yb))) drop = true;
+        if (drop && pinned.get(latKey(xa, ya)) >= 0 && pinned.get(latKey(xb, yb)) >= 0) drop = false;
+        if (wet) drop = false;
+        if ((candN + 1) * SEG_INTS > cand.length) cand = Arrays.copyOf(cand, cand.length * 2);
+        int o = candN++ * SEG_INTS;
+        cand[o] = xa;
+        cand[o + 1] = ya;
+        cand[o + 2] = xb;
+        cand[o + 3] = yb;
+        cand[o + 4] = set;
+        cand[o + 5] = (avenue ? SEG_AVENUE : 0) | (drop ? SEG_DROP : 0) | (wet ? SEG_BRIDGE : 0);
+    }
+
+    private int raggedSec = -1, raggedSides;
+
+    /** True if lattice point (X, Y) of the ragged sector lies beyond the town's edge, which wanders in and out. */
+    private boolean outside(int X, int Y) {
+        int X0 = (raggedSec % SW) * Nation.SECT, Y0 = (raggedSec / SW) * Nation.SECT;
+        int d = Integer.MAX_VALUE;
+        if ((raggedSides & 1) != 0) d = Math.min(d, Y - Y0);
+        if ((raggedSides & 2) != 0) d = Math.min(d, X - X0);
+        if ((raggedSides & 4) != 0) d = Math.min(d, Y0 + Nation.SECT - Y);
+        if ((raggedSides & 8) != 0) d = Math.min(d, X0 + Nation.SECT - X);
+        if (d == Integer.MAX_VALUE) return false;
+        float v = nDist.value(X / 70f + 31.7f, Y / 70f - 12.1f) * 0.7f + nDist.value(X / 23f - 5, Y / 23f + 77) * 0.3f;
+        float thr = 2 + 44 * Math.max(0, Math.min(1, 0.45f + 1.1f * v));
+        return d < thr;
+    }
+
+    /** Puts back the fewest left-out streets that keep everything the full lattice joined still joined (first come). */
+    private void keepConnected() {
+        RoadGraph.LongIntMap idx = new RoadGraph.LongIntMap(candN);
+        int[] parent = new int[candN * 2 + 1];
+        int cnt = 0;
+        int[] ends = new int[candN * 2];
+        for (int k = 0; k < candN; k++) {
+            int o = k * SEG_INTS;
+            for (int e = 0; e < 2; e++) {
+                long key = latKey(cand[o + e * 2], cand[o + e * 2 + 1]);
+                int id = idx.get(key);
+                if (id < 0) {
+                    id = cnt++;
+                    idx.put(key, id);
+                    parent[id] = id;
+                }
+                ends[k * 2 + e] = id;
+            }
+        }
+        for (int k = 0; k < candN; k++) if ((cand[k * SEG_INTS + 5] & SEG_DROP) == 0) union(parent, ends[k * 2], ends[k * 2 + 1]);
+        for (int k = 0; k < candN; k++) {
+            int o = k * SEG_INTS;
+            if ((cand[o + 5] & SEG_DROP) == 0) continue;
+            if (find(parent, ends[k * 2]) != find(parent, ends[k * 2 + 1])) {
+                cand[o + 5] &= ~SEG_DROP;
+                cand[o + 5] |= SEG_BACK;
+                union(parent, ends[k * 2], ends[k * 2 + 1]);
+            }
+        }
+        // what was put back only to reach junctions nothing else uses goes again (leaf by leaf)
+        int[] deg = new int[cnt];
+        boolean[] kept = new boolean[cnt];
+        for (int k = 0; k < candN; k++) {
+            int f = cand[k * SEG_INTS + 5];
+            if ((f & SEG_DROP) != 0) continue;
+            deg[ends[k * 2]]++;
+            deg[ends[k * 2 + 1]]++;
+            if ((f & SEG_BACK) == 0) kept[ends[k * 2]] = kept[ends[k * 2 + 1]] = true;
+        }
+        for (boolean changed = true; changed; ) {
+            changed = false;
+            for (int k = 0; k < candN; k++) {
+                int o = k * SEG_INTS, f = cand[o + 5];
+                if ((f & SEG_BACK) == 0 || (f & SEG_DROP) != 0) continue;
+                int a = ends[k * 2], b = ends[k * 2 + 1];
+                if (deg[a] == 1 && !kept[a] || deg[b] == 1 && !kept[b]) {
+                    cand[o + 5] |= SEG_DROP;
+                    deg[a]--;
+                    deg[b]--;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    /** A lattice street from a to b: straight on the grid, or bent through extra junctions every 8 tiles where it curves. */
+    private void segment(int xa, int ya, int xb, int yb, int set, boolean avenue, boolean wet) {
+        boolean horiz = ya == yb;
         int line = horiz ? ya : xa;
         int na = latNode(xa, ya, set), nb = latNode(xb, yb, set);
-        int e = roads.addEdge(na, nb, avenue ? RoadGraph.AVENUE : RoadGraph.STREET, (Nation.lineHalf(line) + 0.5f) * 16);
-        if (e >= 0) roads.ebridge[e] = wet;
+        byte kind = avenue ? RoadGraph.AVENUE : RoadGraph.STREET;
+        float half = (Nation.lineHalf(line) + 0.5f) * 16;
+        float aa = ampAt(xa, ya), ab = ampAt(xb, yb);
+        // in a curving suburb an avenue that isn't an arterial is as narrow as its streets
+        if (avenue && line % Nation.ARTERIAL != 0 && aa > 0.5f && ab > 0.5f) half = 1.5f * 16;
+        int len = horiz ? xb - xa : yb - ya, steps = len / 8;
+        if (wet || steps < 2 || (aa == 0 && ab == 0 && ampAt((xa + xb) / 2, (ya + yb) / 2) == 0)) {
+            int e = roads.addEdge(na, nb, kind, half);
+            if (e >= 0) roads.ebridge[e] = wet;
+            return;
+        }
+        // the bent points, then only those the street needs to follow its curve within 0.6 of a tile
+        float[] px = new float[steps + 1], py = new float[steps + 1];
+        for (int i = 0; i <= steps; i++) {
+            float[] p = i == 0 ? new float[]{(roads.nx[na] - 8) / 16, (roads.ny[na] - 8) / 16} : i == steps
+                    ? new float[]{(roads.nx[nb] - 8) / 16, (roads.ny[nb] - 8) / 16} : warp(horiz ? xa + i * 8 : xa, horiz ? ya : ya + i * 8);
+            px[i] = p[0];
+            py[i] = p[1];
+        }
+        int prev = na, i = 0;
+        while (i < steps) {
+            int j = i + 1;
+            while (j + 1 <= steps && fits(px, py, i, j + 1)) j++;
+            int node = j == steps ? nb : roads.addNode(px[j] * 16 + 8, py[j] * 16 + 8, set);
+            roads.addEdge(prev, node, kind, half);
+            prev = node;
+            i = j;
+        }
+    }
+
+    /** True if every point between i and j lies within 0.6 tiles of the chord from i to j. */
+    private static boolean fits(float[] px, float[] py, int i, int j) {
+        float ax = px[i], ay = py[i], dx = px[j] - ax, dy = py[j] - ay, l2 = dx * dx + dy * dy;
+        if (l2 <= 0) return true;
+        for (int k = i + 1; k < j; k++) {
+            float cr = (px[k] - ax) * dy - (py[k] - ay) * dx;
+            if (cr * cr > 0.36f * l2) return false;
+        }
+        return true;
     }
 
     /** True where the line runs over water: both coarse cells either side of it are wet somewhere along it. */
@@ -1248,9 +1527,10 @@ public final class NationGen {
         int X0 = (s % SW) * Nation.SECT, Y0 = (s / SW) * Nation.SECT;
         int best = -1;
         float bd = Float.MAX_VALUE;
+        for (int pass = 0; pass < 2 && best < 0; pass++) // on the avenues, else anywhere in it (a curving suburb's edge may have none)
         for (int j = 0; j <= Nation.SECT; j += Nation.STREET)
             for (int i = 0; i <= Nation.SECT; i += Nation.STREET) {
-                if (i % Nation.SECT != 0 && j % Nation.SECT != 0) continue; // on the avenues only
+                if (pass == 0 && i % Nation.SECT != 0 && j % Nation.SECT != 0) continue;
                 int id = lat.get(latKey(X0 + i, Y0 + j));
                 if (id < 0) continue;
                 float dx = X0 + i - x, dy = Y0 + j - y, d = dx * dx + dy * dy;
@@ -1270,7 +1550,9 @@ public final class NationGen {
         for (int i = 0; i < roads.nodeCount; i++) {
             int s = roads.nset[i];
             if (s < 0) continue;
-            int X = (int) (roads.nx[i] / 16), Y = (int) (roads.ny[i] / 16);
+            int L = latOf(i);
+            if (L < 0) continue;
+            int X = L >>> 16, Y = L & 0xFFFF;
             if (X % Nation.SECT != 0 && Y % Nation.SECT != 0) continue;
             Region.Settlement st = n.settlements.get(s);
             float dx = X - st.cx, dy = Y - st.cy, d = dx * dx + dy * dy;
@@ -2149,9 +2431,10 @@ public final class NationGen {
 
     /** A lattice junction off the avenues (only minor streets meet there). */
     private boolean inBlock(int node) {
-        int X = (int) (roads.nx[node] / 16), Y = (int) (roads.ny[node] / 16);
-        return roads.nx[node] == X * 16 + 8 && roads.ny[node] == Y * 16 + 8 && X % Nation.STREET == 0 && Y % Nation.STREET == 0
-                && X % Nation.AVENUE != 0 && Y % Nation.AVENUE != 0;
+        int L = latOf(node);
+        if (L < 0) return node >= lat0 && node < latEnd; // a bend in a lattice street
+        int X = L >>> 16, Y = L & 0xFFFF;
+        return X % Nation.AVENUE != 0 && Y % Nation.AVENUE != 0;
     }
 
     private int gcell(int node, int cell, int gw) {

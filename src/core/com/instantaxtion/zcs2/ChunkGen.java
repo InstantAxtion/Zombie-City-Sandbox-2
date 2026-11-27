@@ -302,21 +302,70 @@ public final class ChunkGen {
             case Nation.C_FOREST: return Rng.unit(seed, tx, ty ^ 0x3F00000) < 0.04f ? Tile.GRASS : Tile.FOREST;
             case Nation.C_ROCK: return Tile.ROCK;
             case Nation.C_PARK: return treeAt(tx, ty, 0.22f) ? Tile.TREE : Tile.PARK;
-            case Nation.C_FARM: {
-                // fields about 88 x 56 m in rows, hedges or tracks between, now and then a meadow
-                int row = ty / 14, off = Rng.hashInt(fs, row, 0x51, 22), col = (tx + off) / 22;
-                boolean vEdge = (tx + off) % 22 == 0, hEdge = ty % 14 == 0;
-                if (vEdge || hEdge) {
-                    long h = Rng.hash(fs, col * 3 + (vEdge ? 1 : 2), row);
-                    return (h & 3) == 0 ? Tile.GRASS : (h & 3) == 1 ? Tile.TREE : Tile.FARM;
-                }
-                return (Rng.hash(fs, col, row) & 7) == 0 ? Tile.GRASS : Tile.FARM;
-            }
+            case Nation.C_FARM: return farmTile(seed, tx, ty);
             case Nation.C_GRASS:
                 return treeAt(tx, ty, 0.05f) ? Tile.TREE : Tile.GRASS;
             default: // built-up, base and airfield cover: plain ground under what's built on it
                 return Tile.GRASS;
         }
+    }
+
+    /**
+     * Fields: parcels about 300 m across (offset row by row), each with its own heading, depth of rows and lengths of
+     * field. Returns the field's hash with flags in the low bits: F_EDGE where a hedge or track between fields runs,
+     * F_BOUND on a parcel's boundary, F_ALONG_Y when the parcel's rows run north-south.
+     */
+    static long field(long seed, int tx, int ty) {
+        final int P = 72;
+        long fs = seed ^ 0xF1E1D5L;
+        // bands of parcels whose edges wander a little north and south, parcels of their own widths along each band
+        int j = bandShift(fs, tx), band = Math.floorDiv(ty + j, P);
+        long bh = Rng.hash(fs, band, 0x77);
+        int pw = 56 + (int) ((bh >>> 4) % 48), sh = (int) ((bh >>> 12) % pw), px = Math.floorDiv(tx + sh, pw);
+        long ph = Rng.hash(fs, px, band);
+        boolean vert = (ph & 1) != 0;
+        int u0 = tx + sh - px * pw, v0 = ty + j - band * P;
+        int u = vert ? v0 : u0, v = vert ? u0 : v0;
+        int depth = 9 + (int) ((ph >>> 1) % 11);
+        int row = v / depth;
+        long rh = Rng.hash(ph, row, 0x33);
+        int len = 15 + (int) ((rh >>> 3) % 32), off = (int) ((rh >>> 11) % len);
+        int col = (u + off) / len;
+        long fh = Rng.hash(rh, col, 0x55);
+        boolean bound = u0 == 0 || Math.floorDiv(ty - 1 + j, P) != band;
+        boolean edge = bound || (u + off) % len == 0 || v % depth == 0;
+        return (fh & ~15L) | (edge ? F_EDGE : 0) | (bound ? F_BOUND : 0) | (vert ? F_ALONG_Y : 0);
+    }
+
+    /** A slow wander (tiles, about +-10) along x: smooth noise in one dimension from hashes 64 tiles apart. */
+    private static int bandShift(long fs, int tx) {
+        int k = Math.floorDiv(tx, 64);
+        float f = (tx - k * 64) / 64f;
+        f = f * f * (3 - 2 * f);
+        float a = Rng.unit(fs ^ 0xBA4DL, k, 0), b = Rng.unit(fs ^ 0xBA4DL, k + 1, 0);
+        return (int) StrictMath.floor((a + (b - a) * f) * 20 - 10);
+    }
+
+    static final long F_EDGE = 1, F_BOUND = 2, F_ALONG_Y = 4;
+
+    /** The tile of farmland at (tx, ty): crops in fields, hedges and tracks between them, now and then a meadow. */
+    static byte farmTile(long seed, int tx, int ty) {
+        long f = field(seed, tx, ty);
+        if ((f & F_EDGE) != 0) {
+            long h = Rng.hash(seed ^ 0xED9EL, tx, ty) ^ f;
+            int k = (int) ((f >>> 20) & 7);
+            if ((f & F_BOUND) != 0) return k < 5 || (h & 3) != 0 ? Tile.TREE : Tile.GRASS; // hedgerows round the parcels
+            return k < 2 ? Tile.TREE : k < 5 ? Tile.GRASS : Tile.FARM;
+        }
+        return ((f >>> 8) & 7) == 0 ? Tile.GRASS : Tile.FARM;
+    }
+
+    /** A field's crop colour (farmland is one tile kind; the street picture tints it field by field). */
+    static int fieldColour(long seed, int tx, int ty, int base) {
+        long f = field(seed, tx, ty);
+        int k = (int) ((f >>> 12) & 7);
+        int[] tints = {0xFFBCA862, 0xFF8E9C56, 0xFF9A8A60, 0xFFB0A45E, 0xFF84945A, 0xFFB8AC74, 0xFFA2965C, 0xFF94925A};
+        return MapPainter.mix(base, tints[k], 0.3f);
     }
 
     /** Trees in clumps: likelier where the clump noise is high. */
@@ -367,6 +416,10 @@ public final class ChunkGen {
                 boolean hw = g.ekind[e] == RoadGraph.HIGHWAY;
                 draw(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e], hw ? 2 : 1);
                 if (hw) draw(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e] + 16, 8); // its verge
+                else if (g.ehalf[e] <= 24) { // a cul-de-sac's turning circle
+                    if (bulb(n, g.ea[e])) drawCapsule(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.ea[e]], g.ny[g.ea[e]], BULB, 1);
+                    if (bulb(n, g.eb[e])) drawCapsule(g.nx[g.eb[e]], g.ny[g.eb[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], BULB, 1);
+                }
             }
         }
         RoadGraph rl = n.rails;
@@ -388,6 +441,19 @@ public final class ChunkGen {
             else if ((m & 2) != 0) t[i] = Tile.HIGHWAY;
             else t[i] = Tile.RAIL;
         }
+    }
+
+    /** The radius (px) of a cul-de-sac's turning circle. */
+    static final float BULB = 50;
+
+    /** True if junction j is a dead end of a curving suburb's street (it gets a turning circle). */
+    static boolean bulb(Nation n, int j) {
+        RoadGraph g = n.roads;
+        if (g.adjStart == null || g.adjStart[j + 1] - g.adjStart[j] != 1 || g.nset[j] < 0) return false;
+        int tx = (int) (g.nx[j] / 16), ty = (int) (g.ny[j] / 16);
+        if (tx < 0 || ty < 0 || tx >= n.size || ty >= n.size) return false;
+        int o = n.organic[n.sector(tx, ty)];
+        return o == Nation.O_SUBURB || o == Nation.O_FRINGE || o == Nation.O_OLD;
     }
 
     /** Marks a road edge (px): lattice edges along the grid as square-ended bands, others as capsules. */
@@ -539,6 +605,10 @@ public final class ChunkGen {
 
     private void blocks() {
         if (!n.built(sec)) return;
+        if (n.organic[sec] != Nation.O_GRID) {
+            organic();
+            return;
+        }
         int[] xs = n.lineOffsets(sec, true), ys = n.lineOffsets(sec, false);
         long[] fa = ix.facs;
         int f0 = first(fa, sec);
@@ -553,6 +623,333 @@ public final class ChunkGen {
                 if (reserved) continue;
                 fillBlock(b[0] - X0, b[1] - Y0, b[2] - X0, b[3] - Y0, new Rng(Rng.hash(seed ^ 0xB10CL, b[0], b[1])));
             }
+    }
+
+    // ------------------------------------------------------------------ 5b. curving streets: filled along the streets
+
+    /** The margin of tiles round the chunk whose roads count for the distance to a road. */
+    private static final int OM = 12;
+
+    /**
+     * Each tile's distance to the nearest road surface (chessboard tiles, capped at OM), counting roads in the
+     * neighbouring chunks too, so it is the same on both sides of a seam.
+     */
+    private byte[] roadDistance() {
+        int E = S + 2 * OM;
+        byte[] m = new byte[E * E];
+        RoadGraph g = n.roads;
+        if (g.chunkEdgeStart != null && g.chunkW == n.sw)
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int qx = cx + dx, qy = cy + dy;
+                    if (qx < 0 || qy < 0 || qx >= n.sw || qy >= n.sw) continue;
+                    int q = qy * n.sw + qx;
+                    for (int k = g.chunkEdgeStart[q]; k < g.chunkEdgeStart[q + 1]; k++) {
+                        int e = g.chunkEdge[k];
+                        markExt(m, E, g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e]);
+                    }
+                }
+        // two passes of a chessboard distance transform
+        byte cap = OM;
+        for (int i = 0; i < E * E; i++) m[i] = m[i] != 0 ? 0 : cap;
+        for (int y = 0; y < E; y++)
+            for (int x = 0; x < E; x++) {
+                int i = y * E + x, v = m[i];
+                if (v == 0) continue;
+                if (x > 0) v = StrictMath.min(v, m[i - 1] + 1);
+                if (y > 0) {
+                    v = StrictMath.min(v, m[i - E] + 1);
+                    if (x > 0) v = StrictMath.min(v, m[i - E - 1] + 1);
+                    if (x < E - 1) v = StrictMath.min(v, m[i - E + 1] + 1);
+                }
+                m[i] = (byte) v;
+            }
+        for (int y = E - 1; y >= 0; y--)
+            for (int x = E - 1; x >= 0; x--) {
+                int i = y * E + x, v = m[i];
+                if (v == 0) continue;
+                if (x < E - 1) v = StrictMath.min(v, m[i + 1] + 1);
+                if (y < E - 1) {
+                    v = StrictMath.min(v, m[i + E] + 1);
+                    if (x < E - 1) v = StrictMath.min(v, m[i + E + 1] + 1);
+                    if (x > 0) v = StrictMath.min(v, m[i + E - 1] + 1);
+                }
+                m[i] = (byte) v;
+            }
+        byte[] out = new byte[AREA];
+        for (int y = 0; y < S; y++) System.arraycopy(m, (y + OM) * E + OM, out, y * S, S);
+        return out;
+    }
+
+    /** Marks a road edge into the margin-wide buffer, as draw() marks it into the chunk. */
+    private void markExt(byte[] m, int E, float ax, float ay, float bx, float by, float half) {
+        int ox = X0 - OM, oy = Y0 - OM;
+        if (ax == bx || ay == by) {
+            int lh = (int) (half / 16);
+            int x0 = (int) StrictMath.floor(StrictMath.min(ax, bx) / 16) - lh - ox, x1 = (int) StrictMath.floor(StrictMath.max(ax, bx) / 16) + lh - ox;
+            int y0 = (int) StrictMath.floor(StrictMath.min(ay, by) / 16) - lh - oy, y1 = (int) StrictMath.floor(StrictMath.max(ay, by) / 16) + lh - oy;
+            for (int y = StrictMath.max(0, y0); y <= StrictMath.min(E - 1, y1); y++)
+                for (int x = StrictMath.max(0, x0); x <= StrictMath.min(E - 1, x1); x++) m[y * E + x] = 1;
+            return;
+        }
+        float r = StrictMath.max(half - 4, 24);
+        int x0 = clamp((int) StrictMath.floor((StrictMath.min(ax, bx) - r) / 16) - ox, 0, E), x1 = clamp((int) StrictMath.floor((StrictMath.max(ax, bx) + r) / 16) - ox, -1, E - 1);
+        int y0 = clamp((int) StrictMath.floor((StrictMath.min(ay, by) - r) / 16) - oy, 0, E), y1 = clamp((int) StrictMath.floor((StrictMath.max(ay, by) + r) / 16) - oy, -1, E - 1);
+        float r2 = r * r;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (segDist2((ox + x) * 16 + 8, (oy + y) * 16 + 8, ax, ay, bx, by) <= r2) m[y * E + x] = 1;
+    }
+
+    private byte[] near;
+    private boolean[] facTile;
+
+    /** A curving sector: gardens, back land and paths laid by the distance to the streets, then buildings along them. */
+    private void organic() {
+        int st = n.organic[sec];
+        near = roadDistance();
+        // facility blocks keep their own ground
+        facTile = new boolean[AREA];
+        long[] fa = ix.facs;
+        for (int p = first(fa, sec); p < fa.length && (int) (fa[p] >>> 32) == sec; p++) {
+            Region.Facility f = n.facilities.get((int) fa[p]);
+            for (int y = StrictMath.max(0, f.by0 - Y0 - 1); y <= StrictMath.min(S - 1, f.by1 - Y0 + 1); y++)
+                for (int x = StrictMath.max(0, f.bx0 - X0 - 1); x <= StrictMath.min(S - 1, f.bx1 - X0 + 1); x++) facTile[y * S + x] = true;
+        }
+        // the land beyond a town's last houses (at its edge) or a green between the back gardens (inside it)
+        boolean edge = false;
+        for (int k = 0; k < 4; k++) {
+            int qx = cx + (k == 0 ? -1 : k == 1 ? 1 : 0), qy = cy + (k == 2 ? -1 : k == 3 ? 1 : 0);
+            if (qx < 0 || qy < 0 || qx >= n.sw || qy >= n.sw || !n.built(qy * n.sw + qx)) edge = true;
+        }
+        int outer = n.outerCover(sec);
+        long fs = seed ^ 0xF1E1D5L;
+        int reach = st == Nation.O_SUBURB ? 9 : st == Nation.O_OLD ? 10 : 8;
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++) {
+                int i = y * S + x;
+                if (hard(t[i]) || mark[i] != 0 || facTile[i]) continue;
+                int d = near[i], tx = X0 + x, ty = Y0 + y;
+                byte k;
+                if (st == Nation.O_PARK) k = parkTile(tx, ty, d);
+                else if (d <= 1 && st != Nation.O_FRINGE) k = Tile.PAVEMENT;
+                else if (d <= reach) k = st == Nation.O_FRINGE && d <= 1 ? Tile.GRASS : Tile.YARD;
+                else if (edge || st == Nation.O_FRINGE) k = landTile(outer, tx, ty, fs);
+                else k = treeAt(tx, ty, 0.28f) ? Tile.TREE : Tile.PARK; // a green behind the gardens
+                t[i] = k;
+            }
+        if (st != Nation.O_PARK) frontage(st);
+        for (int i = 0; i < AREA; i++)
+            if (t[i] == Tile.YARD && treeAt(X0 + i % S, Y0 + i / S, st == Nation.O_OLD ? 0.04f : 0.07f)) t[i] = Tile.TREE;
+        near = null;
+        facTile = null;
+    }
+
+    /** A park's ground: lawns, clumps of trees, winding paths (contours of a noise, so they run on across chunks), ponds. */
+    private byte parkTile(int tx, int ty, int d) {
+        float v = ix.trees.value(tx / 27f + 300, ty / 27f - 90);
+        if (StrictMath.abs(v) < 0.03f) return Tile.PLAZA;
+        float w = ix.wob.value(tx / 17f + 90, ty / 17f + 33);
+        if (w > 0.7f && d > 3) return Tile.WATER;
+        return treeAt(tx, ty, 0.12f) ? Tile.TREE : Tile.PARK;
+    }
+
+    /** Buildings along every town street in the chunk, both sides, each street's lots from its own stream. */
+    private void frontage(int st) {
+        RoadGraph g = n.roads;
+        if (g.chunkEdgeStart == null || g.chunkW != n.sw) return;
+        for (int k = g.chunkEdgeStart[sec]; k < g.chunkEdgeStart[sec + 1]; k++) {
+            int e = g.chunkEdge[k];
+            if (g.ekind[e] == RoadGraph.HIGHWAY || g.ebridge[e]) continue;
+            int a = g.ea[e], b = g.eb[e];
+            if (g.nset[a] < 0 && g.nset[b] < 0) continue;
+            float ax = g.nx[a] / 16, ay = g.ny[a] / 16, bx = g.nx[b] / 16, by = g.ny[b] / 16;
+            float dx = bx - ax, dy = by - ay, len = (float) StrictMath.sqrt(dx * dx + dy * dy);
+            if (len < 4) continue;
+            float ux = dx / len, uy = dy / len;
+            float rt = StrictMath.max(g.ehalf[e] - 4, 24) / 16f;
+            Rng r = new Rng(Rng.hash(seed ^ 0xF407L, Float.floatToIntBits(ax) * 31L + Float.floatToIntBits(ay), Float.floatToIntBits(bx) * 31L + Float.floatToIntBits(by)));
+            for (int side = -1; side <= 1; side += 2) {
+                float nxv = -uy * side, nyv = ux * side;
+                if (st == Nation.O_OLD) {
+                    oldRow(r, ax, ay, bx, by, nxv, nyv, rt);
+                    continue;
+                }
+                float pos = r.range(0.5f, 2.5f);
+                while (pos < len - 1) {
+                    pos += lot(st, r, ax + ux * pos, ay + uy * pos, nxv, nyv, rt, StrictMath.abs(ux) >= StrictMath.abs(uy));
+                }
+            }
+        }
+    }
+
+    /**
+     * An old town's street front on one side: buildings shoulder to shoulder along the street's main axis (so the
+     * fronts stay continuous round gentle bends), shops, flats and offices of two to four floors, now and then a church.
+     */
+    private void oldRow(Rng r, float ax, float ay, float bx, float by, float nx, float ny, float rt) {
+        boolean alongX = StrictMath.abs(bx - ax) >= StrictMath.abs(by - ay);
+        float a0 = alongX ? StrictMath.min(ax, bx) : StrictMath.min(ay, by), a1 = alongX ? StrictMath.max(ax, bx) : StrictMath.max(ay, by);
+        int cur = (int) StrictMath.ceil(a0 + 0.5f);
+        float back = rt + 1.9f;
+        while (cur < a1 - 1) {
+            float k = r.nextFloat();
+            int len = r.range(3, 6), deep = r.range(3, 5), kind, floors;
+            if (k < 0.03f) {
+                kind = Region.B_CHURCH;
+                len = 6;
+                deep = 7;
+                floors = 2;
+            } else if (k < 0.45f) {
+                kind = Region.B_SHOP;
+                floors = r.range(1, 3);
+            } else if (k < 0.55f) {
+                kind = Region.B_OFFICE;
+                floors = r.range(2, 4);
+            } else {
+                kind = Region.B_APARTMENT;
+                floors = r.range(2, 4);
+            }
+            for (int tryLen = len; tryLen >= 3; tryLen -= 2) {
+                float mid = cur + tryLen / 2f;
+                float t = alongX ? (mid - ax) / (bx - ax) : (mid - ay) / (by - ay);
+                float cxl = ax + (bx - ax) * t, cyl = ay + (by - ay) * t;
+                float across = alongX ? cyl + ny * back : cxl + nx * back; // the front, across the axis
+                float dir = alongX ? ny : nx;
+                int f0 = dir >= 0 ? (int) StrictMath.floor(across + 0.5f) : (int) StrictMath.floor(across + 0.5f) - deep;
+                int x = alongX ? cur - X0 : f0 - X0, y = alongX ? f0 - Y0 : cur - Y0;
+                int w = alongX ? tryLen : deep, h = alongX ? deep : tryLen;
+                if (fits(x, y, w, h, true)) {
+                    c.addBuilding(x, y, w, h, kind, floors, roof(kind, r));
+                    len = tryLen;
+                    break;
+                }
+                if (tryLen == len && kind == Region.B_CHURCH) break;
+            }
+            cur += len;
+        }
+    }
+
+    /**
+     * One lot facing the street at (px, py) (tiles), on the side the unit normal (nx, ny) points to: a building set
+     * back from the road if it fits. Returns how far along the street the next lot starts.
+     */
+    private float lot(int st, Rng r, float px, float py, float nx, float ny, float rt, boolean alongX) {
+        int along, deep, kind, floors;
+        float back;
+        boolean attached = false;
+        float step;
+        if (st == Nation.O_OLD) {
+            float k = r.nextFloat();
+            along = r.range(3, 6);
+            deep = r.range(4, 6);
+            if (k < 0.04f) {
+                kind = Region.B_CHURCH;
+                along = 6;
+                deep = 8;
+                floors = 2;
+            } else if (k < 0.45f) {
+                kind = Region.B_SHOP;
+                floors = r.range(1, 3);
+            } else if (k < 0.55f) {
+                kind = Region.B_OFFICE;
+                floors = r.range(2, 4);
+            } else {
+                kind = Region.B_APARTMENT;
+                floors = r.range(2, 4);
+            }
+            back = rt + 1.6f;
+            attached = true;
+            step = along;
+        } else if (st == Nation.O_FRINGE) {
+            step = r.range(7f, 12f);
+            if (r.chance(0.35f)) return step;
+            along = r.range(3, 4);
+            deep = r.range(3, 4);
+            kind = r.chance(0.15f) ? Region.B_FARMHOUSE : Region.B_HOUSE;
+            floors = r.chance(0.4f) ? 2 : 1;
+            back = rt + r.range(2.5f, 4.5f);
+        } else {
+            float k = r.nextFloat();
+            if (k < 0.012f) {
+                kind = Region.B_SCHOOL;
+                along = 11;
+                deep = 7;
+                floors = 2;
+                back = rt + 3;
+                step = 13;
+            } else if (k < 0.022f) {
+                kind = Region.B_CHURCH;
+                along = 6;
+                deep = 8;
+                floors = 2;
+                back = rt + 2.5f;
+                step = 8;
+            } else if (k < 0.04f) {
+                kind = Region.B_SHOP;
+                along = r.range(4, 6);
+                deep = 4;
+                floors = 1;
+                back = rt + 1.6f;
+                step = along + 1;
+            } else {
+                kind = Region.B_HOUSE;
+                along = r.range(3, 4);
+                deep = r.range(3, 4);
+                floors = r.chance(0.4f) ? 2 : 1;
+                back = rt + r.range(2.2f, 3.2f);
+                step = r.range(5f, 6.5f);
+            }
+        }
+        float cxp = px + nx * (back + deep / 2f), cyp = py + ny * (back + deep / 2f);
+        int w = alongX ? along : deep, h = alongX ? deep : along;
+        int x = (int) StrictMath.floor(cxp - w / 2f) - X0, y = (int) StrictMath.floor(cyp - h / 2f) - Y0;
+        if (!fits(x, y, w, h, attached)) {
+            // a smaller building where the lot is tight (a corner, a bend)
+            if (kind == Region.B_SCHOOL || kind == Region.B_CHURCH || w <= 3 && h <= 3) return step;
+            w = StrictMath.max(3, w - 1);
+            h = StrictMath.max(3, h - 1);
+            x = (int) StrictMath.floor(cxp - w / 2f) - X0;
+            y = (int) StrictMath.floor(cyp - h / 2f) - Y0;
+            if (!fits(x, y, w, h, attached)) return step;
+        }
+        int b = c.addBuilding(x, y, w, h, kind, floors, roof(kind, r));
+        if (b < 0) return step;
+        // a drive or a path from its front to the road
+        if (!attached) {
+            float fx = px + nx * (back - 0.5f), fy = py + ny * (back - 0.5f);
+            for (float s = 0; s <= back + 1; s += 0.7f) {
+                int qx = (int) StrictMath.floor(fx - nx * s) - X0, qy = (int) StrictMath.floor(fy - ny * s) - Y0;
+                if (qx < 0 || qy < 0 || qx >= S || qy >= S) break;
+                int q = qy * S + qx;
+                if (t[q] == Tile.YARD || t[q] == Tile.GRASS) t[q] = Tile.LOT;
+                else if (Tile.roadish(t[q]) || t[q] == Tile.PAVEMENT) break;
+            }
+        }
+        if (kind == Region.B_SCHOOL) // its playing field behind it
+            for (int yy = y - 3; yy < y + h + 3; yy++)
+                for (int xx = x - 3; xx < x + w + 3; xx++)
+                    if (xx >= 0 && yy >= 0 && xx < S && yy < S && t[yy * S + xx] == Tile.YARD) t[yy * S + xx] = Tile.PARK;
+        return step;
+    }
+
+    /** True if a building may stand on chunk tiles (x, y, w, h): open ground off the street, clear of other buildings. */
+    private boolean fits(int x, int y, int w, int h, boolean attached) {
+        if (x < 0 || y < 0 || x + w > S || y + h > S) return false;
+        for (int yy = y - 1; yy <= y + h; yy++)
+            for (int xx = x - 1; xx <= x + w; xx++) {
+                boolean inside = xx >= x && yy >= y && xx < x + w && yy < y + h;
+                if (xx < 0 || yy < 0 || xx >= S || yy >= S) {
+                    if (inside) return false;
+                    continue;
+                }
+                int i = yy * S + xx, k = t[i];
+                if (keepClear(k)) return false;
+                if (inside) {
+                    if (hard(k) || mark[i] != 0 || facTile[i] || near[i] < 2) return false;
+                } else if (!attached && k == Tile.BUILDING) return false;
+            }
+        return true;
     }
 
     private void fillBlock(int x0, int y0, int x1, int y1, Rng r) {
