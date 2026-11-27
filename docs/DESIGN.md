@@ -531,6 +531,47 @@ of cached chunks from 0.16. Diagonal roads are anti-aliased in the street pictur
 they meet a city's streets, and downtown blocks come in one, two and four lattice cells with towers, slabs and plazas.
 The New Game screen offers the three national sizes; the Large country only where the heap is 400 MB or more.
 
+## A country that grew
+
+The lattice is the skeleton, not the look. Outside the cities' downtowns (centre, dense and mixed blocks, industry and
+campuses keep the grid) each built sector has a street style (`Nation.organic`): suburb, fringe, old town or park.
+`NationGen.lattice()` bends their lattice points by a smooth displacement field (about 15 tiles, fading to nothing at
+any sector corner that touches the grid, and pinned straight round a facility's block), so streets sweep and blocks
+go irregular; each bent street is a chain of graph junctions every 8 tiles where it needs them, so the cars drive what
+is drawn. Then streets are left out: whole avenues between two curving sectors, the end of a street (a cul-de-sac,
+with a turning circle), the parks' roads, and at a town's edge every street beyond a ragged line, so towns fray into
+the fields. A Kruskal pass over the left-out pieces puts back the fewest that keep everything the full lattice joined
+still joined, and drops again what it put back only to reach a dead end. Everything is a function of lattice
+position, so the two sides of a chunk seam always agree. `ChunkGen.organic()` fills such a sector along its streets,
+not by blocks: the distance to the nearest road (counting the roads of the neighbouring chunks, so it agrees across
+seams) lays pavement, gardens and the green or fields behind them, and every street edge in the chunk lays lots
+along both sides from its own random stream: detached houses with drives (now and then a school, church or corner
+shop), houses on big plots in the fringe, shops and flats shoulder to shoulder along an old town's streets.
+`NationPainter` paints the same bands from far, and `MapPainter` draws every curve, turning circle and pavement edge
+anti-aliased from the road shapes themselves. Fields come in parcels with their own heading, row depth, lengths and
+crop colour; farmsteads, roofs and barns vary.
+
+Cities' central stations are a whole block in the middle: five tracks with platforms between, fanning out to a throat
+at each end, and the lines run through them (each joins the throat that faces it).
+
+Presets read four more numbers on national maps: the biome (temperate, desert, swamp, frozen) changes the ground
+(`ChunkGen.land`), the palette (`MapPainter.palette`), farmland (only by water in the desert, little in the north),
+towns (fewer, and along the water, in the desert) and the weather (`Weather`: each biome's temperatures through the
+year and day, and its own odds of fog, rain, storms and snow; temperate is today's exactly). Islands raises domes of
+land out of a wider sea; Archipelago makes the whole country islands. `NationGen.landmasses()` labels the land and
+narrow straits on the sector grid, and no road or railway search crosses from one landmass to another: what's left
+cut off is joined by ferry (`Nation.ferries`, terminals and piers on both shores), never by a road over open sea, so
+the dead's crossings (open where dry land or a live road crosses a sector's side) can't use them. `Ferries` (a module
+only on such maps) sails them on a timetable, carries the people of a town the dead reach and the hidden bitten
+among them, and stops when the President (or the player) says so or the dead reach a terminal.
+
+Landmarks are content.ini data (`[landmark]`): each takes a whole sector's block in a place and district it likes
+and is laid out as its kind (`NationGen.landmarkBlock`: site operations for its ground, national buildings for its
+buildings); the stadium, capitol and cathedral have their own roofs. A scenario origin can name a landmark
+(`landmark = stadium`), and the festival on a national map is at the stadium. Power lines (`Nation.powerLines`) grow a
+tree from each station over the towns of its grid; `Infrastructure` keeps which are down (storms, big blasts), a town
+beyond a cut line has no power (`Strategic.lit`), and engineers drive out to mend it (`Engineers.J_LINE`).
+
 ## What's next
 
 - Running the GPU renderer on real phones (it has a self-check and a Canvas fallback, but hasn't met a device).
