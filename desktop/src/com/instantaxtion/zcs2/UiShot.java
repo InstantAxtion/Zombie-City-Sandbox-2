@@ -189,10 +189,17 @@ public final class UiShot {
         }
         tap("ed:z");
         tap("ed:h");
-        tap("ed:goal");
         tap("ed:role");
         frames(2);
         shot("d05-editor");
+        // the campaign goal is on a tab of its own
+        tap("ed:tab:3");
+        frames(1);
+        tap("ed:goal");
+        frames(2);
+        shot("d05b-editor-goals");
+        tap("ed:tab:0");
+        frames(1);
         tap("ed:save");
         frames(2);
         shot("d06-yours");

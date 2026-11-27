@@ -189,6 +189,13 @@ public final class WorldView {
     public void labelAlways(Gfx g, String s, float x, float y, float sizeDp, int color, int align, boolean bold) {
         justPlaced = false;
         if (noLabels) return;
+        // never under the interface's own slots (the radio, a note, the minimap): it would read through them
+        if (hudN > 0) {
+            float sz = sizeDp * dp, tw = g.textWidth(s, sz, bold);
+            float x0 = align == Gfx.ALIGN_CENTER ? x - tw / 2 : align == Gfx.ALIGN_RIGHT ? x - tw : x, ly0 = y - sz * 0.95f, ly1 = y + sz * 0.35f;
+            for (int k = 0; k < hudN * 4; k += 4)
+                if (x0 < placed[k + 2] && x0 + tw > placed[k] && ly0 < placed[k + 3] && ly1 > placed[k + 1]) return;
+        }
         if (deferLabels && lqN < lqText.length) {
             // while the map's marks are still being drawn, the words wait, so no dot, symbol or badge lands on them
             int k = lqN++;
@@ -228,6 +235,8 @@ public final class WorldView {
     private float areaX0 = -1e9f, areaY0 = -1e9f, areaX1 = 1e9f, areaY1 = 1e9f;
     private final float[] keep = new float[4 * 16];
     private int keepN;
+    /** This frame's areas of the interface: the first of the placed rectangles (labels drawn regardless skip them). */
+    private int hudN;
 
     /** For the next frame drawn only: labels stay inside this screen rectangle. */
     public void labelArea(float x0, float y0, float x1, float y1) {
@@ -933,7 +942,8 @@ public final class WorldView {
                 // further out: dots, batched by colour: the dead first and lighter (filled, no rim, so a big crowd is
                 // a mass rather than a heap of rings; the glow of crowds under them), the living over them, police and
                 // soldiers on top with a pale outline so they don't vanish among the dead
-                size = Math.max(2.4f * dp, Math.min(4.2f * dp, 12 * z));
+                // 2.4 dp from far out, growing to 4 dp where the tokens take over (5 dp), so nothing jumps
+                size = (2.4f + 1.6f * Math.max(0, Math.min(1, (z - 0.1f) / (TOKEN_ZOOM - 0.1f)))) * dp;
                 dots(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, C_DEAD_FAR, 0, size * 0.9f);
                 dots(g, cam, x0, y0, x1, y1, Ents.CIV, C_CIV, LIVING_LINE, size);
                 dots(g, cam, x0, y0, x1, y1, Ents.COP, C_COP, 0xFFF2F4F8, size * 1.3f);
@@ -1415,7 +1425,7 @@ public final class WorldView {
         float z = cam.zoom;
         // the interface's own areas are taken before any label
         for (int i = 0; i < keepN * 4; i++) placed[i] = keep[i];
-        placedN = keepN;
+        placedN = hudN = keepN;
         keepN = 0;
         layers(g, cam);
         // what just happened takes its place first; then what the simulation knows but didn't show
@@ -2011,7 +2021,7 @@ public final class WorldView {
         lqN = 0;
         deferLabels = true;
         for (int i = 0; i < keepN * 4; i++) placed[i] = keep[i];
-        placedN = keepN;
+        placedN = hudN = keepN;
         keepN = 0;
         nationLabels(g, cam);
         flushLabels(g);
