@@ -368,6 +368,14 @@ public final class Game {
         dir.clipOverlay(g);
         tut.frame(g, dt);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
+        // a note belongs to what it was about: a new tool or a new step of the tutorial ends it
+        toastAge += dt;
+        if (toastTool == null) {
+            // taken on the frame after the toast, so a tool set just after it (in the same tap) counts as its own
+            toastTool = tool;
+            toastStep = tut.step;
+        }
+        if (msg != null && msgT > 0 && toastAge > 0.3f && (!tool.equals(toastTool) || tut.step != toastStep)) msgT = 0;
         if (msg != null && msgT > 0) {
             // over a menu the toast goes above or below its panel; with no room for it there it waits (its time
             // doesn't run) until the menu closes, rather than covering the menu
@@ -428,6 +436,14 @@ public final class Game {
         toastY = Math.max(t + ui.dp(8), Math.min(b - th - ui.dp(8), t + (b - t) * 0.38f));
         // on the map, clear of what's stacked up from its foot (the radio, the notes, the way to the outbreak)
         if (onMap && stackTop > t) toastY = Math.max(t + ui.dp(8), Math.min(toastY, stackTop - th - ui.dp(10)));
+        // never over a strike being aimed: above its reticle, or below it if there's no room above
+        if (onMap && view != null && view.aimX >= 0) {
+            float ax = cam.toScreenX(view.aimX), ay = cam.toScreenY(view.aimY), ar = Math.max(view.aimR * cam.zoom, ui.dp(14)) + ui.dp(10);
+            if (toastY < ay + ar && toastY + th > ay - ar && toastX < ax + ar && toastX + tw > ax - ar) {
+                if (ay - ar - th >= t + ui.dp(8)) toastY = Math.min(ay - ar - th, Math.max(t + ui.dp(8), toastY));
+                else toastY = Math.min(b - th - ui.dp(8), ay + ar);
+            }
+        }
         if (modalY1 >= 0) {
             float H = g.height(), gap = ui.dp(12);
             if (H - modalY1 >= th + gap * 2) toastY = modalY1 + (H - modalY1 - th) / 2;
@@ -445,8 +461,15 @@ public final class Game {
             g.text(toastLines.get(k), (toastL + toastR) / 2, toastY + ui.dp(8) + lh * k + ts * 1.0f, ts, Gfx.ALIGN_CENTER, true);
     }
 
+    /** The tool and the tutorial's step a toast was shown under, and how long it has been up (real seconds). */
+    private String toastTool = "";
+    private int toastStep;
+    private float toastAge;
+
     void toast(String s) {
         msg = s;
+        toastTool = null;
+        toastAge = 0;
         // long enough to read
         msgT = 2.2f + Math.min(4, s.length() / 30f);
     }
