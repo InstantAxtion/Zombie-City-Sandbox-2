@@ -50,6 +50,13 @@ public final class Vehicles implements ActiveSet.Paged {
     /** Why each driving vehicle last went slow (probes only, not saved): 0 free, 1 queueing, 2 blocked, 3 the dead, 4 a wall, 5 a corner; whyO the other vehicle. */
     public byte[] why = new byte[64];
     public int[] whyO = new int[64];
+    /**
+     * Content rule trafficRules (0 is the driving before it, exactly): junction boxes at acute junctions and those a
+     * traffic officer holds, footprints that touch never holding each other up, a turn that would swing the tail into
+     * someone made straight on, the room a car ahead makes only as fast as it moves away, and the city's drivers
+     * giving up after half a minute in a jam.
+     */
+    final boolean rulesOn;
     /** Ground vehicles per 512 px sector: a small table that answers "no car near here" for most of the dead. */
     private final int[] secCars;
 
@@ -58,6 +65,7 @@ public final class Vehicles implements ActiveSet.Paged {
         if (w.r.W != w.r.H) throw new IllegalStateException("the vehicle grid assumes a square map");
         gw = w.r.px() / GC + 1;
         secCars = new int[w.r.secW * w.r.secH];
+        rulesOn = w.rule("trafficRules", 0) > 0;
         ActiveSet act = w.act;
         slotOf = act.slotOf;
         gpw = act.pw;
@@ -541,7 +549,7 @@ public final class Vehicles implements ActiveSet.Paged {
 
     void update() {
         float dt = World.DT;
-        boxesBegin();
+        if (rulesOn) boxesBegin();
         for (int v = 0; v < top; v++) {
             if (state[v] != V_NONE && w.orders.drives(v)) {
                 // driven with the stick (Orders.wheel); its guns fire by themselves
@@ -778,7 +786,7 @@ public final class Vehicles implements ActiveSet.Paged {
                 ghosts++;
             }
             // a driver of the city's in a jam that hasn't moved for half a minute gives up and parks
-            if (role[v] == R_LIFE && stuck[v] > 30) {
+            if (rulesOn && role[v] == R_LIFE && stuck[v] > 30) {
                 stuck[v] = 0;
                 giveUps++;
                 arrive(v);
@@ -788,7 +796,7 @@ public final class Vehicles implements ActiveSet.Paged {
         float nx = x[v] + fx * spd[v] * dt, ny = y[v] + fy * spd[v] * dt;
         // never into another vehicle: wait for room (after a long wait it gives up and stops where it is)
         int blk = blocker(v, nx, ny, head[v], oldHead);
-        if (blk >= 0 && head[v] != oldHead && spd[v] > 0) {
+        if (rulesOn && blk >= 0 && head[v] != oldHead && spd[v] > 0) {
             // the turn would swing its tail into someone (the car behind, or the one alongside): on straight for
             // now, turning when there's room
             float sx2 = x[v] + (float) Math.cos(oldHead) * spd[v] * dt, sy2 = y[v] + (float) Math.sin(oldHead) * spd[v] * dt;
@@ -912,7 +920,8 @@ public final class Vehicles implements ActiveSet.Paged {
                         float l = Math.max(0, (along - gap) * 3);
                         // the room it makes: only as fast as it moves away from me (one coming my way, or crossing in
                         // front, makes none: before, a car drove on at the other's speed straight at it)
-                        if (state[o] == V_DRIVE) {
+                        if (state[o] == V_DRIVE && !rulesOn) l = Math.max(l, Math.min(spd[o], l + spd[o]));
+                        else if (state[o] == V_DRIVE) {
                             float away = spd[o] * ((float) Math.cos(head[o]) * fx + (float) Math.sin(head[o]) * fy);
                             if (away > 0) l = Math.max(l, Math.min(away, l + away));
                         }
@@ -1404,7 +1413,7 @@ public final class Vehicles implements ActiveSet.Paged {
     static final boolean NOBOX = Boolean.getBoolean("zcs.noBox");
 
     private float boxGate(int v, int b, int e, int e2, float dB) {
-        if (e < 0 || NOBOX) return Float.MAX_VALUE;
+        if (e < 0 || NOBOX || !rulesOn) return Float.MAX_VALUE;
         int k = box(b);
         if (k < 0) return Float.MAX_VALUE;
         RoadGraph g = w.r.roads;
@@ -1550,6 +1559,14 @@ public final class Vehicles implements ActiveSet.Paged {
                     int o = gList[j];
                     if (o == v || !onRoad(o)) continue;
                     Content.VType to = type(o);
+                    if (!rulesOn) {
+                        // (the old rule: already overlapping, moving apart is allowed, closer isn't)
+                        if (!boxesOverlap(px, py, h, hl, hw, x[o], y[o], head[o], to.length * 0.5f, to.width * 0.5f)) continue;
+                        float d0 = (x[o] - x[v]) * (x[o] - x[v]) + (y[o] - y[v]) * (y[o] - y[v]);
+                        float d1 = (x[o] - px) * (x[o] - px) + (y[o] - py) * (y[o] - py);
+                        if (d1 > d0 && boxesOverlap(x[v], y[v], oldH, hl - 1, hw - 1, x[o], y[o], head[o], to.length * 0.5f - 1, to.width * 0.5f - 1)) continue;
+                        return o;
+                    }
                     float ol = to.length * 0.5f, ow = to.width * 0.5f;
                     float dx1 = x[o] - px, dy1 = y[o] - py, rr = hl + hw + ol + ow;
                     if (dx1 * dx1 + dy1 * dy1 > rr * rr) continue;
@@ -1699,7 +1716,7 @@ public final class Vehicles implements ActiveSet.Paged {
                     float kerb = g.ehalf[e] + hw - 4;
                     float d0 = maxHalf + hl + 4, d1 = Math.min(len * 0.5f, 220);
                     // not in an acute junction's box (where another road's lanes run over this one's kerb)
-                    int bk = box(m);
+                    int bk = rulesOn ? box(m) : -1;
                     if (bk >= 0) d0 = Math.max(d0, boxRad[bk][k - g.adjStart[m]] + hl);
                     for (float d = d0; d <= d1; d += t.length + 5)
                         for (int side = -1; side <= 1; side += 2) {
@@ -1707,7 +1724,7 @@ public final class Vehicles implements ActiveSet.Paged {
                             float dx = sx - px, dy = sy - py, score = dx * dx + dy * dy;
                             if (score >= best) continue;
                             float h = side > 0 ? (float) Math.atan2(uy, ux) : (float) Math.atan2(-uy, -ux);
-                            if (!standable(sx, sy, h, hl, hw) || !freeAt(v, sx, sy, h, 2, near, nearN) || inOtherLane(sx, sy, hw, e)) continue;
+                            if (!standable(sx, sy, h, hl, hw) || !freeAt(v, sx, sy, h, 2, near, nearN) || (rulesOn && inOtherLane(sx, sy, hw, e))) continue;
                             best = score;
                             found = true;
                             slotX[v] = sx;

@@ -78,6 +78,16 @@ public final class ScaleProbe {
             for (int q = 0; q < cases; q++) ok += rescueCase(c, size, seed, q, cases) ? 1 : 0;
             System.out.printf("rescues that got people out: %d of %d%n", ok, cases);
         }
+        if (what.equals("campaign")) {
+            // ScaleProbe campaign [size] [days] [good|idle] [scenario:seed ...]: each campaign 10 game minutes at 1x over
+            // its start, then fast-forward to its end; every step timed (worst, over 40 and 60 ms) and the GC's pauses
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            float days = a.length > 2 ? Float.parseFloat(a[2]) : 30;
+            boolean good = a.length > 3 && a[3].equals("good");
+            String[] runs = a.length > 4 ? java.util.Arrays.copyOfRange(a, 4, a.length) : new String[]{"hold_city:1", "evacuate:1", "retake:1", "protect:1", "hold_city:2"};
+            for (String run : runs) campaign(c, size, days, good, run.split(":")[0], Long.parseLong(run.split(":")[1]));
+        }
         if (what.equals("rails")) {
             // ScaleProbe rails [size] [seed]: how near the railways come to each city's centre, and its stations
             Content c = Content.load(new FileInputStream("assets/content.ini"));
@@ -487,6 +497,42 @@ public final class ScaleProbe {
         if (System.getenv("WHY") != null)
             for (java.util.Map.Entry<String, Integer> en : whyN.entrySet())
                 if (en.getValue() * 200 >= stopped) System.out.printf("    %5.1f%%  %s%n", 100.0 * en.getValue() / stopped, en.getKey());
+        w.shutdown();
+    }
+
+    static void campaign(Content c, int size, float days, boolean good, String scen, long seed) throws Exception {
+        World w = Setup.newGame(c, size, RegionGen.COAST, seed, c.scenario(scen), 2);
+        if (good) Actions.generalCommands(w, true);
+        w.camX0 = Setup.originX - 1000; w.camX1 = Setup.originX + 1000; w.camY0 = Setup.originY - 1800; w.camY1 = Setup.originY + 1800;
+        w.camDetail = true;
+        for (int k = 0; k < 10 * 20; k++) w.step();
+        w.camDetail = false;
+        w.setStrategic(true);
+        java.util.List<java.lang.management.GarbageCollectorMXBean> gcs = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
+        long gc0 = 0;
+        for (java.lang.management.GarbageCollectorMXBean b : gcs) gc0 += b.getCollectionTime();
+        long worst = 0, total = 0;
+        int n = 0, over40 = 0, over60 = 0, over100 = 0;
+        double t0 = w.time;
+        String worstAt = "";
+        while (!w.ended && w.time - t0 < days * 1440) {
+            long s0 = System.nanoTime();
+            w.step();
+            long d = System.nanoTime() - s0;
+            total += d;
+            n++;
+            if (d > 40e6) over40++;
+            if (d > 60e6) over60++;
+            if (d > 100e6) over100++;
+            if (d > worst) {
+                worst = d;
+                worstAt = w.clock();
+            }
+        }
+        long gc = 0;
+        for (java.lang.management.GarbageCollectorMXBean b : gcs) gc += b.getCollectionTime();
+        System.out.printf("%-9s seed %d %s: %s on %s, %d steps, mean %.1f ms, worst %.0f ms (%s), over 40 ms %d, over 60 ms %d, over 100 ms %d; GC %d ms%n", scen, seed, good ? "good" : "idle",
+                w.ended ? (w.won ? "won" : "lost") : "going", w.clock(), n, total / 1e6 / Math.max(1, n), worst / 1e6, worstAt, over40, over60, over100, gc - gc0);
         w.shutdown();
     }
 

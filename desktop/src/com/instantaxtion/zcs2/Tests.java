@@ -156,6 +156,21 @@ public final class Tests {
             {-8002621144123268477L, -6845613328155906658L, -1866830996085695085L, 53101970365605354L, -8553037998629933908L, -125097791475767827L,
                     6495605104087188105L, 779923143005276946L, -7816591287606685377L},
     };
+    /** The rules of the road and the traffic unit at checkpoints (content.ini): with them at 0 the state is GOLDEN_STATE_PRE_TRAFFIC. */
+    static final String[] TRAFFIC_RULES = {"trafficRules", "checkpointTraffic"};
+    /** GOLDEN_STATE before the rules of the road (the game with TRAFFIC_RULES off must still give these). */
+    static final long[][] GOLDEN_STATE_PRE_TRAFFIC = {
+            {4648233959330680663L, -5901831235599064314L, -5454957651863959502L, -7608339542760117682L, -4787765451496444587L, 9197315412547370904L,
+                    -6080529474024677182L},
+            {-6136013569124579640L, -2746699997066662811L, -6676357123024894393L, -6652869856880393843L, -7424865418293287226L, -9221352469785161641L,
+                    753667406380794883L, 3054027229863014369L, -1885959677591155562L},
+            {-889794697834627026L, 4078335252693411833L, 8307344831447377660L, 5449678748017392614L, 4936608119844610219L, -814624817003341620L,
+                    7005629363784515922L, -5243238241489490911L, 7141516747424727618L, 237272092219857669L, 7264894302277153903L},
+            {2556364243890397155L, -8692519523539017329L, -5877249593707185157L, -2264195582401188850L, 1450244246011421603L, 6181611515971321728L,
+                    405650771962479475L, -3411038579357604938L, -2062387822325546597L, -2062387822325546597L, -2062387822325546597L},
+            {7897239060411807373L, 9038438651684203923L, -9209366091710352198L, 6584684576423565691L, 4915685661043886288L, 4473391266464271395L,
+                    899034403475077398L, -8743856849602321660L, 6454688224853898311L},
+    };
     static final long[][] GOLDEN_STATE = {
             {4648233959330680663L, -5901831235599064314L, -5454957651863959502L, -7608339542760117682L, -4787765451496444587L, 9197315412547370904L,
                     -6080529474024677182L},
@@ -1467,12 +1482,17 @@ public final class Tests {
                 // before them (GOLDEN_STATE_PRE); the save hash isn't compared (content.ini and the save have grown)
                 boolean off = System.getenv("SERVICES_OFF") != null;
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 0);
+                // TRAFFIC_OFF=1: with the rules of the road and the traffic unit at checkpoints off, the state is exactly
+                // what it was before them (GOLDEN_STATE_PRE_TRAFFIC)
+                boolean trafficOff = System.getenv("TRAFFIC_OFF") != null;
+                if (trafficOff) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
                 for (int k = 0; k < GOLDEN.length; k++) {
                     long[][] got = golden(k);
-                    if (off) {
+                    if (off || trafficOff) {
                         StringBuilder b = new StringBuilder();
                         for (long v : got[1]) b.append(b.length() > 0 ? ", " : "").append(v).append('L');
-                        if (!java.util.Arrays.equals(got[1], GOLDEN_STATE_PRE[k])) bad.append("\n  scenario ").append(k).append(" state (services off) now {").append(b).append('}');
+                        long[] want = off ? GOLDEN_STATE_PRE[k] : GOLDEN_STATE_PRE_TRAFFIC[k];
+                        if (!java.util.Arrays.equals(got[1], want)) bad.append("\n  scenario ").append(k).append(" state (rules off) now {").append(b).append('}');
                         continue;
                     }
                     String[] sb = new String[2];
@@ -1487,6 +1507,7 @@ public final class Tests {
                 }
                 SectorIndex.paranoid = false;
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 1);
+                if (trafficOff) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
                 check(bad.length() == 0, "outcomes changed:" + bad);
             }
         });

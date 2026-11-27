@@ -311,7 +311,8 @@ public final class SurvivalBot {
         float days = args.length > 2 ? Float.parseFloat(args[2]) : 1;
         int[] reached = new int[2], alive = new int[2];
         float[] lived = new float[2];
-        for (long seed = 1; seed <= seeds; seed++)
+        long first = args.length > 3 ? Long.parseLong(args[3]) : 1;
+        for (long seed = first; seed < first + seeds; seed++)
             for (int m = 0; m < 2; m++) {
                 float[] r = play(c, seed, size, days, m == 1);
                 reached[m] += (int) r[0];
