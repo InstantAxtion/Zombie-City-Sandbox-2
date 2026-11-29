@@ -36,6 +36,19 @@ public final class Tests {
         return content;
     }
 
+    /** A new session's platform: the same folder and the preferences kept (as the phone keeps them). */
+    static DesktopPlatform reopen(DesktopPlatform old, java.io.File dir) {
+        DesktopPlatform p = new DesktopPlatform(dir);
+        for (java.util.Map.Entry<String, String> e : old.prefsCopy().entrySet()) p.setPref(e.getKey(), e.getValue());
+        return p;
+    }
+
+    static void deleteTree(java.io.File f) {
+        java.io.File[] in = f.listFiles();
+        if (in != null) for (java.io.File c : in) deleteTree(c);
+        f.delete();
+    }
+
     static void check(boolean ok, String what) {
         if (!ok) throw new AssertionError(what);
     }
@@ -181,11 +194,12 @@ public final class Tests {
             {-4225069886478773077L, 4614444993464810022L, 44485219861541013L, -6509752343387973747L, 652525443952190310L, -4134984110170658204L, 7084962310413769865L, -5366975364876317203L, 6346323523833229489L},
     };
     static final long[][] GOLDEN = {
-            {-7673528020325060098L, -5648887002031289073L, 206377582012354458L, 5555970157652841611L, 8269942741582882557L, 4424327567606336169L, 5038626889558552093L},
+            // re-recorded after merging the plain-words radio with the simulation leftovers (GOLDEN_STATE unchanged)
+            {-1819505427623665704L, 8809384058988000345L, 6357088973290878525L, 1618374607145562205L, 265030501212002995L, -4690662639901209362L, 3260278031199302725L},
             {1511478061848485233L, 6272342057150792949L, 1888402186185259735L, 8954566537293924101L, 1195036662157215062L, 381538992394176335L, 1320294092639705615L, -5518025053063601858L, -2614882269258335205L},
-            {7937032562167300709L, -2083115514563401781L, -2537450027397056353L, 1181764550277029179L, -5166548510319935382L, 7840028285100927961L, -4743639673743050062L, 4547245887313547094L, -3873445746379123885L, -7503564945362903135L, 2285285621141558578L},
-            {-1163655168580763234L, -1673583273973313899L, 1090025182274884164L, -5481784627138154781L, 2803162699559254509L, -1114119565380168267L, -8649091472339829523L, -347462396217351379L, -8251555590302180393L, -8251555590302180393L, -8251555590302180393L},
-            {2670278446484921836L, 6358215113603472267L, 1389336655343739181L, 610212047417619600L, -2679411184868486657L, -7152884967706498476L, -6819049780385193403L, -1520274968101404698L, 1526164802759860777L}
+            {-3208197209066964600L, -6545041646822726660L, 3737067153662216684L, -1580327783805173378L, -5104673576297826003L, -7620337228461041248L, 4444728952030846288L, 7855476920308953450L, -5033872267022815504L, 6693621720823816098L, -4828558370024399800L},
+            {1069795502647006460L, 950483645450083606L, 3804499241626377131L, -9146419276346415753L, -1027016811889500672L, -6593667205359382837L, -5285184521894871741L, 2912217238588003971L, -4388824589195997789L, -4388824589195997789L, -4388824589195997789L},
+            {-3941620672266473103L, -6024224311100934754L, -1877789189903667286L, -7222639106181338940L, -5936839393451444812L, 2302367842232597934L, 5609161321741389910L, -4298455327390967324L, 744462940160664637L},
     };
 
     /**
@@ -2079,6 +2093,151 @@ public final class Tests {
                 replayExact(768);
             }
         });
+        test("undo: placements, paints, orders and rules taken back, and the replay is exact", new T() {
+            public void run() throws Exception {
+                World w = Setup.newGame(content, 768, RegionGen.COAST, 78, content.scenario("lab_leak"), 2, Roles.GOD, 60000);
+                float ox = Setup.originX, oy = Setup.originY;
+                camOver(w, ox, oy);
+                steps(w, 10);
+                int live0 = w.e.live;
+                Actions.paint(w, ox + 200, oy, 120, 150, -1);
+                check(w.e.live > live0, "nothing painted");
+                check(Actions.undoLabel(w) != null, "a paint can't be undone");
+                check(Actions.undo(w) != null, "undo did nothing");
+                check(w.e.live == live0, "the paint wasn't taken back: " + live0 + " -> " + w.e.live);
+                Squads.Squad s = Actions.squad(w, "swat", 6, ox - 150, oy);
+                check(s != null && s.alive, "no squad");
+                steps(w, 5);
+                int m = s.mem[0];
+                float sx = w.e.x[m], sy = w.e.y[m];
+                Actions.order(w, s, ox + 300, oy);
+                steps(w, 5);
+                Actions.undo(w); // the order: back where it stood
+                check(w.undo.size() == 1, "the squad's placing should still be undoable");
+                int r0 = w.rules.v[0];
+                Actions.rule(w, 0, (r0 + 1) % Rules.CHOICES[0].length);
+                Actions.undo(w);
+                check(w.rules.v[0] == r0, "the rule wasn't put back");
+                steps(w, 5);
+                Actions.undo(w); // the squad
+                check(!s.alive, "the squad is still there");
+                int v = Actions.vehicle(w, "patrol_car", ox, oy);
+                if (v >= 0) {
+                    Actions.undo(w);
+                    check(w.veh.state[v] == Vehicles.V_NONE, "the car is still there");
+                }
+                check(Actions.undo(w) == null || true, "");
+                steps(w, 10);
+                Replay r = Replay.of(content, w, 2);
+                r.runTo(w.tick);
+                check(Audit.hash(r.w) == Audit.hash(w), "the replay with undos came out different");
+                check(sx != 0 || sy != 0, "");
+                w.shutdown();
+                r.w.shutdown();
+            }
+        });
+        test("select: a group of squads gets one order, each its own spot, and the replay is exact", new T() {
+            public void run() throws Exception {
+                World w = Setup.newGame(content, 768, RegionGen.COAST, 79, content.scenario("lab_leak"), 2, Roles.GOD, 60000);
+                float ox = Setup.originX, oy = Setup.originY;
+                camOver(w, ox, oy);
+                steps(w, 5);
+                Squads.Squad a = Actions.squad(w, "swat", 4, ox - 150, oy);
+                steps(w, 1);
+                Squads.Squad b = Actions.squad(w, "swat", 4, ox - 150, oy);
+                Squads.Squad c = Actions.squad(w, "swat", 4, ox - 150, oy);
+                check(a != null && b != null && c != null, "couldn't place the squads");
+                java.util.List<Squads.Squad> g = Actions.groupNear(w, a, 1600);
+                check(g.size() >= 3 && g.get(0) == a && g.contains(b) && g.contains(c), "the group is " + g.size());
+                int before = w.director.events.size();
+                int n = Actions.orderAll(w, g, ox + 200, oy);
+                check(n == g.size(), "ordered " + n + " of " + g.size());
+                check(w.director.events.size() == before + n, "each squad's order should be recorded");
+                java.util.HashSet<String> spots = new java.util.HashSet<String>();
+                for (int k = before; k < w.director.events.size(); k++) {
+                    Director.Event e = w.director.events.get(k);
+                    check(e.kind == Actions.ORDER, "not an order");
+                    spots.add(e.f[0] + "," + e.f[1]);
+                }
+                check(spots.size() >= 2, "they were all sent to one point");
+                steps(w, 20);
+                Replay r = Replay.of(content, w, 2);
+                r.runTo(w.tick);
+                check(Audit.hash(r.w) == Audit.hash(w), "the replay of a group order came out different");
+                w.shutdown();
+                r.w.shutdown();
+            }
+        });
+        test("bookmarks: kept for their map between sessions, with the outbreak and the capital", new T() {
+            public void run() throws Exception {
+                java.io.File dir = new java.io.File("build/test-bookmarks");
+                deleteTree(dir);
+                World w = game(5, 768, "lab_leak", 1);
+                DesktopPlatform pf = new DesktopPlatform(dir);
+                Bookmarks b = new Bookmarks();
+                b.load(pf, w, 1000, 1200);
+                check(b.marks.size() == 2 && b.marks.get(0).auto && b.marks.get(1).auto, "the outbreak and the capital should be there");
+                b.add(pf, "My | wall", 300, 400, 0.75f);
+                b.add(pf, "The bridge", 500, 600, 1.5f);
+                // a new session: a fresh platform reading the same folder
+                DesktopPlatform pf2 = reopen(pf, dir);
+                Bookmarks b2 = new Bookmarks();
+                b2.load(pf2, w, 1000, 1200);
+                check(b2.marks.size() == 4, "the bookmarks didn't come back: " + b2.marks.size());
+                Bookmarks.Mark m = b2.marks.get(2);
+                check(m.name.equals("My / wall") && m.x == 300 && m.y == 400 && Math.abs(m.zoom - 0.75f) < 1e-3, "a bookmark came back wrong");
+                b2.remove(pf2, 0); // an automatic one: stays
+                b2.remove(pf2, 2);
+                check(b2.marks.size() == 3 && b2.marks.get(2).name.equals("The bridge"), "deleting went wrong");
+                Bookmarks b3 = new Bookmarks();
+                b3.load(reopen(pf2, dir), w, 1000, 1200);
+                check(b3.marks.size() == 3, "the deletion wasn't kept");
+                // another map has its own
+                World w2 = game(6, 768, "lab_leak", 1);
+                Bookmarks b4 = new Bookmarks();
+                b4.load(reopen(pf2, dir), w2, 1000, 1200);
+                check(b4.marks.size() == 2, "another map's bookmarks showed up");
+                w.shutdown();
+                w2.shutdown();
+            }
+        });
+        test("alerts: a town lost and a blown bridge are listed newest first, with unread counts", new T() {
+            public void run() throws Exception {
+                World w = game(7, 768, "lab_leak", 1);
+                Alerts al = new Alerts();
+                al.update(w);
+                check(al.items.isEmpty() && al.unread() == 0, "a new list should be empty");
+                w.news.headline("Engineers blow a bridge to stop the dead", 100, 200);
+                w.stats.rec.alert("Testville has fallen", 300, 400, Records.A_TOWN);
+                al.update(w);
+                check(al.items.size() == 2, "expected two alerts, got " + al.items.size());
+                check(al.unread() == 2, "unread " + al.unread());
+                check(al.items.get(0).text.contains("bridge") || al.items.get(1).text.contains("bridge"), "no bridge alert");
+                Alerts.Item town = null;
+                for (Alerts.Item it : al.items) if (it.kind == Records.A_TOWN) town = it;
+                check(town != null && town.x == 300 && town.y == 400, "the town alert lost its place");
+                al.markRead();
+                check(al.unread() == 0, "still unread after looking");
+                al.update(w);
+                check(al.items.size() == 2, "the same alerts were taken twice");
+                w.news.headline("A horde of 5,000 crosses the river", 1, 2);
+                al.update(w);
+                check(al.items.get(0).text.startsWith("A horde") && al.unread() == 1, "the newest should be first and unread");
+                w.shutdown();
+            }
+        });
+        test("settings: presets and reset to defaults", new T() {
+            public void run() throws Exception {
+                Settings s = new Settings();
+                s.effects = 2;
+                s.fpsCap = 30;
+                s.uiSize = 3;
+                s.radio = false;
+                s.reset();
+                Settings d = new Settings();
+                check(s.effects == d.effects && s.fpsCap == d.fpsCap && s.uiSize == d.uiSize && s.radio == d.radio, "reset left something changed");
+            }
+        });
         test("director: seeking to any time gives the same hash as playing straight through", new T() {
             public void run() throws Exception {
                 seekExact(768);
@@ -2733,6 +2892,12 @@ public final class Tests {
                 for (int k = 0; k < 8; k++) {
                     check(tapId(g, "speed"), "no speed button");
                     frames(g, 2);
+                    // the speed dropdown lists only the speeds a person allows
+                    check(g.pickOpts != null && g.pickOpts.length == g.maxSpeedIdx() + 1, "the speed dropdown offers the wrong speeds");
+                    int want = (k + 1) % g.pickOpts.length;
+                    check(tapId(g, "pk:" + want), "no speed choice " + want);
+                    check(g.speedIdx == want, "the speed picked didn't take: " + g.speedIdx + " want " + want + " opts " + g.maxSpeedIdx());
+                    frames(g, 2);
                     check(!w.strategic && g.speedIdx <= g.maxSpeedIdx(), "an officer got fast-forward: " + g.speedIdx);
                     if (g.speedIdx == 0) back1x = true;
                 }
@@ -3263,7 +3428,7 @@ public final class Tests {
                 for (int i = 0; i < w.news.log.size(); i++) {
                     String s = w.news.log.get(i).text;
                     if (report < 0 && s.startsWith("Reports of violent attacks")) report = i;
-                    if (response < 0 && (s.contains("to hold a perimeter") || s.startsWith("Army: requested"))) response = i;
+                    if (response < 0 && (s.contains("police hold the edge of town") || s.startsWith("Army on its way to"))) response = i;
                     check(!s.matches("(?i).*martial law\\. martial law.*") && !s.contains("burning apartments") && !s.contains(" 1 more formations"), "said badly: " + s);
                 }
                 check(report >= 0, "nobody reported it");

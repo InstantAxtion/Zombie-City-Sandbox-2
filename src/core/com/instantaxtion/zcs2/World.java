@@ -101,6 +101,8 @@ public final class World {
     public boolean won;
     /** The player chose to keep watching after the game ended: it runs on as a sandbox, with no goal. */
     public boolean watching;
+    /** What the player can take back (Actions.undo), newest last: not saved, each undo carries its own data. */
+    public final java.util.ArrayList<Actions.Undo> undo = new java.util.ArrayList<Actions.Undo>();
 
     // the camera, as an input: sectors in view are simulated in detail (recorded in replays)
     public float camX0, camY0, camX1, camY1;

@@ -200,6 +200,26 @@ public final class Ui {
         hit(id, x, y, w, h);
     }
 
+    /** A dropdown: the value chosen now and a down arrow; a tap opens the list of every choice (Game.openPick). */
+    public void dropdown(String id, float x, float y, float w, float h, String value) {
+        dropdown(id, x, y, w, h, value, false);
+    }
+
+    /** A dropdown; on: its value isn't the usual one (drawn in the accent of a chosen button). */
+    public void dropdown(String id, float x, float y, float w, float h, String value, boolean on) {
+        boolean down = id.equals(pressed);
+        g.color(on ? ON : down ? 0xFF3A4656 : 0xFF283240);
+        g.fillRoundRect(x, y, w, h, dp(8));
+        g.color(LINE);
+        g.fillRect(x + dp(6), y + h - dp(1), w - dp(12), dp(1));
+        float ts = dp(13), aw = dp(18);
+        g.color(TEXT);
+        g.text(fit(g, value, w - aw - dp(14), ts, true), x + dp(10), y + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
+        g.color(on ? TEXT : DIM);
+        g.text("\u25BE", x + w - dp(14), y + h / 2 + ts * 0.4f, dp(15), Gfx.ALIGN_CENTER, true);
+        hit(id, x, y, w, h);
+    }
+
     /** One text size (dp) for a row of buttons each w wide: the largest up to textDp at which every label fits, so a row of tabs doesn't mix sizes. */
     public float rowSize(String[] labels, float w, float textDp) {
         float ts = textDp;

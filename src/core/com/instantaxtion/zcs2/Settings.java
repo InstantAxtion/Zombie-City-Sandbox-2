@@ -35,6 +35,8 @@ public final class Settings {
     /** Fewer moving things: no screen shake, no drifting menu map, no pulsing rings. */
     public boolean reduceMotion = false;
     public static final String[] SIZE_NAMES = {"Small", "Normal", "Large", "Largest"};
+    public static final String[] EFFECT_NAMES = {"Low", "Normal", "High"};
+    public static final String[] FPS_NAMES = {"30 (saver)", "60"};
     public static final String[] AUTOSLOW_NAMES = {"Never", "Biggest only", "All events"};
 
     /** Does fast-forward stop for this kind of alert (Records.A_*)? */
@@ -44,6 +46,20 @@ public final class Settings {
     }
 
     public static final int[] MAX_OPTIONS = {20000, 40000, 60000, 100000};
+
+    /** Every setting back to how it is in a new game. */
+    public void reset() {
+        Settings d = new Settings();
+        for (java.lang.reflect.Field f : Settings.class.getDeclaredFields()) {
+            int mod = f.getModifiers();
+            if (java.lang.reflect.Modifier.isStatic(mod) || java.lang.reflect.Modifier.isFinal(mod)) continue;
+            try {
+                f.set(this, f.get(d));
+            } catch (IllegalAccessException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
 
     public void load(Platform p) {
         sound = i(p, "sound", sound);

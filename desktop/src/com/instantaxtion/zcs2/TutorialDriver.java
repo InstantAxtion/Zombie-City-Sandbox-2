@@ -300,7 +300,15 @@ final class TutorialDriver {
         frames(4);
         expect(Tutorial.FAST);
         shot("t10-fast-forward");
-        for (int k = 0; k < 8 && Game.SPEEDS[game.speedIdx] < 60; k++) tap("speed");
+        if (Game.SPEEDS[game.speedIdx] < 60) {
+            // the speed dropdown: the first speed of an hour a second or more
+            tap("speed");
+            int want = 0;
+            while (want < game.pickOpts.length - 1 && Game.SPEEDS[want] < 60) want++;
+            float[] p = game.ui.find("pk:" + want);
+            if (p != null) tapAt(p[0], p[1]);
+            else game.onButton("pk:" + want);
+        }
         frames(10);
         shot("t10b-fast-forwarding");
         waitPast(Tutorial.FAST);

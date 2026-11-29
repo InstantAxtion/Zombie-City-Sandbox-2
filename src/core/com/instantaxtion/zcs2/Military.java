@@ -53,8 +53,8 @@ public final class Military {
         armyAsked[settlement] = zombies;
         armyAskedT[settlement] = (float) w.time;
         Region.Settlement s = w.r.settlements.get(settlement);
-        w.news.radio("army:" + settlement, again ? "Army: " + s.name + " asks for more soldiers (about " + News.num(zombies) + " of the dead now)."
-                : "Army: requested in " + s.name + " (about " + News.num(zombies) + " of the dead). Convoy rolling.", s.cx * 16f, s.cy * 16f, News.COMMAND);
+        w.news.radio("army:" + settlement, again ? s.name + " needs more soldiers \u2014 about " + News.num(zombies) + " zombies"
+                : "Army on its way to " + s.name + " \u2014 about " + News.num(zombies) + " zombies there", s.cx * 16f, s.cy * 16f, News.COMMAND);
     }
 
     /** The player (incident commander, or anyone with a say) asks for the army for a town. */
@@ -268,7 +268,7 @@ public final class Military {
         }
         if (byPlayer && strikesLeft > 0) strikesLeft--;
         strikeEta = w.veh.strikeEta(v);
-        w.news.radio("Air strike called" + (byPlayer ? "" : " on a mass of the dead") + ". Jet on its way, " + Math.round(strikeEta) + " s. Clear the area!", x, y, News.COMMAND);
+        w.news.radio("Air strike coming" + (byPlayer ? "" : " on a big crowd of zombies") + ". The jet is " + Math.round(strikeEta) + " s away. Get clear!", x, y, News.COMMAND);
         return true;
     }
 

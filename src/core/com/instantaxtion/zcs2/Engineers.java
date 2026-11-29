@@ -205,7 +205,7 @@ public final class Engineers extends Module {
                 if (!j.stopped) {
                     j.stopped = true;
                     jobsStopped++;
-                    w.news.radio("Engineers: work on " + J_NAMES[j.kind] + " stopped, the dead are on us", j.x, j.y, News.UNIT);
+                    w.news.radio("Engineers: work on " + J_NAMES[j.kind] + " stopped, zombies are on us", j.x, j.y, News.UNIT);
                 }
                 continue;
             }

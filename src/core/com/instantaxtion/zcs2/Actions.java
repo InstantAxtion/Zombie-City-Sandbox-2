@@ -14,7 +14,26 @@ public final class Actions {
             WATCH = 25, ADD_PLAYER = 26, SWITCH_PLAYER = 27, GENERAL = 28, PRECINCT_CORDON = 29, PRECINCT_EVAC = 30,
             DEFENCE = 31, BUILD = 32, VEH_ORDER = 33, DRIVE = 34, POSSESS = 35, STANCE = 36, SQ_ORDER = 37, MOUNT = 38,
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
-            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52;
+            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52,
+            UNDO = 53;
+
+    /** How many of the player's last actions can be taken back. */
+    public static final int UNDO_MAX = 8;
+    /** What an undo puts back: placed things removed, a horde gone, a rule, curfew, evacuation or quarantine as it was, a squad sent back. */
+    public static final int U_SPAWN = 0, U_HORDE = 1, U_RULE = 2, U_CURFEW = 3, U_EVAC = 4, U_QUAR = 5, U_MOVE = 6;
+
+    /** One action the player can take back: what the undo event will carry, and its name ("Undo: zombies painted"). */
+    public static final class Undo {
+        public final String label;
+        final float[] f;
+        final int[] i;
+
+        Undo(String label, float[] f, int[] i) {
+            this.label = label;
+            this.f = f;
+            this.i = i;
+        }
+    }
 
     public static Object exec(World w, int kind, float[] f, int[] i, String s) {
         w.director.record(kind, f, i, s);
@@ -23,7 +42,122 @@ public final class Actions {
         e.f = f == null ? new float[0] : f;
         e.i = i == null ? new int[0] : i;
         e.s = s == null ? "" : s;
-        return apply(w, e);
+        Undo u = kind == UNDO ? null : before(w, e);
+        int e0 = w.e.nextUid(), v0 = w.veh.nextUid();
+        Object r = apply(w, e);
+        if (u == null && kind != UNDO) u = spawned(w, e, r, e0, v0);
+        if (u != null) {
+            w.undo.add(u);
+            while (w.undo.size() > UNDO_MAX) w.undo.remove(0);
+        }
+        return r;
+    }
+
+    /** What taking back this event will need, read before it's carried out (a value it changes), or null. */
+    private static Undo before(World w, Director.Event e) {
+        int[] i = e.i;
+        switch (e.kind) {
+            case RULE: return new Undo("rule changed", null, new int[]{U_RULE, i[0], w.rules.v[i[0]]});
+            case CURFEW: return new Undo("curfew", null, new int[]{U_CURFEW, w.gov.curfew ? 1 : 0});
+            case EVAC:
+                if (i[0] < 0 || i[0] >= w.gov.evac.length) return null;
+                return new Undo("evacuation", null, new int[]{U_EVAC, i[0], w.gov.evac[i[0]] ? 1 : 0});
+            case QUARANTINE:
+                if (i[0] < 0 || i[0] >= w.roles.quarantine.length) return null;
+                return new Undo("quarantine", null, new int[]{U_QUAR, i[0], w.roles.quarantine[i[0]] ? 1 : 0});
+            case ORDER: case HOME: case SQ_ORDER: {
+                Squads.Squad s = squad(w, i[0]);
+                if (s == null || s.n == 0) return null;
+                int m = s.mem[0];
+                return new Undo("order", new float[]{w.e.x[m], w.e.y[m]}, new int[]{U_MOVE, s.id});
+            }
+            case HORDE: return new Undo("horde", null, new int[]{U_HORDE, w.strat.hordes.size()});
+            default: return null;
+        }
+    }
+
+    /** For a placement: the things it put on the map (by their uids), so an undo can take exactly those away. */
+    private static Undo spawned(World w, Director.Event e, Object r, int e0, int v0) {
+        String what;
+        switch (e.kind) {
+            case PAINT: what = "zombies painted"; break;
+            case SQUAD: case TEMPLATE: what = "placed"; break;
+            case VEHICLE: what = "vehicle placed"; break;
+            default: return null;
+        }
+        int e1 = w.e.nextUid(), v1 = w.veh.nextUid();
+        int sector = -1, rest = 0;
+        if (e.kind == PAINT && r instanceof Integer) {
+            rest = (Integer) r - (e1 - e0);
+            if (rest > 0) sector = w.r.sectorOfPx(e.f[0], e.f[1]);
+        }
+        if (e1 == e0 && v1 == v0 && rest <= 0) return null;
+        return new Undo(what, null, new int[]{U_SPAWN, e0, e1, v0, v1, sector, rest});
+    }
+
+    /** Takes back the player's last action (one that can be). Returns its name, or null when there's nothing to undo. */
+    public static String undo(World w) {
+        if (w.undo.isEmpty()) return null;
+        Undo u = w.undo.remove(w.undo.size() - 1);
+        exec(w, UNDO, u.f, u.i, null);
+        return u.label;
+    }
+
+    /** The name of what Undo would take back now, or null. */
+    public static String undoLabel(World w) {
+        return w.undo.isEmpty() ? null : w.undo.get(w.undo.size() - 1).label;
+    }
+
+    /** Carries out an undo from its own data alone (so a replay does exactly the same). */
+    private static Object applyUndo(World w, float[] f, int[] i) {
+        if (i.length == 0) return null;
+        switch (i[0]) {
+            case U_SPAWN: {
+                int n = 0;
+                Ents e = w.e;
+                for (int k = 0; k < e.top; k++) {
+                    if (e.loc[k] == Ents.NONE || k == w.playerEnt || e.uid[k] < i[1] || e.uid[k] >= i[2]) continue;
+                    if (e.loc[k] == Ents.ABOARD && e.vehicle[k] >= 0) w.veh.dropCrew(e.vehicle[k], k);
+                    if (e.loc[k] == Ents.ABOARD) e.loc[k] = Ents.FREE;
+                    w.retire(k);
+                    n++;
+                }
+                Vehicles v = w.veh;
+                for (int k = 0; k < v.top; k++) {
+                    if (v.state[k] == Vehicles.V_NONE || v.uid[k] < i[3] || v.uid[k] >= i[4]) continue;
+                    if (v.squad[k] >= 0 && v.squad[k] < w.sq.list.size() && w.sq.get(v.squad[k]).vehicle == k) w.sq.get(v.squad[k]).vehicle = -1;
+                    if (v.crewN[k] > 0) v.alightAll(k);
+                    v.squad[k] = -1;
+                    v.route[k] = null;
+                    v.state[k] = Vehicles.V_NONE;
+                    n++;
+                }
+                if (i[5] >= 0 && i[6] > 0) {
+                    int t = w.sec.touch(i[5]);
+                    w.sec.zIn[t] = Math.max(0, w.sec.zIn[t] - i[6]);
+                }
+                return n;
+            }
+            case U_HORDE:
+                if (i[1] >= 0 && i[1] < w.strat.hordes.size()) w.strat.hordes.get(i[1]).count = 0;
+                return null;
+            case U_RULE: w.rules.set(i[1], i[2]); return null;
+            case U_CURFEW: w.gov.setCurfew(i[1] != 0); return null;
+            case U_EVAC: w.gov.setEvac(i[1], i[2] != 0); return null;
+            case U_QUAR:
+                w.roles.quarantine[i[1]] = i[2] != 0;
+                w.command.setQuarantine(i[1], i[2] != 0);
+                return null;
+            case U_MOVE: {
+                Squads.Squad s = squad(w, i[1]);
+                if (s != null && f.length >= 2) {
+                    w.orders.cancel(s);
+                    Tools.orderSquad(w, s, f[0], f[1]);
+                }
+                return null;
+            }
+            default: return null;
+        }
     }
 
     /**
@@ -131,13 +265,13 @@ public final class Actions {
                     }
                 }
                 if (best == null) {
-                    w.news.radio("Command: no formation is free to send to " + st.name, st.cx * 16f, st.cy * 16f, News.COMMAND);
+                    w.news.radio("No army unit is free to send to " + st.name, st.cx * 16f, st.cy * 16f, News.COMMAND);
                     return null;
                 }
                 float[] p = w.forces.infectionCentre(st);
                 if (w.forces.order(best, p[0], p[1])) {
                     best.task = st.id;
-                    w.news.radio("Command: " + best.name + " sent to " + st.name + " at your request", p[0], p[1], News.COMMAND);
+                    w.news.radio(best.name + " is going to " + st.name + ", as you asked", p[0], p[1], News.COMMAND);
                 }
                 return best;
             }
@@ -260,6 +394,7 @@ public final class Actions {
             }
             case ADMIT: w.services.setAdmitBitten(i[0], i[1] != 0, true); return null;
             case CORRIDOR: return w.services.openCorridor(i[0], true);
+            case UNDO: return applyUndo(w, f, i);
             default:
                 return null;
         }
@@ -309,6 +444,43 @@ public final class Actions {
 
     public static void order(World w, Squads.Squad s, float x, float y) {
         exec(w, ORDER, new float[]{x, y}, new int[]{s.id}, null);
+    }
+
+    /** The living squads of s's side within r px of it (s first): a group to order together. */
+    public static java.util.List<Squads.Squad> groupNear(World w, Squads.Squad s, float r) {
+        java.util.List<Squads.Squad> out = new java.util.ArrayList<Squads.Squad>();
+        if (s == null || !s.alive || s.n == 0) return out;
+        out.add(s);
+        float sx = w.e.x[s.mem[0]], sy = w.e.y[s.mem[0]];
+        for (int k = 0; k < w.sq.list.size(); k++) {
+            Squads.Squad o = w.sq.get(k);
+            if (o == s || !o.alive || o.n == 0 || o.faction != s.faction) continue;
+            float dx = w.e.x[o.mem[0]] - sx, dy = w.e.y[o.mem[0]] - sy;
+            if (dx * dx + dy * dy <= r * r) out.add(o);
+        }
+        return out;
+    }
+
+    /**
+     * One Move order to many squads: each gets its own spot on a small grid round (x, y) (the nearest open ground),
+     * so they don't all stand on one point. Each is an ordinary recorded ORDER, so a replay does the same.
+     */
+    public static int orderAll(World w, java.util.List<Squads.Squad> squads, float x, float y) {
+        int n = 0, alive = 0;
+        for (Squads.Squad s : squads) if (s.alive) alive++;
+        int cols = Math.max(1, (int) Math.ceil(Math.sqrt(alive)));
+        for (Squads.Squad s : squads) {
+            if (!s.alive) continue;
+            float ox = (n % cols - (cols - 1) / 2f) * 48, oy = (n / cols - (cols - 1) / 2f) * 48;
+            float px = x + ox, py = y + oy;
+            if (!w.r.walkablePx(px, py)) {
+                px = x;
+                py = y;
+            }
+            order(w, s, px, py);
+            n++;
+        }
+        return n;
     }
 
     public static void release(World w, Squads.Squad s) {

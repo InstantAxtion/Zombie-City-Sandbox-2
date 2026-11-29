@@ -208,7 +208,7 @@ final class DirectorScreens {
         // the buttons
         boolean onKey = keyAt(r, w.tick) >= 0;
         String[][] b = {{"rb:back", "-1h"}, {"rb:play", g0.paused ? "Play" : "Pause"}, {"rb:step", "Step"},
-                {"rb:speed", Game.SPEED_NAMES[g0.speedIdx]}, {"rb:key", onKey ? "-Key" : "+Key"}, {"rb:path", "Path"},
+                {"rb:speed", Game.SPEED_NAMES[g0.speedIdx] + " \u25BE"}, {"rb:key", onKey ? "-Key" : "+Key"}, {"rb:path", "Path"},
                 {"rb:cut", "Cut"}, {"rb:clip", "Clip"}};
         float gap = ui.dp(4), by = cy + ui.dp(18), bh2 = y0 + bh - by - ui.dp(8);
         float each = (bw - m * 2 + gap) / b.length;
@@ -292,7 +292,16 @@ final class DirectorScreens {
                 g0.paused = true;
                 g0.seekTo(w.tick + (w.strategic ? 200 : 20));
                 break;
-            case "rb:speed": g0.speedIdx = (g0.speedIdx + 1) % 5; break;
+            case "rb:speed": {
+                String[] names = new String[5];
+                for (int k = 0; k < 5; k++) names[k] = Game.speedName(k);
+                g0.openPick("Replay speed", names, g0.speedIdx, new Game.Pick() {
+                    public void pick(int k) {
+                        g0.speedIdx = k;
+                    }
+                });
+                break;
+            }
             case "rb:key": {
                 int k = keyAt(r, w.tick);
                 if (k >= 0) {
@@ -781,7 +790,8 @@ final class DirectorScreens {
                 g.color(Ui.TEXT);
                 if (r[1].length() > 0)
                     g.text(Ui.fit(g, r[1], colW - bwid - ui.dp(10), ui.dp(12.5f), false), m, y + rh / 2 + ui.dp(5), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
-                ui.button(r[0], m + colW - bwid, y + ui.dp(3), bwid, rh - ui.dp(6), r[2], r[0].equals(picked), 12);
+                if (edCount(r[0]) > 0) ui.dropdown(r[0], m + colW - bwid, y + ui.dp(3), bwid, rh - ui.dp(6), r[2]);
+                else ui.button(r[0], m + colW - bwid, y + ui.dp(3), bwid, rh - ui.dp(6), r[2], r[0].equals(picked), 12);
             }
             y += rh;
         }
@@ -1140,7 +1150,126 @@ final class DirectorScreens {
         }
     }
 
+    /** How many values an editor row of choices has (0: it isn't one). */
+    private int edCount(String id) {
+        if (id.startsWith("ed:rule:")) return Rules.CHOICES[Integer.parseInt(id.substring(8))].length;
+        switch (id) {
+            case "ed:org": return Data.origins().size() + 1;
+            case "ed:z": return ZOMBIES.length;
+            case "ed:h": return HORDES.length;
+            case "ed:hs": return HORDE_SIZE.length;
+            case "ed:strain": return STRAIN_NAMES.length;
+            case "ed:goal": return GOALS.length;
+            case "ed:days": return DAYS.length;
+            case "ed:season": return SEASONS.length;
+            case "ed:role": return Roles.NAMES.length;
+            case "ed:plk": return PLACE_KINDS.length;
+            case "ed:plw": return plKind == 0 ? ZOMBIES.length : plKind == 1 ? Math.max(1, g0.content.squads.size()) : Defences.KINDS;
+            case "ed:gdays": return HOLD_DAYS.length;
+            case "ed:gpct": return KEEP_PCT.length;
+            case "ed:gloss": return LOSSES.length;
+            case "ed:tw": return WHEN_NAMES.length;
+            case "ed:tt": return WHEN_MIN.length;
+            case "ed:td": return WHEN_DEAD.length;
+            case "ed:tdo": return DO_NAMES.length;
+            case "ed:ts": return DO_SIZE.length;
+            case "ed:twx": return Rules.CHOICES[Rules.WEATHER].length - 1;
+            default: return 0;
+        }
+    }
+
+    /** An editor row's value as an index from 0 (edCount's order). */
+    private int edGet(String id) {
+        if (id.startsWith("ed:rule:")) return edRules[Integer.parseInt(id.substring(8))];
+        switch (id) {
+            case "ed:org": return edOrigin + 1;
+            case "ed:z": return edZ;
+            case "ed:h": return edH;
+            case "ed:hs": return edHS;
+            case "ed:strain": return edStrain;
+            case "ed:goal": return edGoal;
+            case "ed:days": return edDays;
+            case "ed:season": return edSeason;
+            case "ed:role": return edRole;
+            case "ed:plk": return plKind;
+            case "ed:plw": return plKind == 0 ? plCount : plKind == 1 ? plSquad % Math.max(1, g0.content.squads.size()) : plDef % Defences.KINDS;
+            case "ed:gdays": return gDays;
+            case "ed:gpct": return gPct;
+            case "ed:gloss": return gLoss;
+            case "ed:tw": return tWhen;
+            case "ed:tt": return tTime;
+            case "ed:td": return tDead;
+            case "ed:tdo": return tDo;
+            case "ed:ts": return tSize;
+            case "ed:twx": return Math.max(0, tWeather - 1);
+            default: return 0;
+        }
+    }
+
+    private void edSet(String id, int v) {
+        if (id.startsWith("ed:rule:")) {
+            edRules[Integer.parseInt(id.substring(8))] = v;
+            return;
+        }
+        switch (id) {
+            case "ed:org": edOrigin = v - 1; break;
+            case "ed:z": edZ = v; break;
+            case "ed:h": edH = v; break;
+            case "ed:hs": edHS = v; break;
+            case "ed:strain": edStrain = v; break;
+            case "ed:goal": edGoal = v; break;
+            case "ed:days": edDays = v; break;
+            case "ed:season": edSeason = v; break;
+            case "ed:role": edRole = v; break;
+            case "ed:plk": plKind = v; break;
+            case "ed:plw":
+                if (plKind == 0) plCount = v;
+                else if (plKind == 1) plSquad = v;
+                else plDef = v;
+                break;
+            case "ed:gdays": gDays = v; break;
+            case "ed:gpct": gPct = v; break;
+            case "ed:gloss": gLoss = v; break;
+            case "ed:tw": tWhen = v; break;
+            case "ed:tt": tTime = v; break;
+            case "ed:td": tDead = v; break;
+            case "ed:tdo": tDo = v; break;
+            case "ed:ts": tSize = v; break;
+            case "ed:twx": tWeather = v + 1; break;
+            default:
+        }
+    }
+
+    /** The value an editor row shows (and its label), as rows() words it now. */
+    private String[] edRow(String id) {
+        for (String[] r : rows()) if (r[0].equals(id)) return r;
+        return null;
+    }
+
+    /** An editor row of choices: a dropdown of every value, worded as the row words it. */
+    private boolean edPick(final String id) {
+        int n = edCount(id);
+        if (n <= 0) return false;
+        int cur = edGet(id);
+        String[] names = new String[n];
+        String title = id;
+        for (int k = 0; k < n; k++) {
+            edSet(id, k);
+            String[] r = edRow(id);
+            names[k] = r == null ? "" + (k + 1) : r[2];
+            if (r != null) title = r[1];
+        }
+        edSet(id, cur);
+        g0.openPick(title, names, cur, new Game.Pick() {
+            public void pick(int k) {
+                edSet(id, k);
+            }
+        });
+        return true;
+    }
+
     private boolean editorButton(String id) {
+        if (edPick(id)) return true;
         if (id.startsWith("ed:tab:")) {
             edTab = Integer.parseInt(id.substring(7));
             pick = -1;

@@ -257,6 +257,16 @@ public final class Game {
     /** National maps: a building (Region's id or a chunk's encoded one) or a district (8x8 sectors) tapped, or -1. */
     int inspBuilding = -1, inspDistrict = -1;
     Squads.Squad inspSquad;
+    /** Squads selected together (Select group): a Move order goes to all of them. */
+    final java.util.ArrayList<Squads.Squad> group = new java.util.ArrayList<Squads.Squad>();
+
+    /** How many squads are selected with this one (1: just it). */
+    int groupOf(Squads.Squad s) {
+        if (!group.contains(s)) return 1;
+        int n = 0;
+        for (Squads.Squad g : group) if (g.alive) n++;
+        return Math.max(1, n);
+    }
     Forces.Formation inspFormation;
     private float msgT;
     private String msg;
@@ -483,6 +493,8 @@ public final class Game {
         if (fullList) mainScroll.setMax(maxScroll);
         dir.clipOverlay(g);
         tut.frame(g, dt);
+        if (drawer != 0 && screen == S_PLAY && w != null) drawerBox(g);
+        if (pickOpts != null) pickBox(g);
         if (askQ != null) askBox(g);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
         // a note belongs to what it was about: a new tool or a new step of the tutorial ends it
@@ -546,6 +558,247 @@ public final class Game {
         float bw = (pw - m * 3) / 2, by = py + ph - m - ui.dp(48);
         ui.button("ask:no", px + m, by, bw, ui.dp(48), "Cancel", false, 15);
         ui.bigButton("ask:yes", px + m * 2 + bw, by, bw, ui.dp(48), askYes, Ui.ACCENT);
+        modal(py, py + ph);
+    }
+
+    // ------------------------------------------------------------------ the alerts drawer and the places
+
+    final Alerts alerts = new Alerts();
+    final Bookmarks marks = new Bookmarks();
+    /** The drawer open over the map: 0 none, 1 the alerts, 2 the places (bookmarks and search). */
+    int drawer;
+    String searchQ = "";
+    private int drawerFirst, drawerRows = 1;
+
+    /** One row of a drawer: what it says, a line under it, where "Go there" goes, and a mark it can delete (-1: none). */
+    private static final class DRow {
+        final String title, detail;
+        final float x, y, zoom;
+        final int del;
+
+        DRow(String title, String detail, float x, float y, float zoom, int del) {
+            this.title = title;
+            this.detail = detail;
+            this.x = x;
+            this.y = y;
+            this.zoom = zoom;
+            this.del = del;
+        }
+    }
+
+    private final java.util.ArrayList<DRow> drows = new java.util.ArrayList<DRow>();
+
+    /** The rows of the open drawer, as of now. */
+    private void drawerRows() {
+        drows.clear();
+        if (drawer == 1) {
+            for (Alerts.Item it : alerts.items)
+                drows.add(new DRow(it.text, it.when + (it.kind >= 0 && it.kind < Records.A_NAMES.length ? "  \u00B7  " + Records.A_NAMES[it.kind] : ""), it.x, it.y, 0.6f, -1));
+            return;
+        }
+        String q = searchQ.trim().toLowerCase();
+        if (q.length() == 0) {
+            for (int k = 0; k < marks.marks.size(); k++) {
+                Bookmarks.Mark mk = marks.marks.get(k);
+                drows.add(new DRow(mk.name, mk.auto ? "Made by the game" : "Your bookmark", mk.x, mk.y, mk.zoom, mk.auto ? -1 : k));
+            }
+            return;
+        }
+        // search: towns, then facilities and landmarks, then squads and formations, by name
+        for (Region.Settlement st : w.r.settlements)
+            if (st.name != null && st.name.toLowerCase().contains(q)) drows.add(new DRow(st.name, "Town" + (st.capital ? ", the capital" : ""), st.cx * 16f, st.cy * 16f, 0.4f, -1));
+        for (Region.Facility f : w.r.facilities)
+            if (f.name != null && f.name.toLowerCase().contains(q)) drows.add(new DRow(f.name, "Place", f.x, f.y, 0.7f, -1));
+        for (int k = 0; k < w.sq.list.size() && drows.size() < 80; k++) {
+            Squads.Squad sq = w.sq.get(k);
+            String nm = sq.label != null ? sq.label : sq.name;
+            if (!sq.alive || sq.n == 0 || nm == null || !nm.toLowerCase().contains(q)) continue;
+            int m0 = sq.mem[0];
+            drows.add(new DRow(Names.readable(nm), "Unit", w.e.x[m0], w.e.y[m0], 0.9f, -1));
+        }
+        for (Forces.Formation fm : w.forces.formations)
+            if (fm.alive && fm.name != null && fm.name.toLowerCase().contains(q) && drows.size() < 80)
+                drows.add(new DRow(Names.readable(fm.name), "Army formation", fm.hq.x, fm.hq.y, 0.4f, -1));
+    }
+
+    /** A tap while a drawer is open; true when it took it. Taps on the map's own buttons close it and go through. */
+    private boolean drawerTap(String id) {
+        if (id.equals("drawer:alerts") || id.equals("drawer:places")) {
+            int want = id.equals("drawer:alerts") ? 1 : 2;
+            drawer = drawer == want ? 0 : want;
+            drawerFirst = 0;
+            if (drawer == 1) alerts.markRead();
+            return true;
+        }
+        if (drawer == 0 || !id.startsWith("dr:")) {
+            if (drawer != 0) drawer = 0;
+            return false;
+        }
+        if (id.equals("dr:close")) drawer = 0;
+        else if (id.equals("dr:up")) drawerFirst = Math.max(0, drawerFirst - drawerRows + 1);
+        else if (id.equals("dr:down")) drawerFirst += drawerRows - 1;
+        else if (id.equals("dr:search"))
+            ask("Find a town, a place or a unit by name", searchQ, new Platform.TextAnswer() {
+                public void answer(String text) {
+                    searchQ = text == null ? "" : text.trim();
+                    drawerFirst = 0;
+                }
+            });
+        else if (id.equals("dr:clearq")) searchQ = "";
+        else if (id.equals("dr:add")) {
+            final float x = cam.cx, y = cam.cy, z = cam.zoom;
+            int st = Tools.settlementAt(w, x, y);
+            String def = st >= 0 ? "Near " + w.r.settlements.get(st).name : "Bookmark " + (marks.marks.size() + 1);
+            ask("Name this spot", def, new Platform.TextAnswer() {
+                public void answer(String text) {
+                    if (text == null || text.trim().length() == 0) return;
+                    marks.add(pf, text.trim(), x, y, z);
+                    toast("Bookmarked: " + text.trim());
+                }
+            });
+        } else if (id.startsWith("dr:go:")) {
+            drawerRows();
+            int k = Integer.parseInt(id.substring(6));
+            if (k >= 0 && k < drows.size()) {
+                DRow r = drows.get(k);
+                cam.follow = -1;
+                cam.flyTo(r.x, r.y, r.zoom);
+                drawer = 0;
+            }
+        } else if (id.startsWith("dr:del:")) marks.remove(pf, Integer.parseInt(id.substring(7)));
+        return true;
+    }
+
+    private void drawerBox(Gfx g) {
+        int W = g.width(), H = g.height();
+        drawerRows();
+        g.color(0x80000000);
+        g.fillRect(0, 0, W, H);
+        ui.area("dr:close", 0, 0, W, H);
+        float m = ui.dp(12), pw = Math.min(W - ui.dp(32), ui.dp(420)), rh = ui.dp(58), head = ui.dp(52);
+        float tools = drawer == 2 ? ui.dp(50) : 0;
+        float px = (W - pw) / 2, py = Math.max(ui.dp(16), topH + ui.dp(8));
+        float maxH = H - py - ui.dp(16);
+        int fit = Math.max(2, (int) ((maxH - head - tools - ui.dp(8)) / rh));
+        int n = drows.size();
+        boolean pages = n > fit;
+        drawerRows = pages ? Math.max(1, fit - 1) : Math.max(1, n);
+        drawerFirst = Math.max(0, Math.min(drawerFirst, n - drawerRows));
+        float ph = head + tools + Math.max(1, Math.min(n, drawerRows)) * rh + (pages ? ui.dp(44) : 0) + ui.dp(8);
+        ui.panel(px, py, pw, ph);
+        ui.title(drawer == 1 ? "Alerts" : "Places", px + m, py + ui.dp(34));
+        ui.button("dr:close", px + pw - ui.dp(44), py + ui.dp(9), ui.dp(34), ui.dp(34), "\u2715", false, 13);
+        float y = py + head;
+        if (drawer == 2) {
+            float bw = (pw - m * 3) / 2;
+            ui.button("dr:search", px + m, y, bw, ui.dp(40), searchQ.length() == 0 ? "Search by name" : "\u201C" + searchQ + "\u201D", searchQ.length() > 0, 13);
+            if (searchQ.length() > 0) ui.button("dr:clearq", px + m * 2 + bw, y, bw, ui.dp(40), "Show bookmarks", false, 13);
+            else ui.button("dr:add", px + m * 2 + bw, y, bw, ui.dp(40), "Bookmark this spot", false, 13);
+            y += tools;
+        }
+        if (n == 0) {
+            String none = drawer == 1 ? "Nothing yet. Towns falling, big hordes and blown bridges show here."
+                    : searchQ.length() > 0 ? "Nothing by that name." : "No bookmarks yet.";
+            ui.wrap(none, px + m, y + ui.dp(22), pw - m * 2, ui.dp(Ui.M), Ui.DIM, 2);
+        }
+        for (int k = drawerFirst; k < Math.min(n, drawerFirst + drawerRows); k++) {
+            DRow r = drows.get(k);
+            g.color(0xFF222B36);
+            g.fillRoundRect(px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(6), ui.dp(8));
+            float gw = ui.dp(84), dw = r.del >= 0 ? ui.dp(40) : 0;
+            float tw = pw - ui.dp(40) - gw - dw;
+            g.color(Ui.TEXT);
+            g.text(Ui.fit(g, r.title, tw, ui.dp(Ui.M + 1), true), px + ui.dp(18), y + ui.dp(22), ui.dp(Ui.M + 1), Gfx.ALIGN_LEFT, true);
+            g.color(Ui.DIM);
+            g.text(Ui.fit(g, r.detail, tw, ui.dp(Ui.S), false), px + ui.dp(18), y + ui.dp(41), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+            ui.button("dr:go:" + k, px + pw - ui.dp(16) - gw - dw, y + ui.dp(8), gw, rh - ui.dp(22), "Go there", false, 13);
+            if (r.del >= 0) ui.button("dr:del:" + r.del, px + pw - ui.dp(12) - dw, y + ui.dp(8), dw - ui.dp(4), rh - ui.dp(22), "\u2715", false, 13);
+            y += rh;
+        }
+        if (pages) {
+            float bw = (pw - m * 3) / 2;
+            if (drawerFirst > 0) ui.button("dr:up", px + m, y + ui.dp(2), bw, ui.dp(38), "\u25B2 Newer", false, 13);
+            if (drawerFirst + drawerRows < n) ui.button("dr:down", px + m * 2 + bw, y + ui.dp(2), bw, ui.dp(38), "\u25BC More", false, 13);
+        }
+        modal(py, py + ph);
+    }
+
+    // ------------------------------------------------------------------ dropdowns: every choice of several values
+
+    /** What a dropdown does with the choice tapped. */
+    interface Pick {
+        void pick(int k);
+    }
+
+    /** The open dropdown (null for none): its title, choices, the current one and what a tap on one does. */
+    String pickTitle;
+    String[] pickOpts;
+    int pickCur, pickFirst;
+    private Pick pickCb;
+    private int pickRows = 1;
+
+    /** Opens a dropdown: every choice at once, the current one highlighted; one tap picks (ids "pk:0", "pk:1"...). */
+    void openPick(String title, String[] opts, int cur, Pick cb) {
+        pickTitle = title;
+        pickOpts = opts;
+        pickCur = cur;
+        pickCb = cb;
+        pickFirst = -1; // scrolled to show the current one when drawn
+    }
+
+    /** A tap while a dropdown is open: a choice, its arrows, or anything else (closes it). True when it took the tap. */
+    private boolean pickTap(String id) {
+        if (pickOpts == null) return false;
+        if (id.equals("pk:up")) pickFirst = Math.max(0, pickFirst - pickRows + 1);
+        else if (id.equals("pk:down")) pickFirst = Math.min(pickOpts.length - pickRows, pickFirst + pickRows - 1);
+        else if (id.startsWith("pk:") && !id.equals("pk:close")) {
+            int k = Integer.parseInt(id.substring(3));
+            Pick cb = pickCb;
+            pickOpts = null;
+            if (k >= 0 && cb != null) cb.pick(k);
+        } else pickOpts = null;
+        return true;
+    }
+
+    private void pickBox(Gfx g) {
+        int W = g.width(), H = g.height();
+        g.color(0xA0000000);
+        g.fillRect(0, 0, W, H);
+        ui.area("pk:close", 0, 0, W, H);
+        float m = ui.dp(16), pw = Math.min(W - m * 2, ui.dp(360)), rh = ui.dp(48), th = ui.dp(46);
+        int n = pickOpts.length;
+        int fit = Math.max(3, (int) ((H - m * 2 - th - ui.dp(8)) / rh));
+        boolean scrolls = n > fit;
+        pickRows = scrolls ? Math.max(1, fit - 2) : n;
+        if (pickFirst < 0) pickFirst = pickCur - pickRows / 2;
+        pickFirst = Math.max(0, Math.min(pickFirst, n - pickRows));
+        float ph = th + pickRows * rh + (scrolls ? rh * 2 : 0) + ui.dp(8);
+        float px = (W - pw) / 2, py = (H - ph) / 2;
+        ui.panel(px, py, pw, ph);
+        g.color(Ui.DIM);
+        float ts = ui.dp(Ui.M);
+        g.text(Ui.fit(g, pickTitle.toUpperCase(), pw - m * 2, ts, true), px + m, py + ui.dp(28), ts, Gfx.ALIGN_LEFT, true);
+        float y = py + th;
+        if (scrolls) {
+            if (pickFirst > 0) ui.button("pk:up", px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(6), "▲  More", false, 13);
+            y += rh;
+        }
+        for (int k = pickFirst; k < pickFirst + pickRows; k++) {
+            boolean cur = k == pickCur, down = ("pk:" + k).equals(ui.pressed);
+            g.color(cur ? 0xFF24426E : down ? 0xFF2C3746 : 0xFF222B36);
+            g.fillRoundRect(px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(4), ui.dp(8));
+            if (cur) {
+                g.color(Ui.ON);
+                g.fillRoundRect(px + ui.dp(8), y, ui.dp(4), rh - ui.dp(4), ui.dp(2));
+            }
+            float ls = ui.dp(Ui.L), ty = y + (rh - ui.dp(4)) / 2 + ls * 0.36f;
+            g.color(Ui.TEXT);
+            g.text(Ui.fit(g, pickOpts[k], pw - ui.dp(70), ls, cur), px + ui.dp(22), ty, ls, Gfx.ALIGN_LEFT, cur);
+            if (cur) g.text("✓", px + pw - ui.dp(28), ty, ls, Gfx.ALIGN_CENTER, true);
+            ui.area("pk:" + k, px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(4));
+            y += rh;
+        }
+        if (scrolls && pickFirst + pickRows < n) ui.button("pk:down", px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(6), "▼  More", false, 13);
         modal(py, py + ph);
     }
 
@@ -914,8 +1167,8 @@ public final class Game {
         ry += Math.min(dh, ui.dp(12) * 1.3f * 5) + ui.dp(12);
         // the map
         float bw = (rightW - ui.dp(16)) / 3;
-        ui.button("preset", rightX, ry, bw, ui.dp(40), Data.presetName(ngPreset), false, 13);
-        ui.button("size", rightX + bw + ui.dp(8), ry, bw, ui.dp(40), firstFit(g, bw, 11, ngSizeLabel(), ngSizeName(), ngNational > 0 ? "Test" : ngSizeName()), false, 13);
+        ui.dropdown("preset", rightX, ry, bw, ui.dp(40), Data.presetName(ngPreset));
+        ui.dropdown("size", rightX + bw + ui.dp(8), ry, bw, ui.dp(40), firstFit(g, bw, 11, ngSizeLabel(), ngSizeName(), ngNational > 0 ? "Test" : ngSizeName()));
         ui.button("seed", rightX + (bw + ui.dp(8)) * 2, ry, bw, ui.dp(40), "New map", false, 13);
         ry += ui.dp(46);
         // the start, and the challenge code tucked above it
@@ -977,7 +1230,7 @@ public final class Game {
             g.color(Ui.TEXT);
             g.text(Ui.fit(g, Rules.KEY_NAMES[k], cw - vw - ui.dp(10), ui.dp(Ui.M), false), cx, cy + rh / 2 + ui.dp(5), ui.dp(Ui.M), Gfx.ALIGN_LEFT, false);
             boolean changed = v[k] != Rules.DEFAULTS[k];
-            ui.button("rule:" + k, cx + cw - vw, cy, vw, rh, Rules.CHOICES[k][v[k]] + "  ▸", changed, 13);
+            ui.dropdown("rule:" + k, cx + cw - vw, cy, vw, rh, Rules.CHOICES[k][v[k]], changed);
         }
         float by = y + ph - ui.dp(54), bw = (pw - ui.dp(16) * 2 - ui.dp(10)) / 2;
         ui.button("rules:reset", x + ui.dp(16), by, bw, ui.dp(42), "Back to normal", false, 13);
@@ -1405,7 +1658,21 @@ public final class Game {
         }
     }
 
+    /** A loaded game says where things stand once it's on the screen. */
+    private boolean wantSummary;
+
+    /** What's happening, in three short lines: the time and alert, the numbers, the latest big event. */
+    String situation() {
+        int[] n = hudNumbers(w);
+        String last = alerts.items.isEmpty() ? null : alerts.items.get(0).text;
+        if (last == null && w.news.headline != null) last = w.news.headline.text;
+        return w.clock() + ", alert " + ALERT_PLAIN[w.gov.level].toLowerCase() + ". "
+                + WorldView.people(n[0]) + " people alive, " + WorldView.people(n[1]) + " zombies. "
+                + (last != null ? "Latest: " + last : "All quiet so far.");
+    }
+
     private void loadFrom(final String name) {
+        wantSummary = true;
         waitForSave();
         closeWorld();
         loadingFrom = screen == S_LOADING ? S_MENU : screen;
@@ -1535,7 +1802,9 @@ public final class Game {
             if (w.playerEnt >= 0) cam.follow = w.playerEnt;
             screen = S_PLAY;
             paused = false;
-            speedIdx = 0;
+            speedIdx = replay != null || tut.active ? 0 : lastSpeed();
+            if (wantSummary && replay == null && !w.ended) toast(situation());
+            wantSummary = false;
             tool = replay != null ? "look" : defaultTool();
             ended = w.ended;
             closeInspector();
@@ -1919,6 +2188,24 @@ public final class Game {
             minimap(g, freeR - ui.dp(104) - m, y + m, ui.dp(104));
             keepHud(freeR - ui.dp(108) - m, y + m - ui.dp(4), freeR - m + ui.dp(4), y + m + ui.dp(108));
         }
+        {
+            // the alerts drawer and the places (bookmarks and search), down the right of the map
+            alerts.update(w);
+            if (!marks.loaded(w)) marks.load(pf, w, outbreakX > 0 ? outbreakX : startX, outbreakY > 0 ? outbreakY : startY);
+            float bs = ui.dp(40), bx = freeR - m - bs, by0 = y + m + (mm ? ui.dp(114) : 0);
+            ui.iconButton("drawer:alerts", bx, by0, bs, bs, "alert", "", drawer == 1);
+            int un = alerts.unread();
+            if (un > 0) {
+                String n = un > 9 ? "9+" : "" + un;
+                float ts = ui.dp(Ui.S - 1), cw = Math.max(ui.dp(18), g.textWidth(n, ts, true) + ui.dp(8));
+                g.color(Ui.ACCENT);
+                g.fillRoundRect(bx + bs - cw + ui.dp(4), by0 - ui.dp(4), cw, ui.dp(18), ui.dp(9));
+                g.color(0xFFFFFFFF);
+                g.text(n, bx + bs - cw / 2 + ui.dp(4), by0 + ui.dp(9.5f), ts, Gfx.ALIGN_CENTER, true);
+            }
+            ui.iconButton("drawer:places", bx, by0 + bs + ui.dp(6), bs, bs, "map", "", drawer == 2);
+            keepHud(bx - ui.dp(4), by0 - ui.dp(6), freeR, by0 + bs * 2 + ui.dp(10));
+        }
         // pass-and-play: whose turn it is, and the hand-over
         if (w.roles.players > 1 && replay == null) {
             ui.button("handover", freeL + m + ui.dp(44), y + m, ui.dp(64), ui.dp(34), "P" + (w.roles.current + 1) + " ▸", false, 12);
@@ -1951,6 +2238,15 @@ public final class Game {
             // clear of the stick
             if (stickOn()) bx = Math.max(bx, Math.min(freeR - bw - ui.dp(8), joyCX + ui.dp(64)));
             ui.bigButton("golive", bx, by, bw, bh, "To the outbreak", 0xE0B03028);
+            top = by;
+        }
+        String undoL = replay == null && !w.ended ? Actions.undoLabel(w) : null;
+        if (undoL != null) {
+            // the last placement, paint or order taken back: one tap, it replays exactly (Actions.UNDO)
+            String lab = "\u21B6 Undo " + undoL;
+            float bh = ui.dp(36), bw = Math.min(stackX1 - stackX0, g.textWidth(lab, ui.dp(Ui.M), true) + ui.dp(28));
+            float by = top - bh - ui.dp(8);
+            ui.button("undo", stackX0 + ui.dp(4), by, bw, bh, lab, false, Ui.M);
             top = by;
         }
         if (top < freeB) keepHud(stackX0, top - ui.dp(2), stackX1, freeB);
@@ -2108,7 +2404,7 @@ public final class Game {
         float sx = W - m - spw - ui.dp(6) - sw;
         ui.button("playpause", sx, by, sw, bh, "", paused);
         Icons.draw(g, paused ? "play" : "pause", sx + sw / 2, by + bh / 2, ui.dp(16), Ui.TEXT);
-        ui.button("speed", sx + sw + ui.dp(6), by, spw, bh, speedLabel(), w.strategic, 13);
+        ui.dropdown("speed", sx + sw + ui.dp(6), by, spw, bh, speedLabel(), w.strategic);
         // the time, the weather (named), the alert level
         float x = m + bh + ui.dp(10);
         float cy1 = by + ui.dp(17), cy2 = by + ui.dp(34);
@@ -2155,6 +2451,7 @@ public final class Game {
                 : w.weather.temperature() < 3 ? "the cold slows zombies" : w.weather.temperature() > 28 ? "the heat makes zombies rot" : "no effect";
         String[][] rows = {
                 {"clock", w.clock(), "One hour passes every minute at 1x"},
+                {"play", paused ? "Paused" : skipping ? "Skipping ahead" : speedName(speedIdx), "1x is one game minute every real second. Tap the speed button to change it"},
                 {Icons.weather(w.weather.state), wn + " " + Math.round(w.weather.temperature()) + "°", "Weather: " + weff},
                 {"alert", "Alert: " + ALERT_PLAIN[lvl], "How worried the government is (" + (lvl + 1) + " of " + Gov.LEVELS.length + ")"},
                 {"people", WorldView.people(nums[0]), "People alive"},
@@ -2640,7 +2937,8 @@ public final class Game {
                             car ? (sq.stayMounted ? "o:dismount" : "o:mount") : "x:mount", sq.stayMounted ? "Dismount" : "Mount up"};
                     String[] rest = orderMode.equals("route") && routePts.size() >= 2
                             ? new String[]{"o:go", "Go (" + routePts.size() / 2 + " points)", "o:undo", "Undo", "o:release", "Let go", "o:home", "Send home"}
-                            : new String[]{"o:release", "Let go", "o:home", "Send home"};
+                            : new String[]{"o:release", "Let go", "o:home", "Send home",
+                            "o:group", groupOf(sq) > 1 ? "All " + groupOf(sq) + " selected" : "Select group"};
                     return new String[][]{modes, stance, rest};
                 }
                 if (generalToggle()) return new String[][]{{"o:general", "Let the general lead"}};
@@ -3935,7 +4233,10 @@ public final class Game {
         float m = ui.dp(16);
         Settings s = settings;
         // sections of rows: switches for on/off, a value button for the rest
-        String[][] rows = {
+        String[][] all = {
+                {"#", "Quick setup"},
+                {"set:search", "Find a setting", setQ.length() == 0 ? "Search" : "\u201C" + setQ + "\u201D"},
+                {"set:presets", "Presets", "Choose"},
                 {"#", "Easy to see"},
                 {"set:ui", "Text and button size", Settings.SIZE_NAMES[s.uiSize]},
                 {"set:motion", "Reduce motion", "?" + s.reduceMotion},
@@ -3954,12 +4255,12 @@ public final class Game {
                 {"set:names", "Place names", "?" + s.names},
                 {"set:unitnames", "Unit names", "?" + s.unitNames},
                 {"set:shake", "Screen shake", "?" + s.shake},
-                {"set:effects", "Effects", new String[]{"Low", "Normal", "High"}[s.effects]},
+                {"set:effects", "Effects", Settings.EFFECT_NAMES[s.effects]},
                 {"#", "On the screen"},
                 {"set:radio", "Radio messages", "?" + s.radio},
                 {"set:autoslow", "Slow down when big things happen", Settings.AUTOSLOW_NAMES[s.autoSlow]},
                 {"set:minimap", "Minimap", "?" + s.minimap},
-                {"set:fps", "Frame rate", s.fpsCap == 30 ? "30 (saver)" : "60"},
+                {"set:fps", "Frame rate", Settings.FPS_NAMES[s.fpsCap == 30 ? 0 : 1]},
                 {"set:autodetail", "Lower detail on slow phones", "?" + s.autoDetail},
                 {"set:debug", "Show frame rate", "?" + s.debug},
                 {"#", "Help"},
@@ -3973,6 +4274,23 @@ public final class Game {
                 {"mod:import", "Import a content.ini", "Import"},
                 {"mod:share", "Share the content.ini in use", "Share"},
                 {"mod:builtin", "Content in use", customContent ? "Yours (reset)" : "Built-in"}};
+        // a search keeps the rows whose names have the words in them (and their section headings)
+        String[][] rows = all;
+        if (setQ.length() > 0) {
+            java.util.ArrayList<String[]> keep = new java.util.ArrayList<String[]>();
+            String q = setQ.toLowerCase();
+            String[] head = null;
+            for (int k = 0; k < all.length; k++) {
+                String[] r = all[k];
+                if (r[0].equals("#")) head = r;
+                else if (k < 3 || r[1].toLowerCase().contains(q)) {
+                    if (head != null) keep.add(head);
+                    head = null;
+                    keep.add(r);
+                }
+            }
+            rows = keep.toArray(new String[0][]);
+        }
         boolean land = W > H * 1.15f;
         float colW = land ? (W - m * 3) / 2 : W - m * 2;
         float top = ui.dp(60), rh = ui.dp(46), sh = ui.dp(34);
@@ -3984,7 +4302,7 @@ public final class Game {
         float colTop = y;
         for (int k = 0; k < rows.length; k++) {
             String[] r = rows[k];
-            if (land && col == 0 && r[0].equals("#") && k > rows.length / 2 && rows[k][1].equals("On the screen")) {
+            if (land && col == 0 && r[0].equals("#") && k > rows.length / 3 && rows[k][1].equals("On the screen")) {
                 col = 1;
                 x = m * 2 + colW;
                 y = colTop;
@@ -4006,6 +4324,8 @@ public final class Game {
             g.color(Ui.TEXT);
             g.text(Ui.fit(g, r[1], colW - ui.dp(150), ui.dp(Ui.L - 1), false), x + ui.dp(12), y + (rh - ui.dp(4)) / 2 + ui.dp(5), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, false);
             if (r[2].startsWith("?")) ui.toggle(r[0], x, y, colW - ui.dp(10), rh - ui.dp(4), r[2].equals("?true"));
+            else if (r[0].equals("set:search")) ui.button(r[0], x + colW - ui.dp(136), y + ui.dp(5), ui.dp(128), rh - ui.dp(14), r[2], setQ.length() > 0, 13);
+            else if (r[0].startsWith("set:")) ui.dropdown(r[0], x + colW - ui.dp(136), y + ui.dp(5), ui.dp(128), rh - ui.dp(14), r[2]);
             else ui.button(r[0], x + colW - ui.dp(128), y + ui.dp(5), ui.dp(120), rh - ui.dp(14), r[2], false, 13);
             y += rh;
         }
@@ -5029,6 +5349,8 @@ public final class Game {
     void onButton(String id) {
         pf.playSound("click", 0.4f, 0); // (the mixer applies the sound setting)
         if (id.length() == 0) return;
+        if (askQ == null && pickTap(id)) return;
+        if (askQ == null && drawerTap(id)) return;
         if (askQ != null) {
             // a question is open: only its two answers do anything
             String act = askAct;
@@ -5061,10 +5383,18 @@ public final class Game {
             case "replays": back = screen; screen = S_REPLAYS; resetScroll(); return;
             case "editor": dir.openEditor(); return;
             case "role": {
-                int[] rs = rolesFor(chosenScenario());
+                final int[] rs = rolesFor(chosenScenario());
                 int cur = chosenRole(), idx = 0;
-                for (int i = 0; i < rs.length; i++) if (rs[i] == cur) idx = i;
-                ngRole = rs[(idx + 1) % rs.length];
+                String[] names = new String[rs.length];
+                for (int i = 0; i < rs.length; i++) {
+                    if (rs[i] == cur) idx = i;
+                    names[i] = Roles.NAMES[rs[i]];
+                }
+                openPick("Play as", names, idx, new Pick() {
+                    public void pick(int k) {
+                        ngRole = rs[k];
+                    }
+                });
                 return;
             }
             case "code":
@@ -5144,6 +5474,7 @@ public final class Game {
                 menuCam = false;
                 if (w != null) screen = S_PLAY;
                 paused = w != null && w.ended;
+                if (w != null && !w.ended && replay == null) toast(situation());
                 return;
             case "continue": loadFrom("autosave.sav"); return;
             case "loadcancel": if (screen == S_LOADING) cancelLoading(); return;
@@ -5163,17 +5494,58 @@ public final class Game {
                 resetScroll();
                 return;
             case "start": start(); return;
-            case "preset": ngPreset = (ngPreset + 1) % Data.presetCount(); return;
-            case "size":
-                if (ngNational > 0) ngNational = 0;
-                else do ngSize = (ngSize + 1) % Nation.SIZES.length; while (!sizeOffered(ngSize));
+            case "preset": {
+                String[] names = new String[Data.presetCount()];
+                for (int k = 0; k < names.length; k++) names[k] = Data.presetName(k);
+                openPick("Map type", names, ngPreset, new Pick() {
+                    public void pick(int k) {
+                        ngPreset = k;
+                    }
+                });
                 return;
+            }
+            case "size": {
+                final java.util.ArrayList<Integer> idx = new java.util.ArrayList<Integer>();
+                java.util.ArrayList<String> names = new java.util.ArrayList<String>();
+                int cur = -1;
+                for (int k = 0; k < Nation.SIZES.length; k++) {
+                    if (!sizeOffered(k)) continue;
+                    if (k == ngSize && ngNational <= 0) cur = idx.size();
+                    idx.add(k);
+                    names.add(Nation.SIZE_NAMES[k] + " " + Math.round(Nation.SIZES[k] / Nation.KM) + " km");
+                }
+                openPick("Map size", names.toArray(new String[0]), cur, new Pick() {
+                    public void pick(int k) {
+                        ngNational = 0;
+                        ngSize = idx.get(k);
+                    }
+                });
+                return;
+            }
             case "seed": ngSeed = (ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
             case "pause": screen = S_PAUSE; pauseMore = false; topInfo = false; return;
             case "playpause": paused = !paused; return;
+            case "undo": {
+                String what = w != null && replay == null ? Actions.undo(w) : null;
+                toast(what != null ? "Undone: " + what : "Nothing to undo");
+                return;
+            }
             case "topinfo": topInfo = !topInfo; return;
             case "pmore": pauseMore = !pauseMore; return;
-            case "speed": skipping = false; speedIdx = speedIdx >= maxSpeedIdx() ? 0 : speedIdx + 1; paused = false; achieved = 0; return;
+            case "speed": {
+                String[] names = new String[maxSpeedIdx() + 1];
+                for (int k = 0; k < names.length; k++) names[k] = speedName(k);
+                openPick("Game speed", names, speedIdx, new Pick() {
+                    public void pick(int k) {
+                        skipping = false;
+                        speedIdx = k;
+                        paused = false;
+                        achieved = 0;
+                        if (!tut.active && replay == null) pf.setPref("lastSpeed", "" + k);
+                    }
+                });
+                return;
+            }
             case "skip":
                 if (skipping) {
                     skipping = false;
@@ -5252,7 +5624,25 @@ public final class Game {
             case "o:fdone": inspFormation = null; fpMode = 0; return;
             case "pc:cordon": Actions.precinctCordon(w, !w.roles.cordon); return;
             case "pc:evac": Actions.precinctEvac(w, !w.roles.districtEvac); return;
-            case "o:home": Actions.home(w, inspSquad); return;
+            case "o:home":
+                if (inspSquad != null && groupOf(inspSquad) > 1) {
+                    for (Squads.Squad g : group) if (g.alive) Actions.home(w, g);
+                    toast(groupOf(inspSquad) + " squads sent home");
+                } else Actions.home(w, inspSquad);
+                return;
+            case "o:group": {
+                if (inspSquad == null) return;
+                if (groupOf(inspSquad) > 1) {
+                    group.clear();
+                    toast("Just " + Names.readable(inspSquad.name) + " now");
+                    return;
+                }
+                group.clear();
+                group.addAll(Actions.groupNear(w, inspSquad, 1600));
+                for (int k = group.size() - 1; k >= 0; k--) if (!w.roles.canOrder(group.get(k))) group.remove(k);
+                toast(group.size() > 1 ? group.size() + " squads selected: tap the map to move them all" : "No other squads of yours nearby");
+                return;
+            }
             case "o:mount":
                 if (inspSquad != null && !Actions.mount(w, inspSquad, true)) toast("No vehicle to mount up in");
                 return;
@@ -5428,11 +5818,15 @@ public final class Game {
         } else if (id.startsWith("fp:")) fpMode = Integer.parseInt(id.substring(3));
         else if (id.startsWith("vo:")) vehMode = Integer.parseInt(id.substring(3));
         else if (id.startsWith("rule:")) {
-            int k = Integer.parseInt(id.substring(5));
-            int[] cur = screen == S_NEW || w == null ? ngRules : w.rules.v;
-            int nv = (cur[k] + 1) % Rules.CHOICES[k].length;
-            if (screen == S_NEW || w == null) ngRules[k] = nv;
-            else Actions.rule(w, k, nv);
+            final int k = Integer.parseInt(id.substring(5));
+            final boolean setup = screen == S_NEW || w == null;
+            int[] cur = setup ? ngRules : w.rules.v;
+            openPick(Rules.KEY_NAMES[k], Rules.CHOICES[k], cur[k], new Pick() {
+                public void pick(int nv) {
+                    if (setup) ngRules[k] = nv;
+                    else if (w != null) Actions.rule(w, k, nv);
+                }
+            });
         }
         else if (id.startsWith("send:")) sendTemplate = id.substring(5);
         else if (id.startsWith("ov:")) view.overlay = Integer.parseInt(id.substring(3));
@@ -5512,18 +5906,96 @@ public final class Game {
         }
     }
 
+    /** A Settings row of several values: a dropdown of them all, and the choice saved and applied at once. */
+    private void settingPick(final String k, String title, String[] names, int cur) {
+        openPick(title, names, cur, new Pick() {
+            public void pick(int v) {
+                setValue(k, v);
+                settings.save(pf);
+                applySettings();
+            }
+        });
+    }
+
+    /** What the settings list is narrowed to (empty: every row). */
+    String setQ = "";
+
+    /** The presets: battery saver, best look, and everything back as it was when the game was new. */
+    static final String[] PRESETS = {"Battery saver", "Best look", "Reset to defaults"};
+
+    void applyPreset(int k) {
+        Settings s = settings;
+        if (k == 2) s.reset();
+        else if (k == 0) {
+            s.fpsCap = 30;
+            s.effects = 0;
+            s.lean3d = false;
+            s.realistic = false;
+            s.shake = false;
+            s.autoDetail = true;
+            s.maxIndividuals = Settings.MAX_OPTIONS[0];
+        } else {
+            s.fpsCap = 60;
+            s.effects = 2;
+            s.lean3d = true;
+            s.realistic = true;
+            s.blood = true;
+            s.shake = true;
+            s.maxIndividuals = Settings.MAX_OPTIONS[Settings.MAX_OPTIONS.length - 1];
+        }
+        s.save(pf);
+        applySettings();
+        toast(k == 2 ? "Settings back to how they started" : PRESETS[k] + " settings on");
+    }
+
+    /** Sets a Settings row of several values to its v-th choice (as listed in its dropdown). */
+    void setValue(String k, int v) {
+        Settings s = settings;
+        switch (k) {
+            case "sound": s.sound = v * 20; break;
+            case "music": s.music = v * 25; break;
+            case "autoslow": s.autoSlow = v; break;
+            case "effects": s.effects = v; break;
+            case "fps": s.fpsCap = v == 0 ? 30 : 60; break;
+            case "ui": s.uiSize = v; break;
+            case "threads": s.threads = v; break;
+            case "max": s.maxIndividuals = Settings.MAX_OPTIONS[v]; break;
+            default:
+        }
+    }
+
     void setting(String k) {
         Settings s = settings;
         switch (k) {
-            case "sound": s.sound = (s.sound + 20) % 120; break;
-            case "music": s.music = (s.music + 25) % 125; break;
+            case "search":
+                ask("Find a setting", setQ, new Platform.TextAnswer() {
+                    public void answer(String text) {
+                        setQ = text == null ? "" : text.trim();
+                        resetScroll();
+                    }
+                });
+                return;
+            case "presets":
+                openPick("Presets", PRESETS, -1, new Pick() {
+                    public void pick(int v) {
+                        if (v == 2) {
+                            askQ = "Put every setting back as it was when the game was new?";
+                            askYes = "Reset";
+                            askAct = "set:reset!";
+                        } else applyPreset(v);
+                    }
+                });
+                return;
+            case "reset!": applyPreset(2); return;
+            case "sound": settingPick(k, "Sound effects", new String[]{"Off", "20%", "40%", "60%", "80%", "100%"}, s.sound / 20); return;
+            case "music": settingPick(k, "Music", new String[]{"Off", "25%", "50%", "75%", "100%"}, s.music / 25); return;
             case "lean3d": s.lean3d = !s.lean3d; break;
             case "realistic": s.realistic = !s.realistic; break;
             case "blood": s.blood = !s.blood; break;
             case "health": s.healthBars = !s.healthBars; break;
             case "names": s.names = !s.names; break;
             case "radio": s.radio = !s.radio; break;
-            case "autoslow": s.autoSlow = (s.autoSlow + 2) % 3; break;
+            case "autoslow": settingPick(k, "Slow down when big things happen", Settings.AUTOSLOW_NAMES, s.autoSlow); return;
             case "minimap": s.minimap = !s.minimap; break;
             case "vibrate":
                 s.vibrate = !s.vibrate;
@@ -5534,8 +6006,8 @@ public final class Game {
             case "unitnames": s.unitNames = !s.unitNames; break;
             case "cb": s.colourBlind = !s.colourBlind; break;
             case "shake": s.shake = !s.shake; break;
-            case "effects": s.effects = (s.effects + 1) % 3; break;
-            case "fps": s.fpsCap = s.fpsCap == 30 ? 60 : 30; break;
+            case "effects": settingPick(k, "Effects", Settings.EFFECT_NAMES, s.effects); return;
+            case "fps": settingPick(k, "Frame rate", Settings.FPS_NAMES, s.fpsCap == 30 ? 0 : 1); return;
             case "autodetail":
                 s.autoDetail = !s.autoDetail;
                 if (!s.autoDetail) watch.level = 0; // (the player's own detail back)
@@ -5548,14 +6020,18 @@ public final class Game {
                 if (s.gpu) pf.setPref("gpuFailed", "false"); // let it try again
                 toast("Takes effect when the game next starts");
                 break;
-            case "ui": s.uiSize = (s.uiSize + 1) % Settings.SIZE_NAMES.length; break;
+            case "ui": settingPick(k, "Text and button size", Settings.SIZE_NAMES, s.uiSize); return;
             case "motion": s.reduceMotion = !s.reduceMotion; break;
-            case "threads": s.threads = (s.threads + 1) % 5; break;
+            case "threads": settingPick(k, "CPU cores", new String[]{"Auto (" + s.simThreads() + ")", "1", "2", "3", "4"}, s.threads); return;
             case "max": {
                 int idx = 0;
-                for (int i = 0; i < Settings.MAX_OPTIONS.length; i++) if (Settings.MAX_OPTIONS[i] == s.maxIndividuals) idx = i;
-                s.maxIndividuals = Settings.MAX_OPTIONS[(idx + 1) % Settings.MAX_OPTIONS.length];
-                break;
+                String[] names = new String[Settings.MAX_OPTIONS.length];
+                for (int i = 0; i < Settings.MAX_OPTIONS.length; i++) {
+                    if (Settings.MAX_OPTIONS[i] == s.maxIndividuals) idx = i;
+                    names[i] = WorldView.fmt(Settings.MAX_OPTIONS[i]);
+                }
+                settingPick(k, "People shown up close", names, idx);
+                return;
             }
             default:
         }
@@ -5730,7 +6206,7 @@ public final class Game {
                 if (gestV != null && gestV.down(y, tNow)) gestCaught = true;
                 if (gestH != null && gestH.down(x, tNow)) gestCaught = true;
                 if (gestCaught) ui.pressed = null;
-                if (screen == S_PLAY && w != null && stickOn() && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
+                if (screen == S_PLAY && w != null && stickOn() && pickOpts == null && askQ == null && drawer == 0 && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
                     joyPtr = id;
                     toUi = true;
                     ui.pressed = null;
@@ -5814,6 +6290,14 @@ public final class Game {
                 if (w != null && replay == null) Actions.joy(w, 0, 0);
                 return;
             }
+            if (pointers == 1 && twoT > 0 && screen == S_PLAY && w != null && System.currentTimeMillis() - twoT < 300
+                    && Math.abs(cam.zoom / Math.max(1e-6f, twoZoom) - 1) < 0.06f) {
+                // a quick two-finger tap: zoom out
+                cam.follow = -1;
+                cam.zoomAt(0.5f, twoCX, twoCY);
+                twoT = 0;
+            }
+            if (pointers == 0) twoT = 0;
             if (pointers == 1 && pinched) {
                 // one finger left after a pinch: carry on panning from it
                 for (int k = 0; k < 10; k++) if (down[k]) { downX = px[k]; downY = py[k]; }
@@ -5851,7 +6335,19 @@ public final class Game {
                 ui.pressed = null;
                 return;
             }
-            if (screen == S_PLAY && w != null && !moved && !pinched && System.currentTimeMillis() - downT < 600) tap(x, y);
+            if (screen == S_PLAY && w != null && !moved && !pinched && System.currentTimeMillis() - downT < 600) {
+                long now = System.currentTimeMillis();
+                if (tool.equals("look") && now - lastTapT < 320 && dist(x, y, lastTapX, lastTapY) < ui.dp(32)) {
+                    // a double tap with nothing to place: zoom in there
+                    cam.zoomAt(2f, x, y);
+                    lastTapT = 0;
+                    return;
+                }
+                lastTapT = now;
+                lastTapX = x;
+                lastTapY = y;
+                tap(x, y);
+            }
         }
     }
 
@@ -5926,6 +6422,23 @@ public final class Game {
         return hr + (hr == 1 ? " hour a second" : " hours a second");
     }
 
+    /** The speed picked last (kept between games), up to 8x: a new game doesn't start at a day a second. */
+    int lastSpeed() {
+        try {
+            return Math.max(0, Math.min(3, Integer.parseInt(pf.pref("lastSpeed", "0"))));
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** A speed's name in its dropdown: "4x", or game time a second for the fast ones. */
+    static String speedName(int k) {
+        int v = SPEEDS[k];
+        if (v < 60) return v + "x \u00B7 " + v + (v == 1 ? " game minute" : " game minutes") + " a second";
+        if (v >= 1440) return "Fast-forward \u00B7 1 game day a second";
+        return "Fast-forward \u00B7 " + v / 60 + (v == 60 ? " game hour" : " game hours") + " a second";
+    }
+
     String speedLabel() {
         if (skipping) return achieved > 0 ? "~" + Math.round(achieved) + "x" : "Skip";
         String name = SPEED_NAMES[speedIdx];
@@ -5960,7 +6473,26 @@ public final class Game {
         if (replay == null) Actions.joy(w, dx, dy);
     }
 
+    /** A two-finger touch: when it began, the zoom then and where (a quick one that didn't pinch zooms out). */
+    private long twoT;
+    private float twoZoom, twoCX, twoCY;
+    /** The last single tap on the map (a second one close by, quickly, zooms in). */
+    private long lastTapT;
+    private float lastTapX, lastTapY;
+
     private void beginPinch() {
+        twoT = System.currentTimeMillis();
+        twoZoom = cam.zoom;
+        float cx = 0, cy = 0;
+        int n = 0;
+        for (int k = 0; k < 10; k++)
+            if (down[k]) {
+                cx += px[k];
+                cy += py[k];
+                n++;
+            }
+        twoCX = n > 0 ? cx / n : 0;
+        twoCY = n > 0 ? cy / n : 0;
         int a = -1, b = -1;
         for (int k = 0; k < 10; k++)
             if (down[k]) {
@@ -6010,6 +6542,14 @@ public final class Game {
         }
         if (askQ != null) {
             askQ = null;
+            return true;
+        }
+        if (pickOpts != null) {
+            pickOpts = null;
+            return true;
+        }
+        if (drawer != 0) {
+            drawer = 0;
             return true;
         }
         if (rulesSheet) {
@@ -6278,7 +6818,10 @@ public final class Game {
                         toast("They can't go there");
                         return;
                     }
-                    Actions.order(w, inspSquad, x, y);
+                    if (groupOf(inspSquad) > 1) {
+                        int n = Actions.orderAll(w, group, x, y);
+                        toast(n + " squads moving");
+                    } else Actions.order(w, inspSquad, x, y);
                     ping(x, y);
                     return;
                 }

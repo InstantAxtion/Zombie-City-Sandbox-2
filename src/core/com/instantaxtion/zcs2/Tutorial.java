@@ -215,7 +215,7 @@ final class Tutorial {
                 if (!tool.equals("strike")) return "Pick the Strike tool.";
                 if (!g0.aimShown()) return "Tap where it should land.";
                 return "The ring shows where it will hit. Tap Fire, or Cancel.";
-            case FAST: return "Tap the speed button (top right) until it says 1h/s: one hour every second.";
+            case FAST: return "Tap the speed button (top right) and pick 1 hour a second.";
             case SLOW: return "When something big happens, the game slows down by itself so you can look.";
             case LAYERS: return !tool.equals("map") ? "Pick the Map tool." : "Pick a layer, like Infection or Power, to colour the map. The first button zooms out to the whole country and back.";
             case ROLES: return rolePicked >= 0 ? Roles.NAMES[rolePicked] + ": " + Roles.DESC[rolePicked] + " Pick it in Custom game."
@@ -564,19 +564,23 @@ final class Tutorial {
         float want = Math.min(Math.min(g0.freeR - g0.freeL - ui.dp(24), ui.dp(460)), full);
         float[] spot = g0.clearSpot(want, ui.dp(220), ui.dp(16) + 3 * ts * 1.3f);
         float maxW = spot[2];
-        String line = Ui.fit(g, tipText, maxW - ui.dp(64), ts, false);
+        // the text is measured at the very width it's drawn at, so the card is exactly as tall as its lines
+        float textW = maxW - ui.dp(54), lh = ts * 1.3f, pad = ui.dp(8);
+        String line = Ui.fit(g, tipText, textW, ts, false);
         int lines = 1;
-        if (g.textWidth(tipText, ts, false) > maxW - ui.dp(64)) lines = Math.min(3, Ui.lines(g, tipText, maxW - ui.dp(64), ts));
-        float bw = lines > 1 ? maxW : Math.min(maxW, g.textWidth(line, ts, false) + ui.dp(64)), bh = ui.dp(16) + lines * ts * 1.3f;
+        if (g.textWidth(tipText, ts, false) > textW) lines = Math.min(3, Ui.lines(g, tipText, textW, ts));
+        float bw = lines > 1 ? maxW : Math.min(maxW, g.textWidth(line, ts, false) + ui.dp(54)), bh = pad * 2 + lines * lh;
         float x = spot[0] + (maxW - bw) / 2, y = spot[1];
+        // the first line's baseline: centred in its line's height
+        float base = y + pad + lh / 2 + ts * 0.36f;
         g.color(((int) (a * 235) << 24) | 0x1C2633);
         g.fillRoundRect(x, y, bw, bh, ui.dp(10));
         g.color(((int) (a * 255) << 24) | (RING & 0xFFFFFF));
-        g.text("TIP", x + ui.dp(10), y + ui.dp(8) + ts, ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
-        if (lines > 1) ui.wrap(tipText, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, bw - ui.dp(54), ts, Ui.TEXT, 3);
+        g.text("TIP", x + ui.dp(10), base, ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
+        if (lines > 1) ui.wrap(tipText, x + ui.dp(44), base, textW, ts, Ui.TEXT, 3);
         else {
             g.color(((int) (a * 255) << 24) | (Ui.TEXT & 0xFFFFFF));
-            g.text(line, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, ts, Gfx.ALIGN_LEFT, false);
+            g.text(line, x + ui.dp(44), base, ts, Gfx.ALIGN_LEFT, false);
         }
         ui.area("tut:tipx", x, y, bw, bh);
     }
