@@ -1385,7 +1385,9 @@ public final class Tests {
                 // transport plane's), or has no such rule yet (tactical moves, evacuation per highway exit)
                 List<String> only = java.util.Arrays.asList("formationSpeed", "formationTactical", "warshipSpeed", "airliftSpeed", "evacPerHourPerExit", "airSpeed",
                         // the airport waits for the reports, rescues by air, the survivor's needs, the sweeps on the last nests
-                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus");
+                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus",
+                        // the army's vehicle park and spacing, the survivor's rescue helicopter, long supply trips, the last sweeps
+                        "armyPark", "holdSpacing", "survRescueDist", "survRescueAfter", "routeWeight", "longTripsPerRound", "longTripsRetry", "sweepFocusAll");
                 java.util.Map<String, Float> was = new java.util.HashMap<String, Float>();
                 for (int k = 0; k < old.length; k += 2) was.put((String) old[k], (Float) old[k + 1]);
                 List<String> keys = content.nationalRuleKeys();

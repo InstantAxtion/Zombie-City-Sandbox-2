@@ -597,6 +597,12 @@ public final class ScaleProbe {
         }
         int[] acuteList = new int[acuteN];
         for (int n = 0, q = 0; n < g.nodeCount; n++) if (acute[n]) acuteList[q++] = n;
+        // the big junctions in view (six roads or more: the centre's star junctions)
+        java.util.List<Integer> starL = new java.util.ArrayList<Integer>();
+        for (int n = 0; n < g.nodeCount; n++)
+            if (g.adjStart[n + 1] - g.adjStart[n] >= 6 && Math.abs(g.nx[n] - at[0]) < 1080 && Math.abs(g.ny[n] - at[1]) < 2400) starL.add(n);
+        long stoppedStar = 0;
+        for (int n : starL) System.out.printf("  star junction %d: %d roads at (%.0f, %.0f)%n", n, g.adjStart[n + 1] - g.adjStart[n], g.nx[n], g.ny[n]);
         Vehicles v = w.veh;
         long drive = 0, stopped = 0, stoppedAcute = 0, overlap = 0, policeStopped = 0, policeDrive = 0, jam = 0;
         double spdSum = 0;
@@ -681,6 +687,11 @@ public final class ScaleProbe {
                     int n = -1;
                     for (int q = 0; q < acuteN && n < 0; q++)
                         if (Math.abs(g.nx[acuteList[q]] - v.x[i]) < 150 && Math.abs(g.ny[acuteList[q]] - v.y[i]) < 150) n = acuteList[q];
+                    for (int q : starL)
+                        if (Math.abs(g.nx[q] - v.x[i]) < 150 && Math.abs(g.ny[q] - v.y[i]) < 150) {
+                            stoppedStar++;
+                            break;
+                        }
                     if (n >= 0) {
                         stoppedAcute++;
                         hot.put(n, (hot.containsKey(n) ? hot.get(n) : 0) + 1);
@@ -698,7 +709,8 @@ public final class ScaleProbe {
                 size, where, hour, minutes, acuteN, g.nodeCount, drive / (double) samples, 100.0 * stopped / Math.max(1, drive), 100.0 * stoppedAcute / Math.max(1, drive),
                 jam / (double) samples, policeDrive / (double) samples, 100.0 * policeStopped / Math.max(1, policeDrive), overlap / (double) samples, peakOverlap,
                 v.giveUps - give0, v.ghosts - ghost0, worst / 1e6, worstN, worstNode >= 0 ? g.nx[worstNode] : 0, worstNode >= 0 ? g.ny[worstNode] : 0);
-        System.out.printf("    mean speed of those driving %.1f px/s; waiting over 10 s %.2f avg%n", spdSum / Math.max(1, drive), longWait / (double) samples);
+        System.out.printf("    mean speed of those driving %.1f px/s; waiting over 10 s %.2f avg; stopped within 150 px of a junction of six roads or more %.2f%% of driving%n", spdSum / Math.max(1, drive), longWait / (double) samples,
+                100.0 * stoppedStar / Math.max(1, drive));
         if (System.getenv("WHY") != null)
             for (java.util.Map.Entry<String, Integer> en : whyN.entrySet())
                 if (en.getValue() * 200 >= stopped) System.out.printf("    %5.1f%%  %s%n", 100.0 * en.getValue() / stopped, en.getKey());

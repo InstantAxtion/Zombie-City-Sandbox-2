@@ -368,8 +368,10 @@ public final class Squads {
                     float ox = (k % 3 - 1) * 10 * fs, oy = (k / 3) * 9 * fs;
                     float fx = wx + ox, fy = wy + oy;
                     if (dist(e.x[m], e.y[m], lx, ly) > 90) {
-                        fx = lx;
-                        fy = ly;
+                        // (catching up: to its own place by the leader, not all to the leader's one spot)
+                        boolean own = fs > 1 && w.r.walkablePx(lx + ox, ly + oy);
+                        fx = own ? lx + ox : lx;
+                        fy = own ? ly + oy : ly;
                     }
                     if (!w.r.walkablePx(fx, fy)) {
                         fx = wx;
