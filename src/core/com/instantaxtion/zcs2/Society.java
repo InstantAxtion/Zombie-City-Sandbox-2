@@ -181,7 +181,7 @@ public final class Society extends Module {
             if (sec.popIn[s] == 0 && sec.inf[s] < 1) continue;
             int d = Rng.hashInt(w.seed, w.tick, s, 8);
             int t = sec.neighbour(s, d);
-            if (t < 0 || sec.settlement[t] != st || sec.home[t] == 0) continue;
+            if (t < 0 || sec.settlement[t] != st || sec.home[t] == 0 || !sec.sameLand(s, t)) continue;
             int m = Math.min(sec.popIn[s], stoch(sec.popIn[s] * rate * dt, s * 29L + 1));
             sec.popIn[sec.touch(s)] -= m;
             sec.popIn[sec.touch(t)] += m;
@@ -386,7 +386,7 @@ public final class Society extends Module {
             int moved = 0;
             for (int j = 0; j < sl.length && total > 0; j++) {
                 int k = sl[j];
-                if (sec.popIn[k] == 0) continue;
+                if (sec.popIn[k] == 0 || !sec.sameLand(k, c.sector)) continue;
                 int m = Math.min(sec.popIn[k], (int) ((long) sec.popIn[k] * move / total));
                 sec.popIn[sec.touch(k)] -= m;
                 moved += m;
@@ -397,7 +397,7 @@ public final class Society extends Module {
             int inf = arrivalsInf[st];
             for (int j = 0; j < sl.length && inf > 0; j++) {
                 int k = sl[j];
-                if (sec.inf[k] < 1) continue;
+                if (sec.inf[k] < 1 || !sec.sameLand(k, c.sector)) continue;
                 int m = Math.min(inf, (int) sec.inf[k]);
                 sec.inf[k] -= m;
                 sec.inf[sec.touch(c.sector)] += m;

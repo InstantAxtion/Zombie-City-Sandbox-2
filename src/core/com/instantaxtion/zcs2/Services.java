@@ -1528,7 +1528,8 @@ public final class Services extends Module {
         if (k <= 0) return;
         // to another city (a domestic flight), into a street of it: the bitten go home and nobody knows
         List<Region.Settlement> cities = new ArrayList<Region.Settlement>();
-        for (Region.Settlement s : w.r.settlements) if ((s.kind == Region.S_CITY || s.kind == Region.S_TOWN && s.residents > 20000) && s.id != f.settlement) cities.add(s);
+        for (Region.Settlement s : w.r.settlements) if ((s.kind == Region.S_CITY || s.kind == Region.S_TOWN && s.residents > 20000) && s.id != f.settlement
+                && w.sec.sameLand(w.r.sectorOfPx(f.x, f.y), w.r.sectorOfPx(s.cx * 16f, s.cy * 16f))) cities.add(s); // (the bitten fly home within their own land: islands only by boat)
         if (cities.isEmpty()) return;
         Region.Settlement to = cities.get(Rng.hashInt(w.seed, flightsOut, 37, cities.size()));
         int[] sl = w.sec.idx.bySettlement[to.id];

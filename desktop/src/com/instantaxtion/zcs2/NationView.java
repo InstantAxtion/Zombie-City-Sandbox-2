@@ -31,7 +31,7 @@ public final class NationView {
         long seed = a.length > 4 ? Long.parseLong(a[4]) : 3;
         int size = a.length > 5 ? Integer.parseInt(a[5]) : 28672;
         long t0 = System.currentTimeMillis();
-        n = NationGen.generate(size, RegionGen.COAST, seed, 2);
+        n = NationGen.generate(size, System.getenv("PRESET") != null ? Integer.parseInt(System.getenv("PRESET")) : RegionGen.COAST, seed, 2);
         System.out.println(NationShot.summary(n) + " (" + (System.currentTimeMillis() - t0) + " ms)");
         DesktopPlatform pf = new DesktopPlatform(new File(System.getProperty("java.io.tmpdir"), "nationview"));
         pf.density = density;

@@ -22,6 +22,8 @@ public final class Ferries extends Module {
     public final int[] sailings, carried, bitten;
     /** Everyone a ferry took away from the dead, and the bitten they took across, all told. */
     public int refugees, seeded;
+    /** Sectors where a boat put the infected or the dead ashore (tests: the only way across open water). */
+    public final java.util.BitSet landed = new java.util.BitSet();
     private final List<int[]> fs;
 
     public Ferries(World w) {
@@ -164,6 +166,7 @@ public final class Ferries extends Module {
             w.sec.popIn[t] -= moved;
             w.sec.inf[t] += moved;
             bitten[i] += moved;
+            landed.set(t);
             seeded += moved;
         }
         if (dst >= 0 && refugees == k) w.news.headline("Packed ferries are leaving " + w.r.settlements.get(src >= 0 ? src : dst).name + " for "

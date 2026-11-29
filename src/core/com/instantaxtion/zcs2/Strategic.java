@@ -385,6 +385,7 @@ public final class Strategic {
                     }
                     if (sec.popIn[t] == 0 && w.sp.secCiv[t] == 0) continue;
                     if (sec.popIn[t] < arriveAt && w.sp.secCiv[t] == 0 || t == skip) continue; // (a national map: not the fields' few)
+                    if (!sec.sameLand(s, t)) continue; // (people across the water are out of reach)
                     int dx = t % sec.sw - sx, dy = t / sec.sw - sy;
                     float d = (float) Math.sqrt(dx * dx + dy * dy);
                     if (d > sense) continue;
@@ -403,6 +404,7 @@ public final class Strategic {
                         if (st.kind != Region.S_CITY && st.kind != Region.S_TOWN) continue;
                         // (not a town already emptied, nor the one it's standing in the middle of)
                         if (w.stats.popBySettlement[st.id] < arriveAt || w.r.sectorOfPx(st.cx * 16f, st.cy * 16f) == skip) continue;
+                        if (!sec.sameLand(s, w.r.sectorOfPx(st.cx * 16f, st.cy * 16f))) continue;
                         float dd = dist(st.cx * 16f, st.cy * 16f, h.x, h.y);
                         if (dd < bdd) {
                             bdd = dd;
@@ -439,8 +441,15 @@ public final class Strategic {
             }
             float dx = gx - h.x, dy = gy - h.y, d = (float) Math.sqrt(dx * dx + dy * dy) + 0.01f;
             float speed = w.rule("hordeSpeed", 11) * dt * w.weather.zombieSpeed();
-            h.x += dx / d * Math.min(d, speed);
-            h.y += dy / d * Math.min(d, speed);
+            float nx = h.x + dx / d * Math.min(d, speed), ny = h.y + dy / d * Math.min(d, speed);
+            int ns = w.r.sectorOfPx(nx, ny);
+            if (ns != s && ns != bd && !sec.sameLand(s, ns)) {
+                // (cutting a corner would take it over the water: on to the next sector's middle instead)
+                nx = bd >= 0 ? sec.cx(bd) : sec.cx(s);
+                ny = bd >= 0 ? sec.cy(bd) : sec.cy(s);
+            }
+            h.x = nx;
+            h.y = ny;
         }
         // merge hordes that meet
         for (int a = 0; a < hordes.size(); a++) {
@@ -448,7 +457,8 @@ public final class Strategic {
             if (!A.alive) continue;
             for (int b = a + 1; b < hordes.size(); b++) {
                 Horde B = hordes.get(b);
-                if (B.alive && dist(A.x, A.y, B.x, B.y) < w.rule("hordeMerge", 200) && (A.keepT <= 0 || A.target == B.target)) {
+                if (B.alive && dist(A.x, A.y, B.x, B.y) < w.rule("hordeMerge", 200) && (A.keepT <= 0 || A.target == B.target)
+                        && w.sec.sameLand(w.r.sectorOfPx(A.x, A.y), w.r.sectorOfPx(B.x, B.y))) {
                     w.ecology.hordesMerged(A, B);
                     A.count += B.count;
                     B.alive = false;
