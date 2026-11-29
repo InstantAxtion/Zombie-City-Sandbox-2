@@ -6444,7 +6444,11 @@ public final class Game {
             else toast("Tap a bridge on a road or a railway");
         } else if (strikeMode.equals("art")) {
             if (!Actions.artillery(w, x, y)) toast("No guns in range (they need a battery holding within reach)");
-        } else if (!Actions.strike(w, x, y)) toast("No air strikes left");
+        } else if (!Actions.strike(w, x, y)) toast(w.mil.strikeWhyNot != null ? w.mil.strikeWhyNot : "No air strikes left");
+        else {
+            toast("Jet on its way, " + Math.round(w.mil.strikeEta) + " s");
+            ping(x, y);
+        }
     }
 
     private void inspect(float sx, float sy, float x, float y) {

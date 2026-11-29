@@ -190,7 +190,33 @@ public final class ScaleProbe {
             w.camDetail = true;
             Tools.paintZombies(w, x, y, 4000, 600, -1);
             w.gov.raiseTo(4);
-            long seen = 0, offRoad = 0, onBuilding = 0, overlap = 0;
+            boolean train = a.length > 4 && a[4].equals("train");
+            int trains0 = w.stats.troopTrains;
+            if (train) {
+                // the farthest formation that can go by troop train is ordered to the city at once (the general keeps the rest)
+                Forces.Formation best = null;
+                float bd = 0;
+                for (Forces.Formation f : w.forces.formations) {
+                    float d = (float) Math.hypot(f.hq.x - x, f.hq.y - y);
+                    if (f.alive && f.faction == Ents.SOLDIER && f.t.guns <= 0 && d > bd) { bd = d; best = f; }
+                }
+                System.out.println("formations " + w.forces.formations.size());
+                if (best != null) {
+                    best.player = true;
+                    // to a station on the railway 5-10 km out first (as if it had come from there), so the order goes by train
+                    RoadGraph rg = w.r.rails;
+                    int b = rg.nearestNode(x, y, 8000), pick = -1;
+                    for (int q = 0; q < rg.nodeCount && b >= 0; q++) {
+                        float d = (float) Math.hypot(rg.nx[q] - x, rg.ny[q] - y);
+                        if (d > 125000 && d < 160000 && rg.route(q, b) != null) { pick = q; break; }
+                    }
+                    if (pick >= 0) { best.hq.x = rg.nx[pick]; best.hq.y = rg.ny[pick]; bd = (float) Math.hypot(best.hq.x - x, best.hq.y - y); }
+                    w.forces.order(best, x, y);
+                    System.out.printf("ordered %s %.1f km: %s%n", best.name, bd / 4000, Forces.STATES[best.state]);
+                }
+            }
+            java.util.TreeMap<String, long[]> crowdBy = new java.util.TreeMap<String, long[]>(), awayBy = new java.util.TreeMap<String, long[]>();
+            long stopped = 0, away = 0, seen = 0, offRoad = 0, onBuilding = 0, overlap = 0, solSeen = 0, solCrowd = 0, solNN = 0;
             long[] offBy = new long[16];
             Vehicles v = w.veh;
             for (int k = 0; k < minutes * 60 * 20; k++) {
@@ -198,20 +224,68 @@ public final class ScaleProbe {
                 if (k % 200 != 0) continue;
                 int n = 0;
                 for (int i = 0; i < v.top; i++) {
-                    if (v.state[i] == Vehicles.V_NONE || v.flying(i) || !v.type(i).faction.equals("army") || !w.act.activePx(v.x[i], v.y[i])) continue;
+                    if (v.state[i] == Vehicles.V_NONE || v.type(i).flies || !v.type(i).faction.equals("army") || !w.act.activePx(v.x[i], v.y[i])) continue;
                     if (Math.abs(v.x[i] - x) > 2500 || Math.abs(v.y[i] - y) > 3500) continue;
                     n++;
+                    if (v.state[i] != Vehicles.V_DRIVE && v.state[i] != Vehicles.V_PARKING && v.state[i] != Vehicles.V_PULLIN && v.crewN[i] == 0) {
+                        boolean aw = Math.hypot(v.x[i] - v.homeX[i], v.y[i] - v.homeY[i]) > 300;
+                        if (aw && v.parkTruck(i)) away++;
+                        if (v.parkTruck(i)) stopped++;
+                        String key = v.type(i).id + " " + Vehicles.STATE_NAMES[v.state[i]] + (v.squad[i] < 0 ? " no squad" : "");
+                        long[] cc = awayBy.get(key);
+                        if (cc == null) awayBy.put(key, cc = new long[2]);
+                        cc[0]++;
+                        if (aw) cc[1]++;
+                    }
                     int t = w.r.tileAtPx(v.x[i], v.y[i]);
                     if (!Tile.roadish(t) && t != Tile.PAVEMENT) {
                         offRoad++;
                         offBy[v.state[i]]++;
                     }
-                    if (!Tile.roadish(t) && !Tile.walkable(t)) onBuilding++;
+                    if (!Tile.roadish(t) && !Tile.walkable(t)) {
+                        onBuilding++;
+                        if (System.getenv("BLDGDBG") != null) System.out.printf("  on building: %s %s squad %d at %.0f,%.0f home %.0f,%.0f%n", v.type(i).id, Vehicles.STATE_NAMES[v.state[i]], v.squad[i], v.x[i], v.y[i], v.homeX[i], v.homeY[i]);
+                    }
                     for (int j = i + 1; j < v.top; j++)
                         if (v.state[j] != Vehicles.V_NONE && !v.flying(j) && v.type(j).faction.equals("army") && Math.abs(v.x[j] - v.x[i]) < 60 && Math.abs(v.y[j] - v.y[i]) < 60 && v.overlaps(i, j, -1)) overlap++;
                 }
                 seen += n;
+                // soldiers on foot holding (not moving): neighbours within 10 px, and the nearest one
+                Ents e = w.e;
+                for (int i = 0; i < e.top; i++) {
+                    if (e.loc[i] != Ents.FREE || e.kind[i] != Ents.SOLDIER || Math.abs(e.x[i] - x) > 2500 || Math.abs(e.y[i] - y) > 3500) continue;
+                    if (e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i] > 16) continue;
+                    int nb = 0;
+                    float nn = 999;
+                    for (int j = 0; j < e.top; j++) {
+                        if (j == i || e.loc[j] != Ents.FREE || e.kind[j] != Ents.SOLDIER) continue;
+                        float dx = e.x[j] - e.x[i], dy = e.y[j] - e.y[i];
+                        if (Math.abs(dx) > 30 || Math.abs(dy) > 30) continue;
+                        float d = (float) Math.sqrt(dx * dx + dy * dy);
+                        nn = Math.min(nn, d);
+                        if (d < 10) nb++;
+                    }
+                    solSeen++;
+                    int sid = e.squad[i];
+                    String key = sid < 0 ? "no squad" : Squads.ORDER_NAMES[w.sq.get(sid).order] + "/" + w.sq.get(sid).mode;
+                    long[] cc = crowdBy.get(key);
+                    if (cc == null) crowdBy.put(key, cc = new long[2]);
+                    cc[0]++;
+                    if (nb >= 2) cc[1]++;
+                    if (nb >= 2 && sid >= 0 && System.getenv("CROWDDBG") != null && cc[1] % 50 == 1) {
+                        Squads.Squad sq = w.sq.get(sid);
+                        System.out.printf("  crowd %s: squad %d n %d at %.0f,%.0f goal %.0f,%.0f (%.0f px) face %.2f,%.2f home %d timer %.1f idleT %.1f me %.0f,%.0f goal %.0f,%.0f%n", key, sid, sq.n,
+                                e.x[i], e.y[i], sq.gx, sq.gy, Math.hypot(sq.gx - e.x[i], sq.gy - e.y[i]), sq.faceX, sq.faceY, sq.home, sq.timer, sq.idleT, e.x[i], e.y[i], e.gx[i], e.gy[i]);
+                    }
+                    if (nb >= 2) solCrowd++;
+                    if (nn < 6) solNN++;
+                }
             }
+            System.out.printf("empty army trucks standing: %d samples, %.1f%% of them over 300 px from their park place%n", stopped, 100.0 * away / Math.max(1, stopped));
+            for (java.util.Map.Entry<String, long[]> en : awayBy.entrySet()) System.out.printf("    %-30s %6d samples, away %.1f%%%n", en.getKey(), en.getValue()[0], 100.0 * en.getValue()[1] / en.getValue()[0]);
+            System.out.printf("troop trains %d; soldiers standing %d samples: with 2+ others within 10 px %.1f%%, nearest under 6 px %.1f%%%n", w.stats.troopTrains - trains0, solSeen,
+                    100.0 * solCrowd / Math.max(1, solSeen), 100.0 * solNN / Math.max(1, solSeen));
+            for (java.util.Map.Entry<String, long[]> en : crowdBy.entrySet()) System.out.printf("    %-20s %6d samples, crowded %.1f%%%n", en.getKey(), en.getValue()[0], 100.0 * en.getValue()[1] / en.getValue()[0]);
             System.out.printf("army vehicle-samples %d: off the road %.1f%%, on buildings %.1f%%, overlapping pairs %.2f per sample%n", seen, 100.0 * offRoad / Math.max(1, seen),
                     100.0 * onBuilding / Math.max(1, seen), overlap / (double) Math.max(1, seen / Math.max(1, minutes * 6)));
             StringBuilder sb = new StringBuilder("    off the road by state:");
@@ -523,6 +597,12 @@ public final class ScaleProbe {
         }
         int[] acuteList = new int[acuteN];
         for (int n = 0, q = 0; n < g.nodeCount; n++) if (acute[n]) acuteList[q++] = n;
+        // the big junctions in view (six roads or more: the centre's star junctions)
+        java.util.List<Integer> starL = new java.util.ArrayList<Integer>();
+        for (int n = 0; n < g.nodeCount; n++)
+            if (g.adjStart[n + 1] - g.adjStart[n] >= 6 && Math.abs(g.nx[n] - at[0]) < 1080 && Math.abs(g.ny[n] - at[1]) < 2400) starL.add(n);
+        long stoppedStar = 0;
+        for (int n : starL) System.out.printf("  star junction %d: %d roads at (%.0f, %.0f)%n", n, g.adjStart[n + 1] - g.adjStart[n], g.nx[n], g.ny[n]);
         Vehicles v = w.veh;
         long drive = 0, stopped = 0, stoppedAcute = 0, overlap = 0, policeStopped = 0, policeDrive = 0, jam = 0;
         double spdSum = 0;
@@ -607,6 +687,11 @@ public final class ScaleProbe {
                     int n = -1;
                     for (int q = 0; q < acuteN && n < 0; q++)
                         if (Math.abs(g.nx[acuteList[q]] - v.x[i]) < 150 && Math.abs(g.ny[acuteList[q]] - v.y[i]) < 150) n = acuteList[q];
+                    for (int q : starL)
+                        if (Math.abs(g.nx[q] - v.x[i]) < 150 && Math.abs(g.ny[q] - v.y[i]) < 150) {
+                            stoppedStar++;
+                            break;
+                        }
                     if (n >= 0) {
                         stoppedAcute++;
                         hot.put(n, (hot.containsKey(n) ? hot.get(n) : 0) + 1);
@@ -624,7 +709,8 @@ public final class ScaleProbe {
                 size, where, hour, minutes, acuteN, g.nodeCount, drive / (double) samples, 100.0 * stopped / Math.max(1, drive), 100.0 * stoppedAcute / Math.max(1, drive),
                 jam / (double) samples, policeDrive / (double) samples, 100.0 * policeStopped / Math.max(1, policeDrive), overlap / (double) samples, peakOverlap,
                 v.giveUps - give0, v.ghosts - ghost0, worst / 1e6, worstN, worstNode >= 0 ? g.nx[worstNode] : 0, worstNode >= 0 ? g.ny[worstNode] : 0);
-        System.out.printf("    mean speed of those driving %.1f px/s; waiting over 10 s %.2f avg%n", spdSum / Math.max(1, drive), longWait / (double) samples);
+        System.out.printf("    mean speed of those driving %.1f px/s; waiting over 10 s %.2f avg; stopped within 150 px of a junction of six roads or more %.2f%% of driving%n", spdSum / Math.max(1, drive), longWait / (double) samples,
+                100.0 * stoppedStar / Math.max(1, drive));
         if (System.getenv("WHY") != null)
             for (java.util.Map.Entry<String, Integer> en : whyN.entrySet())
                 if (en.getValue() * 200 >= stopped) System.out.printf("    %5.1f%%  %s%n", 100.0 * en.getValue() / stopped, en.getKey());
@@ -749,7 +835,9 @@ public final class ScaleProbe {
         java.util.List<java.lang.management.GarbageCollectorMXBean> gcs = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
         long gc0 = 0;
         for (java.lang.management.GarbageCollectorMXBean b : gcs) gc0 += b.getCollectionTime();
-        long worst = 0, total = 0;
+        long worst = 0, total = 0, worstCpu = 0;
+        int cpuOver60 = 0;
+        java.lang.management.ThreadMXBean tmx = java.lang.management.ManagementFactory.getThreadMXBean();
         int n = 0, over40 = 0, over60 = 0, over100 = 0;
         double t0 = w.time;
         String worstAt = "";
@@ -791,11 +879,14 @@ public final class ScaleProbe {
             dog.start();
         }
         while (!w.ended && w.time - t0 < days * 1440) {
-            long s0 = System.nanoTime();
+            long s0 = System.nanoTime(), c0 = tmx.getCurrentThreadCpuTime();
             stepStart[0] = s0;
             w.step();
             stepStart[0] = 0;
             long d = System.nanoTime() - s0;
+            long cd = tmx.getCurrentThreadCpuTime() - c0;
+            if (cd > worstCpu) worstCpu = cd;
+            if (cd > 60e6) cpuOver60++;
             total += d;
             n++;
             if (d > 40e6) over40++;
@@ -817,8 +908,8 @@ public final class ScaleProbe {
         }
         long gc = 0;
         for (java.lang.management.GarbageCollectorMXBean b : gcs) gc += b.getCollectionTime();
-        System.out.printf("%-9s seed %d %s: %s on %s, %d steps, mean %.1f ms, worst %.0f ms (%s), over 40 ms %d, over 60 ms %d, over 100 ms %d; GC %d ms%n", scen, seed, good ? "good" : "idle",
-                w.ended ? (w.won ? "won" : "lost") : "going", w.clock(), n, total / 1e6 / Math.max(1, n), worst / 1e6, worstAt, over40, over60, over100, gc - gc0);
+        System.out.printf("%-9s seed %d %s: %s on %s, %d steps, mean %.1f ms, worst %.0f ms (%s), over 40 ms %d, over 60 ms %d, over 100 ms %d; GC %d ms; main thread CPU: worst %.0f ms, over 60 ms %d%n", scen, seed, good ? "good" : "idle",
+                w.ended ? (w.won ? "won" : "lost") : "going", w.clock(), n, total / 1e6 / Math.max(1, n), worst / 1e6, worstAt, over40, over60, over100, gc - gc0, worstCpu / 1e6, cpuOver60);
         if (slowSteps > 0) {
             java.util.List<String> names = new java.util.ArrayList<String>(partSum.keySet());
             final java.util.Map<String, Long> ps = partSum;

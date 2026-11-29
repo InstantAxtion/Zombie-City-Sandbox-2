@@ -418,6 +418,29 @@ public final class Vehicles implements ActiveSet.Paged {
         }
     }
 
+    /**
+     * An army truck put down at its formation's yard: into the vehicle park, a place at the kerb in a column along the
+     * streets near the yard (never the middle of the junction it was put down on); that place is its home, where it
+     * comes back to after dropping its squad.
+     */
+    public void stage(int v) {
+        if (!onRoad(v)) return;
+        int n = w.r.roads.nearestNode(x[v], y[v], 300);
+        if (n < 0) return;
+        if (findSlot(v, n, x[v], y[v], 400) || findSlot(v, n, x[v], y[v], 1500, 8)) {
+            x[v] = homeX[v] = slotX[v];
+            y[v] = homeY[v] = slotY[v];
+            head[v] = slotH[v];
+        }
+    }
+
+    /** Is v a soft-skinned army truck (no gun of its own), the kind that drops its squad and goes back to the park? */
+    public boolean parkTruck(int v) {
+        if (!usable(v)) return false;
+        Content.VType t = type(v);
+        return !t.flies && !t.tracked && t.weapon == null && t.seats > 0 && "army".equals(t.faction) && onRoad(v);
+    }
+
     public void goHome(int v) {
         returning[v] = true;
         siren[v] = false;
@@ -1837,13 +1860,27 @@ public final class Vehicles implements ActiveSet.Paged {
         float dx = destX[v] - x[v], dy = destY[v] - y[v], d = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
         if (state[v] == V_STRIKE) {
             // a straight bombing run: release over the target, then fly on out
-            float s = t.speed * dt;
+            float s = strikeSpeed(t) * dt;
             x[v] += (float) Math.cos(head[v]) * s;
             y[v] += (float) Math.sin(head[v]) * s;
-            if (cargo[v] > 0 && d < t.speed * dt * 1.5f + 10) {
-                w.combat.blast(destX[v], destY[v], t.weapon != null ? t.weapon.blast : 120, t.weapon != null ? t.weapon.blastDmg : 900, -1, Ents.SOLDIER);
+            if (cargo[v] > 0 && d < strikeSpeed(t) * dt * 1.5f + 10) {
+                // (the bombs fall on the map only where it is simulated: elsewhere the counted dead below take it)
+                if (!w.national || w.act.activePx(destX[v], destY[v])) w.combat.blast(destX[v], destY[v], t.weapon != null ? t.weapon.blast : 120, t.weapon != null ? t.weapon.blastDmg : 900, -1, Ents.SOLDIER);
                 cargo[v] = 0;
                 w.stats.airStrikes++;
+                // (a national map: most of the dead in a street are counts, not people on the map, and the bombs
+                // only ever hit those on the map: the strike takes its share of the counted ones too)
+                if (w.rule("strikeCounts", 0) > 0) {
+                    int sc = w.r.sectorOfPx(destX[v], destY[v]);
+                    int k = Math.min(w.sec.zIn[sc], (int) (w.sec.zIn[sc] * 0.25f) + (w.sec.zIn[sc] > 0 ? 60 : 0));
+                    if (k > 0) {
+                        w.sec.zIn[sc] -= k;
+                        w.sec.bodies[sc] += k;
+                        w.stats.killsBySide[2] += k;
+                        w.stats.zombieKills += k;
+                        w.stats.strikeKills += k;
+                    }
+                }
             }
             float m = w.r.px();
             if (x[v] < -400 || y[v] < -400 || x[v] > m + 400 || y[v] > m + 400) state[v] = V_NONE;
@@ -1957,6 +1994,21 @@ public final class Vehicles implements ActiveSet.Paged {
     }
 
     /** Sends a strike jet in from the region's edge to bomb (tx, ty). */
+    /** Game seconds until strike jet v is over its target (-1 if it isn't on a run). */
+    public float strikeEta(int v) {
+        if (v < 0 || state[v] != V_STRIKE || cargo[v] <= 0) return -1;
+        return (float) Math.hypot(destX[v] - x[v], destY[v] - y[v]) / Math.max(1, strikeSpeed(type(v)));
+    }
+
+    /**
+     * A strike jet's speed. Today's maps: its type's (620 px a game second). A national map: airSpeed (150 km/h), as
+     * every aircraft there: at 620 a jet from an air base 100 km off took eleven game hours to arrive, so strikes
+     * "never came" (and the target had moved on long before).
+     */
+    private float strikeSpeed(Content.VType t) {
+        return w.national ? Math.max(t.speed, w.rule("airSpeed", t.speed)) : t.speed;
+    }
+
     public int strike(float tx, float ty) {
         Content.VType jt = w.c.vtype("jet");
         if (jt == null) return -1;
