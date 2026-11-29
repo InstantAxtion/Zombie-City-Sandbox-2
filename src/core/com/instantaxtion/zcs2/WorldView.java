@@ -385,11 +385,26 @@ public final class WorldView {
     private void decals(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
         Effects fx = w.fx;
         float z = cam.zoom;
-        g.color(0x9A5A0808);
+        boolean detail = z > 0.7f;
         for (int k = 0; k < fx.dCount; k++) {
             float x = fx.dx[k], y = fx.dy[k];
             if (x < x0 || x > x1 || y < y0 || y > y1) continue;
-            g.fillCircle(cam.toScreenX(x), cam.toScreenY(y), Math.max((2 + fx.dsize[k]) * z, 1.5f * dp));
+            // older splashes dry darker and fade as newer ones take their place
+            int age = (fx.dHead - 1 - k + Effects.DECALS) % Effects.DECALS;
+            float fresh = 1 - (float) age / Effects.DECALS;
+            int a = (int) (70 + 100 * fresh);
+            float sx = cam.toScreenX(x), sy = cam.toScreenY(y), rad = Math.max((2 + fx.dsize[k]) * z, 1.5f * dp);
+            g.color((a << 24) | (fresh > 0.8f ? 0x6A0A0A : 0x4A0A08));
+            g.fillCircle(sx, sy, rad);
+            if (detail) {
+                // spatter round the pool
+                int h = k * 0x9E3779B1;
+                float ox = ((h >> 8) & 15) / 7.5f - 1, oy = ((h >> 12) & 15) / 7.5f - 1;
+                g.fillCircle(sx + ox * rad * 1.4f, sy + oy * rad * 1.4f, rad * 0.4f);
+                g.fillCircle(sx - oy * rad * 1.2f, sy + ox * rad * 1.1f, rad * 0.25f);
+                g.color(((a / 2) << 24) | 0x200404);
+                g.fillCircle(sx - rad * 0.15f, sy - rad * 0.1f, rad * 0.55f);
+            }
         }
     }
 
@@ -397,18 +412,35 @@ public final class WorldView {
         Ents e = w.e;
         float z = cam.zoom;
         float s = Math.max(4 * z, 2.6f * dp), lw = Math.max(3.2f * z, 1.8f * dp);
+        boolean detail = z > 0.9f;
         for (int i = 0; i < e.top; i++) {
             if (e.loc[i] != Ents.BODY) continue;
             float x = e.x[i], y = e.y[i];
             if (x < x0 || x > x1 || y < y0 || y > y1) continue;
             float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
-            int c = e.kind[i] == Ents.ZOMBIE ? 0xFF4E5E5C : e.kind[i] == Ents.COP ? 0xFF2A3F78 : e.kind[i] == Ents.SOLDIER ? 0xFF6A6440 : 0xFF8A7A66;
+            boolean zed = e.kind[i] == Ents.ZOMBIE;
+            int c = zed ? 0xFF46524F : e.kind[i] == Ents.COP ? 0xFF2A3F78 : e.kind[i] == Ents.SOLDIER ? 0xFF6A6440 : civColor(e.uid[i]);
             float a = e.face[i];
-            float dx = (float) Math.cos(a) * s, dy = (float) Math.sin(a) * s;
-            g.color(0x70300808);
-            g.fillCircle(sx + dx * 0.3f, sy + dy * 0.3f, lw * 1.1f);
+            float fx = (float) Math.cos(a), fy = (float) Math.sin(a);
+            float dx = fx * s, dy = fy * s, nx = -fy * s, ny = fx * s;
+            // the pool under them
+            g.color(zed ? 0x80281A10 : 0x90500808);
+            g.fillCircle(sx + dx * 0.2f, sy + dy * 0.2f, lw * 1.5f);
+            if (detail) {
+                // sprawled: limbs flung out, the head turned
+                int h = e.uid[i] * 0x9E3779B1;
+                float sa = ((h >> 4) & 7) / 7f - 0.5f, sb = ((h >> 9) & 7) / 7f - 0.5f;
+                g.color(MapPainter.shade(c, 0.75f));
+                g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f + nx * (0.9f + sa) + dx * 0.4f, sy + dy * 0.4f + ny * (0.9f + sa) + dy * 0.4f, lw * 0.45f);
+                g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f - nx * (0.9f + sb) + dx * sa, sy + dy * 0.4f - ny * (0.9f + sb) + dy * sa, lw * 0.45f);
+                g.color(zed ? 0xFF2A2E2C : MapPainter.shade(c, 0.5f));
+                g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.4f + nx * 0.35f, sy - dy * 1.4f + ny * 0.35f, lw * 0.5f);
+                g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.3f - nx * 0.4f * (1 + sa), sy - dy * 1.3f - ny * 0.4f * (1 + sa), lw * 0.5f);
+            }
             g.color(c);
-            g.line(sx - dx, sy - dy, sx + dx, sy + dy, lw);
+            g.line(sx - dx * 0.6f, sy - dy * 0.6f, sx + dx * 0.6f, sy + dy * 0.6f, lw);
+            g.color(zed ? 0xFF7A8A86 : 0xFFD8B08C);
+            g.fillCircle(sx + dx * 1.05f, sy + dy * 1.05f, lw * 0.42f);
             if ((e.flags[i] & Ents.F_RISES) != 0 && e.timer[i] < 3) {
                 // stirring
                 g.color(0xA0D04040);
@@ -1255,43 +1287,159 @@ public final class WorldView {
             sy += fx * wob;
         }
         float ol = Math.max(1, 0.8f * dp);
-        // shadow, outline, shoulders, head, and for the armed, a weapon
-        g.color(0x48000000);
-        g.fillCircle(sx + r * 0.35f, sy + r * 0.45f, r * 1.15f);
+        float nx = -fy, ny = fx;
+        // walking: the stride from how fast they move
+        float sp = (float) Math.sqrt(e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i]);
+        float stride = Math.min(1, sp / 40f) * r * 0.55f;
+        float ph = (float) Math.sin(time * (dead ? 6 : 4 + sp * 0.12f) + i * 0.7f);
+        int outfit = dead ? O_DEAD : outfitOf(kind, w.unitOf(i));
+        int legs = dead ? MapPainter.shade(body, 0.55f) : outfit == O_CIV ? CIV_LEGS[(e.uid[i] >> 2) % CIV_LEGS.length] : MapPainter.shade(body, 0.62f);
+        // shadow
+        g.color(0x40000000);
+        g.fillCircle(sx + r * 0.35f, sy + r * 0.45f, r * 1.2f);
+        // feet, striding
+        if (stride > 0.05f * r || dead) {
+            float s = dead ? r * 0.35f * ph : stride * ph;
+            g.color(MapPainter.shade(legs, 0.6f));
+            g.fillCircle(sx + nx * r * 0.42f + fx * s, sy + ny * r * 0.42f + fy * s, r * 0.36f);
+            g.fillCircle(sx - nx * r * 0.42f - fx * s, sy - ny * r * 0.42f - fy * s, r * 0.36f);
+        }
+        boolean armed = !dead && (kind == Ents.COP || kind == Ents.SOLDIER || (kind == Ents.CIV && w.unitOf(i).weapon != null));
+        float aw = Math.max(1.2f, r * 0.42f);
         if (dead) {
-            // arms out in front, under the body
+            // arms reaching out in front, one higher than the other; a lunge when it bites
+            float bite = e.target[i] >= 0 && sp < 8 ? Math.max(0, (float) Math.sin(time * 11 + i)) * r * 0.5f : 0;
+            float la = r * (1.5f + 0.2f * ph) + bite, lb = r * (1.3f - 0.2f * ph) + bite;
+            float ax = sx + nx * r * 0.7f, ay = sy + ny * r * 0.7f, bx = sx - nx * r * 0.7f, by = sy - ny * r * 0.7f;
             g.color(DEAD_RIM);
-            float aw = Math.max(1.5f, r * 0.55f);
-            g.line(sx - fy * r * 0.7f, sy + fx * r * 0.7f, sx - fy * r * 0.7f + fx * r * 1.7f, sy + fx * r * 0.7f + fy * r * 1.7f, aw + ol);
-            g.line(sx + fy * r * 0.7f, sy - fx * r * 0.7f, sx + fy * r * 0.7f + fx * r * 1.7f, sy - fx * r * 0.7f + fy * r * 1.7f, aw + ol);
+            g.line(ax, ay, ax + fx * la, ay + fy * la, aw + ol);
+            g.line(bx, by, bx + fx * lb, by + fy * lb, aw + ol);
+            g.color(MapPainter.shade(body, 0.85f));
+            g.line(ax, ay, ax + fx * la, ay + fy * la, aw * 0.7f);
+            g.line(bx, by, bx + fx * lb, by + fy * lb, aw * 0.7f);
+            sx += fx * bite * 0.4f;
+            sy += fy * bite * 0.4f;
+        } else if (armed) {
+            // both hands on the weapon, a kick when it fires
+            float kick = e.aimT[i] > 0 && e.target[i] >= 0 ? -r * 0.25f * Math.max(0, (float) Math.sin(time * 30 + i)) : 0;
+            float gx0 = sx + fx * (r * 0.4f + kick) - nx * r * 0.25f, gy0 = sy + fy * (r * 0.4f + kick) - ny * r * 0.25f;
+            float glen = outfit == O_SOLDIER ? r * 2.3f : r * 1.8f;
+            g.color(LIVING_LINE);
+            g.line(sx + nx * r * 0.8f, sy + ny * r * 0.8f, gx0 + fx * r * 0.9f, gy0 + fy * r * 0.9f, aw + ol);
+            g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw + ol);
+            g.color(0xFF141414);
+            g.line(gx0 - fx * r * 0.2f, gy0 - fy * r * 0.2f, gx0 + fx * glen, gy0 + fy * glen, Math.max(1.2f, r * 0.34f));
             g.color(body);
-            g.line(sx - fy * r * 0.7f, sy + fx * r * 0.7f, sx - fy * r * 0.7f + fx * r * 1.6f, sy + fx * r * 0.7f + fy * r * 1.6f, aw * 0.6f);
-            g.line(sx + fy * r * 0.7f, sy - fx * r * 0.7f, sx + fy * r * 0.7f + fx * r * 1.6f, sy - fx * r * 0.7f + fy * r * 1.6f, aw * 0.6f);
+            g.line(sx + nx * r * 0.8f, sy + ny * r * 0.8f, gx0 + fx * r * 0.9f, gy0 + fy * r * 0.9f, aw * 0.7f);
+            g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw * 0.7f);
+        } else if (stride > 0.05f * r) {
+            // arms swinging against the stride
+            float s = -stride * ph * 0.8f;
+            g.color(MapPainter.shade(body, 0.8f));
+            g.fillCircle(sx + nx * r * 0.95f + fx * s, sy + ny * r * 0.95f + fy * s, r * 0.32f);
+            g.fillCircle(sx - nx * r * 0.95f - fx * s, sy - ny * r * 0.95f - fy * s, r * 0.32f);
+        }
+        // the shoulders: a broad oval across the way they face
+        float sw = r * 0.95f, th = r * 1.25f;
+        g.color(dead ? DEAD_RIM : LIVING_LINE);
+        g.line(sx + nx * sw, sy + ny * sw, sx - nx * sw, sy - ny * sw, th + ol * 2);
+        g.color(body);
+        g.line(sx + nx * sw, sy + ny * sw, sx - nx * sw, sy - ny * sw, th);
+        g.fillCircle(sx + nx * sw, sy + ny * sw, th * 0.5f);
+        g.fillCircle(sx - nx * sw, sy - ny * sw, th * 0.5f);
+        // kit on the back and chest by who they are
+        switch (outfit) {
+            case O_SOLDIER:
+                g.color(MapPainter.shade(body, 0.7f));
+                g.fillCircle(sx - fx * r * 0.45f, sy - fy * r * 0.45f, r * 0.5f);
+                break;
+            case O_SWAT:
+                g.color(0xFF0E0E10);
+                g.line(sx + nx * r * 0.7f, sy + ny * r * 0.7f, sx - nx * r * 0.7f, sy - ny * r * 0.7f, r * 0.7f);
+                break;
+            case O_MEDIC:
+                g.color(0xFFD42A2A);
+                g.line(sx - fx * r * 0.1f + nx * r * 0.35f, sy - fy * r * 0.1f + ny * r * 0.35f, sx - fx * r * 0.1f - nx * r * 0.35f, sy - fy * r * 0.1f - ny * r * 0.35f, r * 0.22f);
+                break;
+            case O_FIRE:
+                g.color(0xFFE8E070);
+                g.line(sx + nx * r * 0.9f, sy + ny * r * 0.9f, sx - nx * r * 0.9f, sy - ny * r * 0.9f, r * 0.2f);
+                g.color(0xFF9A9EA2);
+                g.fillCircle(sx - fx * r * 0.5f, sy - fy * r * 0.5f, r * 0.42f);
+                break;
+            case O_SURVIVOR:
+                g.color(0xFF5A4A30);
+                g.fillCircle(sx - fx * r * 0.55f, sy - fy * r * 0.55f, r * 0.55f);
+                break;
+            case O_DEAD:
+                // torn clothes: a dark rent and blood
+                g.color(MapPainter.shade(body, 0.6f));
+                g.fillCircle(sx + nx * r * 0.4f * ph - fx * r * 0.2f, sy + ny * r * 0.4f * ph - fy * r * 0.2f, r * 0.35f);
+                g.color(0xB0801010);
+                g.fillCircle(sx - nx * r * 0.5f + fx * r * 0.2f, sy - ny * r * 0.5f + fy * r * 0.2f, r * 0.28f);
+                break;
+            default:
+        }
+        // the head, and what is on it
+        float hx = sx + fx * r * 0.15f, hy = sy + fy * r * 0.15f;
+        if (dead) {
+            // lolling to one side
+            hx += nx * r * 0.25f;
+            hy += ny * r * 0.25f;
         }
         g.color(dead ? DEAD_RIM : LIVING_LINE);
-        g.fillCircle(sx, sy, r * 1.15f + ol);
-        g.color(body);
-        g.fillCircle(sx, sy, r * 1.15f);
-        if (kind == Ents.COP || kind == Ents.SOLDIER || (kind == Ents.CIV && w.unitOf(i).weapon != null)) {
-            g.color(0xFF141414);
-            g.line(sx + fx * r * 0.3f - fy * r * 0.5f, sy + fy * r * 0.3f + fx * r * 0.5f, sx + fx * r * 2.2f - fy * r * 0.5f, sy + fy * r * 2.2f + fx * r * 0.5f, Math.max(1.2f, r * 0.38f));
-        }
+        g.fillCircle(hx, hy, r * 0.62f + ol * 0.7f);
         g.color(head);
-        g.fillCircle(sx + fx * r * 0.15f, sy + fy * r * 0.15f, r * 0.6f);
-        if (dead) {
-            if ((e.flags[i] & Ents.F_HELMET) != 0) {
-                g.color(0xFF3A3F44);
-                g.fillCircle(sx + fx * r * 0.15f, sy + fy * r * 0.15f, r * 0.5f);
-            }
-            // a smear of blood on the face
-            g.color(0xC0901818);
-            g.fillCircle(sx + fx * r * 0.45f, sy + fy * r * 0.45f, r * 0.25f);
-        } else if (kind == Ents.COP) {
-            g.color(0xFF1A2A50);
-            g.fillCircle(sx + fx * r * 0.15f, sy + fy * r * 0.15f, r * 0.42f);
-        } else if (kind == Ents.SOLDIER) {
-            g.color(MapPainter.shade(body, 0.75f));
-            g.fillCircle(sx + fx * r * 0.15f, sy + fy * r * 0.15f, r * 0.5f);
+        g.fillCircle(hx, hy, r * 0.62f);
+        switch (outfit) {
+            case O_CIV:
+            case O_SURVIVOR:
+                g.color(HAIR[(e.uid[i] >> 1) % HAIR.length]);
+                g.fillCircle(hx - fx * r * 0.14f, hy - fy * r * 0.14f, r * 0.5f);
+                if (outfit == O_SURVIVOR) {
+                    g.color(0xFFB03A2A);
+                    g.line(hx + nx * r * 0.5f, hy + ny * r * 0.5f, hx - nx * r * 0.5f, hy - ny * r * 0.5f, r * 0.18f);
+                }
+                break;
+            case O_POLICE:
+                g.color(0xFF101C3C);
+                g.fillCircle(hx - fx * r * 0.05f, hy - fy * r * 0.05f, r * 0.52f);
+                g.line(hx + fx * r * 0.2f + nx * r * 0.36f, hy + fy * r * 0.2f + ny * r * 0.36f, hx + fx * r * 0.2f - nx * r * 0.36f, hy + fy * r * 0.2f - ny * r * 0.36f, r * 0.3f);
+                break;
+            case O_SOLDIER:
+                g.color(MapPainter.shade(body, 0.8f));
+                g.fillCircle(hx - fx * r * 0.05f, hy - fy * r * 0.05f, r * 0.66f);
+                g.color(MapPainter.shade(body, 1.12f));
+                g.fillCircle(hx - fx * r * 0.15f - nx * r * 0.15f, hy - fy * r * 0.15f - ny * r * 0.15f, r * 0.26f);
+                break;
+            case O_SWAT:
+                g.color(0xFF16181C);
+                g.fillCircle(hx - fx * r * 0.05f, hy - fy * r * 0.05f, r * 0.66f);
+                g.color(0xFF3A4048);
+                g.fillCircle(hx - fx * r * 0.18f - nx * r * 0.15f, hy - fy * r * 0.18f - ny * r * 0.15f, r * 0.22f);
+                break;
+            case O_MEDIC:
+                g.color(0xFFF4F4F0);
+                g.fillCircle(hx - fx * r * 0.05f, hy - fy * r * 0.05f, r * 0.5f);
+                g.color(0xFFD42A2A);
+                g.fillCircle(hx - fx * r * 0.05f, hy - fy * r * 0.05f, r * 0.18f);
+                break;
+            case O_FIRE:
+                g.color(0xFFF2C21C);
+                g.fillCircle(hx - fx * r * 0.1f, hy - fy * r * 0.1f, r * 0.72f);
+                g.color(0xFFD0A010);
+                g.line(hx - fx * r * 0.65f, hy - fy * r * 0.65f, hx + fx * r * 0.4f, hy + fy * r * 0.4f, r * 0.16f);
+                break;
+            case O_DEAD:
+                if ((e.flags[i] & Ents.F_HELMET) != 0) {
+                    g.color(0xFF3A3F44);
+                    g.fillCircle(hx, hy, r * 0.5f);
+                }
+                // a smear of blood on the face, sunken eyes
+                g.color(0xC0901818);
+                g.fillCircle(hx + fx * r * 0.32f, hy + fy * r * 0.32f, r * 0.24f);
+                break;
+            default:
         }
         if (i == w.playerEnt) {
             g.color(0xFFFFE040);
@@ -1349,6 +1497,32 @@ public final class WorldView {
 
     /** Ordinary clothes: warm, muted. */
     private static final int[] CIV = {0xFFE8D2A8, 0xFFD9B38C, 0xFFC98A5E, 0xFFE6C27A, 0xFFB7795A, 0xFFF0E0C0, 0xFFCFA070, 0xFFDDA88A, 0xFFA87A5E, 0xFFE0B890};
+
+    static final int O_CIV = 0, O_SURVIVOR = 1, O_POLICE = 2, O_SWAT = 3, O_SOLDIER = 4, O_MEDIC = 5, O_FIRE = 6, O_DEAD = 7;
+    private static final int[] HAIR = {0xFF2A1E16, 0xFF141210, 0xFF5A3A22, 0xFF8A6A3A, 0xFFC8A868, 0xFF7A7470, 0xFF3A2A1E, 0xFF6A2A1A};
+    private static final int[] CIV_LEGS = {0xFF2A3A5A, 0xFF33363C, 0xFF5A4A38, 0xFF1E2024, 0xFF4A5A6A, 0xFF6A5A48};
+    private int[] outfits;
+
+    /** What a kind of person wears (by its content id), worked out once per unit type. */
+    private int outfitOf(int kind, Content.Unit u) {
+        if (outfits == null) {
+            outfits = new int[w.c.units.size()];
+            for (int k = 0; k < outfits.length; k++) {
+                Content.Unit t = w.c.units.get(k);
+                String id = t.id;
+                int o;
+                if (id.equals("medic") || id.equals("paramedic")) o = O_MEDIC;
+                else if (id.equals("firefighter")) o = O_FIRE;
+                else if (id.equals("swat") || id.equals("riot")) o = O_SWAT;
+                else if (id.equals("survivor") || id.equals("militia")) o = O_SURVIVOR;
+                else if (t.kind == Ents.SOLDIER) o = O_SOLDIER;
+                else if (t.kind == Ents.COP) o = O_POLICE;
+                else o = O_CIV;
+                outfits[k] = o;
+            }
+        }
+        return u.index < outfits.length ? outfits[u.index] : kind == Ents.COP ? O_POLICE : kind == Ents.SOLDIER ? O_SOLDIER : O_CIV;
+    }
 
     private static int civColor(int uid) {
         return CIV[(uid * 7) % CIV.length];
@@ -1531,37 +1705,78 @@ public final class WorldView {
             float t = fx.age[i] / fx.life[i];
             float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
             switch (fx.kind[i]) {
-                case Effects.TRACER:
+                case Effects.TRACER: {
                     if (z < (effects == 2 ? 0.12f : 0.2f)) break;
-                    g.color(((int) ((1 - t) * 230) << 24) | 0xFFE890);
-                    g.line(sx, sy, cam.toScreenX(fx.fx2[i]), cam.toScreenY(fx.fy2[i]), Math.max(0.8f * dp, 1.2f * z));
+                    // a faint streak, and a bright slug running down it
+                    float ex = cam.toScreenX(fx.fx2[i]), ey = cam.toScreenY(fx.fy2[i]);
+                    float lw = Math.max(0.8f * dp, 1.2f * z);
+                    g.color(((int) ((1 - t) * 120) << 24) | 0xFFD070);
+                    g.line(sx, sy, ex, ey, lw);
+                    float h0 = Math.max(0, t * 1.3f - 0.3f), h1 = Math.min(1, t * 1.3f);
+                    g.color(((int) ((1 - t * 0.5f) * 255) << 24) | 0xFFF8D0);
+                    g.line(sx + (ex - sx) * h0, sy + (ey - sy) * h0, sx + (ex - sx) * h1, sy + (ey - sy) * h1, lw * 1.4f);
                     break;
+                }
                 case Effects.FLASH: {
                     if (z < (effects == 2 ? 0.2f : 0.3f)) break;
-                    // a muzzle star
+                    // a muzzle flash: a hot star and a cone of flame forward
                     float a = fx.fx2[i];
-                    float mx = sx + (float) Math.cos(a) * Math.max(7 * z, 3 * dp), my = sy + (float) Math.sin(a) * Math.max(7 * z, 3 * dp);
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    float mx = sx + ca * Math.max(7 * z, 3 * dp), my = sy + sa * Math.max(7 * z, 3 * dp);
                     float s = Math.max(4 * dp, 6 * z) * (1 - t * 0.5f);
-                    glow(g, glowWarm, mx, my, s * 3, 0.8f);
-                    g.color(0xF0FFF0B0);
-                    g.line(mx - s * 0.5f, my, mx + s * 0.5f, my, Math.max(1, 0.7f * dp));
-                    g.line(mx, my - s * 0.5f, mx, my + s * 0.5f, Math.max(1, 0.7f * dp));
-                    g.fillCircle(mx, my, s * 0.22f);
+                    glow(g, glowWarm, mx, my, s * 3.4f, 0.85f * (1 - t));
+                    g.color(0xC0FFB040);
+                    poly[0] = mx - sa * s * 0.3f; poly[1] = my + ca * s * 0.3f;
+                    poly[2] = mx + ca * s * 1.4f; poly[3] = my + sa * s * 1.4f;
+                    poly[4] = mx + sa * s * 0.3f; poly[5] = my - ca * s * 0.3f;
+                    g.fillPoly(poly, 3);
+                    g.color(0xF0FFF6C8);
+                    g.line(mx - sa * s * 0.5f, my + ca * s * 0.5f, mx + sa * s * 0.5f, my - ca * s * 0.5f, Math.max(1, 0.6f * dp));
+                    g.line(mx, my, mx + ca * s * 0.9f, my + sa * s * 0.9f, Math.max(1, 0.8f * dp));
+                    g.fillCircle(mx, my, s * 0.24f);
                     break;
                 }
                 case Effects.BLAST:
                 case Effects.BIGBLAST: {
-                    float rad = Math.max(fx.fx2[i] * z * (0.4f + t * 0.8f), 5 * dp);
-                    glow(g, glowFire, sx, sy, rad * 3.2f, 1 - t);
-                    g.color(((int) ((1 - t) * 200) << 24) | 0xFF8A20);
-                    g.fillCircle(sx, sy, rad);
-                    g.color(((int) ((1 - t) * 240) << 24) | 0xFFE8A0);
-                    g.fillCircle(sx, sy, rad * 0.5f);
+                    float base = fx.fx2[i] * z;
+                    float rad = Math.max(base * (0.4f + t * 0.8f), 5 * dp);
+                    float fade = 1 - t;
+                    glow(g, glowFire, sx, sy, rad * 3.4f, fade);
+                    // the shockwave: a pale ring racing out
+                    if (effects > 0 && t < 0.6f) {
+                        float rr = Math.max(base * (0.3f + t * 2.6f), 6 * dp);
+                        g.color(((int) ((0.6f - t) / 0.6f * 150) << 24) | 0xFFF4E0);
+                        g.strokeCircle(sx, sy, rr, Math.max(1, rad * 0.12f * (1 - t)));
+                    }
+                    // the fireball: lumps of flame round a white-hot core, going to smoke
+                    int lumps = effects == 0 ? 3 : effects == 2 ? 7 : 5;
+                    for (int q = 0; q < lumps; q++) {
+                        float qa = q * 2.4f + i, qd = rad * (0.35f + 0.25f * ((q * 7 + i) % 5) / 4f);
+                        float lx = sx + (float) Math.cos(qa) * qd * (0.6f + t), ly = sy + (float) Math.sin(qa) * qd * (0.6f + t);
+                        float lr = rad * (0.45f + 0.1f * (q % 3));
+                        int col = t < 0.45f ? 0xFF6A18 : 0x3A3430;
+                        g.color(((int) (fade * (t < 0.45f ? 210 : 160)) << 24) | col);
+                        g.fillCircle(lx, ly, lr);
+                    }
+                    g.color(((int) (fade * 230) << 24) | 0xFFA030);
+                    g.fillCircle(sx, sy, rad * 0.7f);
+                    g.color(((int) (Math.max(0, 1 - t * 2) * 255) << 24) | 0xFFF4C0);
+                    g.fillCircle(sx, sy, rad * 0.42f);
+                    // debris
+                    if (effects > 0 && t < 0.7f) {
+                        g.color(((int) ((1 - t) * 255) << 24) | 0xFFD070);
+                        for (int q = 0; q < 6; q++) {
+                            float qa = q * 1.05f + i * 0.7f, qd = rad * (0.6f + t * 2.2f);
+                            g.fillCircle(sx + (float) Math.cos(qa) * qd, sy + (float) Math.sin(qa) * qd, Math.max(1, 0.8f * dp));
+                        }
+                    }
                     break;
                 }
                 case Effects.SMOKE: {
+                    // smoke puffs rise and drift downwind
                     float rad = Math.max(fx.fx2[i] * z * (0.3f + t * 0.9f), 3 * dp);
-                    glow(g, smoke, sx + t * 30 * z, sy - t * 50 * z, rad * 2.4f, (1 - t) * 0.75f);
+                    float drift = t * 50 * z;
+                    glow(g, smoke, sx + windX * drift, sy - t * 40 * z + windY * drift, rad * 2.4f, (1 - t) * 0.75f);
                     break;
                 }
                 case Effects.SPARK:

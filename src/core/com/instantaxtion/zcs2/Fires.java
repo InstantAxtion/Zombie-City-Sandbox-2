@@ -774,32 +774,59 @@ public final class Fires extends Module {
             }
             // the glow on everything round it, stronger by night
             view.glow(g, view.glowFire, sx, sy, size * (dark ? 3.4f : 2.2f) * flick, (dark ? 0.85f : 0.5f) * (0.4f + h * 0.6f));
-            // smoke rising and drifting downwind
-            for (int k = 0; k < 6; k++) {
-                float ph = ((t * 0.22f + k / 6f + b * 0.17f) % 1f);
-                float px = sx + wxv * ph * size * 3 + (float) Math.sin(t + k) * size * 0.1f, py = sy + wyv * ph * size * 3 - ph * size * 1.2f;
-                view.glow(g, view.smoke, px, py, size * (0.7f + ph * 1.8f), Math.min(1, (1 - ph) * (dark ? 0.75f : 1.1f) * (0.5f + h * 0.5f)));
+            int fxl = view.effects;
+            // charring on the roof under the flames
+            g.color(0x38100804);
+            g.fillCircle(sx, sy, size * 0.36f);
+            // smoke rising in a plume that leans downwind
+            int puffs = fxl == 0 ? 3 : fxl == 2 ? 9 : 6;
+            for (int k = 0; k < puffs; k++) {
+                float ph = ((t * 0.2f + (float) k / puffs + b * 0.17f) % 1f);
+                float lean = ph * ph;
+                float px = sx + wxv * lean * size * 3.4f + (float) Math.sin(t * 0.7f + k) * size * 0.12f, py = sy + wyv * lean * size * 3.4f - ph * size * 1.4f;
+                view.glow(g, view.smoke, px, py, size * (0.6f + ph * 2f), Math.min(1, (1 - ph) * (dark ? 0.75f : 1.1f) * (0.5f + h * 0.5f)));
             }
-            // flames over the roof
-            int nf = 3 + (int) (h * 6);
+            // flames: tongues licking up and downwind, layered red, orange and a yellow-white heart
+            int nf = (fxl == 0 ? 3 : 5) + (int) (h * (fxl == 2 ? 18 : 11));
+            float ux = wxv * 0.55f, uy = -0.85f + wyv * 0.55f, ul = (float) Math.sqrt(ux * ux + uy * uy);
+            ux /= ul;
+            uy /= ul;
             for (int k = 0; k < nf; k++) {
-                float fx = sx + (Rng.unit(b, k, 1) - 0.5f) * size * 0.8f, fy = sy + (Rng.unit(b, k, 2) - 0.5f) * size * 0.8f;
-                float fl = 0.6f + 0.4f * (float) Math.sin(t * 9 + k * 1.7f + b);
-                float fr = size * 0.15f * fl * (0.5f + h);
-                g.color(0xD8E04010);
-                g.fillCircle(fx, fy, fr);
-                g.color(0xE8FF9020);
-                g.fillCircle(fx - wxv * fr * 0.2f, fy - fr * 0.3f, fr * 0.65f);
-                g.color(0xF0FFE070);
-                g.fillCircle(fx - wxv * fr * 0.3f, fy - fr * 0.45f, fr * 0.3f);
+                float fx = sx + (Rng.unit(b, k, 1) - 0.5f) * size * 0.85f, fy = sy + (Rng.unit(b, k, 2) - 0.5f) * size * 0.85f;
+                float fl = 0.6f + 0.4f * (float) Math.sin(t * 9 + k * 1.7f + b) * (float) Math.sin(t * 5.3f + k);
+                float fr = size * 0.065f * (0.6f + h * 0.7f) * (0.75f + 0.25f * fl) * (0.7f + 0.6f * Rng.unit(b, k, 3));
+                float len = fr * (1.3f + 1.2f * fl);
+                float sway = (float) Math.sin(t * 6 + k * 2.1f) * 0.35f;
+                float tx = ux - uy * sway, ty = uy + ux * sway;
+                tongue(g, fx, fy, fr, len, tx, ty, 0xB8C82A0C);
+                tongue(g, fx + tx * fr * 0.15f, fy + ty * fr * 0.15f, fr * 0.72f, len * 0.75f, tx, ty, 0xE8FF8A1C);
+                tongue(g, fx + tx * fr * 0.25f, fy + ty * fr * 0.25f, fr * 0.4f, len * 0.45f, tx, ty, 0xF4FFE89A);
             }
-            // embers
+            // embers carried up on the wind
             g.color(0xE0FFB040);
-            for (int k = 0; k < 4; k++) {
-                float ph = ((t * 0.6f + k * 0.25f + b * 0.31f) % 1f);
-                g.fillCircle(sx + wxv * ph * size * 1.6f + (Rng.unit(b, k, 5) - 0.5f) * size * 0.6f, sy + wyv * ph * size * 1.6f - ph * size * 0.8f, Math.max(1, 0.9f * dp) * (1 - ph));
+            int ne = fxl == 0 ? 2 : fxl == 2 ? 10 : 6;
+            for (int k = 0; k < ne; k++) {
+                float ph = ((t * 0.5f + (float) k / ne + b * 0.31f) % 1f);
+                float jit = (float) Math.sin(t * 4 + k * 3.1f) * size * 0.08f;
+                g.color(((int) ((1 - ph) * 230) << 24) | (ph < 0.5f ? 0xFFD060 : 0xFF7020));
+                g.fillCircle(sx + wxv * ph * size * 2f + (Rng.unit(b, k, 5) - 0.5f) * size * 0.7f + jit, sy + wyv * ph * size * 2f - ph * size * 1.1f, Math.max(1, 0.9f * dp) * (1.2f - ph));
             }
         }
+    }
+
+    private final float[] fp = new float[10];
+
+    /** A flame: a round base at (x, y) of radius r, drawn out to a point len away along (dx, dy). */
+    private void tongue(Gfx g, float x, float y, float r, float len, float dx, float dy, int color) {
+        g.color(color);
+        g.fillCircle(x, y, r);
+        float nx = -dy, ny = dx;
+        fp[0] = x + nx * r; fp[1] = y + ny * r;
+        fp[2] = x + dx * len * 0.55f + nx * r * 0.55f; fp[3] = y + dy * len * 0.55f + ny * r * 0.55f;
+        fp[4] = x + dx * len; fp[5] = y + dy * len;
+        fp[6] = x + dx * len * 0.55f - nx * r * 0.55f; fp[7] = y + dy * len * 0.55f - ny * r * 0.55f;
+        fp[8] = x - nx * r; fp[9] = y - ny * r;
+        g.fillPoly(fp, 5);
     }
 
     @Override

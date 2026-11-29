@@ -63,6 +63,8 @@ public final class ArtShot {
             }
             shot(w, view, ox + 20, oy + 20, 1.5f, out, pre + "showcase");
             shot(w, view, ox, oy, 0.5f, out, pre + "showcase_mid");
+            shot(w, view, ox - 140, oy + 150, 3.2f, out, pre + "people_close");
+            shot(w, view, ox + 140, oy + 150, 3.2f, out, pre + "people_close2");
             w.time = (23 - World.START_HOUR) * 60;
             shot(w, view, ox + 20, oy + 20, 1.5f, out, pre + "showcase_night");
             w.shutdown();
@@ -89,6 +91,7 @@ public final class ArtShot {
         }
         step(w, ox, oy, 120);
         shot(w, view, ox, oy, 1.4f, out, pre + "fight_close");
+        shot(w, view, ox + 60, oy + 20, 3.2f, out, pre + "fight_closest");
         shot(w, view, ox - 120, oy, 1.0f, out, pre + "fire");
         shot(w, view, ox, oy, 0.6f, out, pre + "fight_mid");
         w.time = (23 - World.START_HOUR) * 60 + w.time % 60;
