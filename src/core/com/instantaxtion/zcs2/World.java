@@ -79,6 +79,8 @@ public final class World {
     public final Survival surv;
     /** Helicopters, ambulances, checkpoints, corridors, rescues, aid, seizures, strains, flights (Services). */
     public final Services services;
+    /** What decisions cost and lead to (Stakes): a module only once a game is started with it (Actions.STAKES). */
+    public final Stakes stakes;
     /** Systems plugged in (updated, saved and drawn in this order). */
     public final List<Module> modules = new ArrayList<Module>();
     /** Strategic fast-forward: everything as numbers, ten game seconds a step. */
@@ -207,6 +209,7 @@ public final class World {
         modules.add(aai.module);
         modules.add(stats.rec); // reads the world, changes nothing: last
         surv = new Survival(this);
+        stakes = new Stakes(this);
         combat = new Combat(this);
         par = new Parallel(threads);
     }

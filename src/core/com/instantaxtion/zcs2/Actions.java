@@ -14,7 +14,7 @@ public final class Actions {
             WATCH = 25, ADD_PLAYER = 26, SWITCH_PLAYER = 27, GENERAL = 28, PRECINCT_CORDON = 29, PRECINCT_EVAC = 30,
             DEFENCE = 31, BUILD = 32, VEH_ORDER = 33, DRIVE = 34, POSSESS = 35, STANCE = 36, SQ_ORDER = 37, MOUNT = 38,
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
-            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52;
+            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52, DECIDE = 53, STAKES = 54;
 
     public static Object exec(World w, int kind, float[] f, int[] i, String s) {
         w.director.record(kind, f, i, s);
@@ -37,14 +37,33 @@ public final class Actions {
         e.f = f == null ? new float[0] : f;
         e.i = i == null ? new int[0] : i;
         e.s = s == null ? "" : s;
-        return apply(w, e);
+        boolean was = w.stakes.free;
+        w.stakes.free = true;
+        try {
+            return apply(w, e);
+        } finally {
+            w.stakes.free = was;
+        }
+    }
+
+    /** What a refused order gives back (what its verb's callers expect for "it didn't happen"). */
+    private static Object refusedResult(int kind) {
+        switch (kind) {
+            case STRIKE: case ARTILLERY: case BRIDGE: case FORM_ORDER: case ENGINEER: case DEFENCE: case CORRIDOR: return Boolean.FALSE;
+            case VEHICLE: return Integer.valueOf(-1);
+            default: return null;
+        }
     }
 
     /** Carries one event out. Returns what it made (a squad, a vehicle id...), or null. */
     public static Object apply(World w, Director.Event e) {
         float[] f = e.f;
         int[] i = e.i;
+        // with stakes, an order pays for itself first, and is refused if it can't (the refusal replays the same)
+        if (w.stakes.on && !w.stakes.pay(e)) return refusedResult(e.kind);
         switch (e.kind) {
+            case STAKES: w.stakes.enable(i.length > 0 ? i[0] : Stakes.NORMAL); return null;
+            case DECIDE: return i.length >= 2 ? w.stakes.decide(i[0], i[1], false) : Boolean.FALSE;
             case PAINT: return Tools.paintZombies(w, f[0], f[1], i[0], f[2], i[1]);
             case HORDE: Tools.paintHorde(w, f[0], f[1], i[0]); return null;
             case SQUAD: {
@@ -527,6 +546,16 @@ public final class Actions {
 
     public static void generalCommands(World w, boolean on) {
         exec(w, GENERAL, null, new int[]{on ? 1 : 0}, null);
+    }
+
+    /** The game is played with stakes at this difficulty (Stakes.EASY..HARD): at the start, before anything else. */
+    public static void stakes(World w, int difficulty) {
+        exec(w, STAKES, null, new int[]{difficulty}, null);
+    }
+
+    /** Answers the open decision card with choice opt. */
+    public static boolean decide(World w, int card, int opt) {
+        return Boolean.TRUE.equals(exec(w, DECIDE, null, new int[]{card, opt}, null));
     }
 
     public static void watch(World w) {
