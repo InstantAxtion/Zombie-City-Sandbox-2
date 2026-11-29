@@ -70,8 +70,10 @@ public final class Logistics extends Module {
             requestT = 30;
             // (at most two new long road trips planned a round: each is tens of milliseconds, and after the roads change
             // every depot asking at once made fast-forward steps of half a second; the rest ask again next round)
-            longTrips = 2;
+            longTrips = (int) w.rule("longTripsPerRound", 2);
             requests();
+            // (a national map: one long trip a second, those still waiting asking again in a few seconds, not in 30)
+            if (longTrips < 0 && w.rule("longTripsRetry", 0) > 0) requestT = w.rule("longTripsRetry", 0);
             longTrips = Integer.MAX_VALUE;
         }
         importT -= dt;
@@ -271,7 +273,10 @@ public final class Logistics extends Module {
             int b = r.roads.nearestNode(dst.x, dst.y, w.reach(1500));
             if (a < 0 || b < 0) return;
             if (!r.roads.routeReady(a, b)) {
-                if (longTrips <= 0) return;
+                if (longTrips <= 0) {
+                    longTrips = -1; // (someone was turned away)
+                    return;
+                }
                 longTrips--;
             }
             c.route = r.roads.route(a, b);

@@ -450,6 +450,7 @@ public final class World {
     }
 
     private void secondly(float dt) {
+        r.roads.l1Weight = rule("routeWeight", 1);
         boolean prof = partNs != null;
         if (prof && partNames.isEmpty()) {
             for (String s : new String[]{"sectors", "military", "strategic", "government"}) partNames.add(s);
