@@ -557,7 +557,7 @@ public final class WorldView {
         float lk = lean3d ? 0.0016f * rise : 0;
         float maxLean = 60 * rise;
         boolean detail = z > 0.45f;
-        nightNow = 1 - w.daylight();
+        nightNow = w != null ? 1 - w.daylight() : 0;
         // pass 0: soft shadows (the sun in the south-west... from the top left), pass 1: walls, pass 2: roofs
         for (int pass = 0; pass < 3; pass++) {
             for (int k = 0; k < n; k++) {
@@ -1781,10 +1781,10 @@ public final class WorldView {
             g.rotate(head);
             art.draw(g, style, variant, col, t.stripe, L, W, wreck, v.siren[i] && !wreck, vdTur[i], vdTread[i] * k, detail);
             g.restore();
-            if (lit) {
-                // tail lights, brighter as it stands (the brakes)
-                float r = v.state[i] == Vehicles.V_DRIVE && v.spd[i] > 5 ? 0.35f : 0.6f;
-                glow(g, glowRed, sx - hx * L * 0.52f, sy - hy * L * 0.52f, W * 1.3f, r);
+            if (lit && v.state[i] == Vehicles.V_DRIVE) {
+                // tail lights, brighter as it stands at a junction (the brakes)
+                float r = v.spd[i] > 5 ? 0.3f : 0.5f;
+                glow(g, glowRed, sx - hx * L * 0.5f, sy - hy * L * 0.5f, W * 0.9f, r);
             }
             if (v.siren[i] && !wreck) {
                 boolean on = ((int) (time * 6) & 1) == 0;
