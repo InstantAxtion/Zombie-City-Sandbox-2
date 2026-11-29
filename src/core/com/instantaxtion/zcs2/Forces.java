@@ -1189,12 +1189,19 @@ public final class Forces extends Module {
 
     private final float[] head = new float[6];
 
+    /** Formations show as symbols only below this zoom: closer in, their soldiers and vehicles are drawn true to size. */
+    static final float SYMBOL_ZOOM = 0.2f;
+
+    /** A formation symbol's size in px: a small NATO-style frame, about 11 dp wide. */
+    static float symbolSize(float dp) {
+        return 4.2f * dp;
+    }
+
     @Override
     public void draw(Gfx g, Camera cam, WorldView view) {
-        if (cam.zoom > 0.6f) return;
+        if (cam.zoom >= SYMBOL_ZOOM) return;
         float dp = cam.dp;
-        // a NATO-style frame, about 18 dp wide
-        float s = (cam.zoom < 0.08f ? 6.5f : 7.5f) * dp;
+        float s = symbolSize(dp);
         // the front: a line through formations holding near each other
         for (Formation a : formations) {
             if (!a.alive || a.state != HOLDING) continue;

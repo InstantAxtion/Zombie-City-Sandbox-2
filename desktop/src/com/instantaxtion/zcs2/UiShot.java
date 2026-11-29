@@ -69,6 +69,10 @@ public final class UiShot {
             peopleShots();
             return;
         }
+        if (a.length > 4 && a[4].equals("scale")) {
+            scaleShots();
+            return;
+        }
         if (a.length > 4 && a[4].equals("services")) {
             servicesShots();
             return;
@@ -1270,6 +1274,43 @@ public final class UiShot {
         int perched = 0;
         for (int i = 0; i < w.e.top; i++) if (w.aai.has(i) && (w.aai.bits[i] & ArmedAI.B_PERCHED) != 0) perched++;
         System.out.println("ok people: perched " + perched + ", drones " + w.aai.droneN);
+        w.shutdown();
+        System.exit(0);
+    }
+
+    /** People, army squads and traffic at close, mid and far zoom: are they drawn at their real size against the streets? */
+    static void scaleShots() throws Exception {
+        tap("new");
+        frames(2);
+        tap("mode:0");
+        frames(1);
+        tap("scen:1");
+        frames(1);
+        tap("start");
+        waitPlay();
+        World w = game.world();
+        game.speedIdx = 2;
+        frames(60);
+        float cx = game.cam.cx, cy = game.cam.cy;
+        Tools.placePeople(w, w.c.unit("civilian"), 40, cx - 120, cy + 80);
+        Tools.paintZombies(w, cx + 220, cy, 120, 80, -1);
+        Tools.placeTemplate(w, "rifle", cx, cy - 60);
+        Tools.placeTemplate(w, "mech", cx + 60, cy + 60);
+        Tools.placeTemplate(w, "swat", cx - 60, cy);
+        frames(80);
+        if (w.stakes.card != null) tap("dec:1");
+        frames(2);
+        game.paused = true;
+        game.hideUi = true;
+        float[] zs = {2.5f, 1.2f, 0.6f, 0.35f, 0.2f, 0.08f};
+        for (float z : zs) {
+            game.cam.cx = cx;
+            game.cam.cy = cy;
+            game.cam.zoom = z;
+            frames(3);
+            shot("S-zoom-" + z);
+        }
+        System.out.println("ok scale");
         w.shutdown();
         System.exit(0);
     }
