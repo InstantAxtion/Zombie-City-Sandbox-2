@@ -94,6 +94,11 @@ public final class Recovery extends Module {
         float peakShare = w.rule("sweepPeakShare", 0);
         if (peakShare > 0 && total > w.stats.peakZombies * peakShare) return;
         float rate = w.rule("sweepRate", 1);
+        // the last few nests: with everything else over, the whole effort comes down on them (a nest of a hundred in a
+        // street still with people in it held its own against the plain sweep for days, and whether a war was over by
+        // a day came down to it)
+        float focus = w.rule("sweepFocus", 0);
+        if (focus > 0 && total < focus) rate *= Math.min(6, focus / Math.max(1f, total));
         Sectors sec = w.sec;
         int killed = 0, nests = 0;
         float bx = -1, by = -1;

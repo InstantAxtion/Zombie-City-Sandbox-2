@@ -81,6 +81,23 @@ public final class Balance {
         r.army = w.stats.armedDeaths[Ents.SOLDIER];
         r.peak = w.stats.peakZombies;
         r.left = w.totalZombies();
+        if (System.getenv("DIAG") != null && r.result == ONGOING) {
+            // where the last of them are: counted in awake sectors, in sleeping ones, in hordes, walking; the infected
+            Sectors sec = w.sec;
+            long awake = 0, all = 0, inf = 0;
+            int nests = 0, big = 0;
+            for (int s = sec.idx.first(); s >= 0; s = sec.idx.next(s)) awake += sec.zIn[s];
+            for (int s = 0; s < sec.n; s++) {
+                all += sec.zIn[s];
+                inf += sec.inf[s];
+                if (sec.zIn[s] > 0) nests++;
+                if (sec.zIn[s] > 400) big++;
+            }
+            int hz = 0, hn = 0;
+            for (Strategic.Horde h : w.strat.hordes) if (h.alive) { hz += h.count; hn++; }
+            System.out.printf("seed %d left %d: in awake sectors %d, in all sectors %d (%d nests, %d over 400), %d hordes of %d, walking %d, infected %d%n",
+                    seed, r.left, awake, all, nests, big, hn, hz, w.sp.zCount, inf);
+        }
         w.shutdown();
         return r;
     }
