@@ -180,6 +180,7 @@ public final class Roles extends Module {
             return new float[]{p[0], p[1], 0.8f};
         }
         if (k == 0 && w.playerAlive()) return new float[]{w.playerX(), w.playerY(), 1.2f};
+        if (r == BASE && w.base.enabled) return new float[]{w.base.cx, w.base.cy, 0.62f};
         Region.Settlement c = w.r.city();
         return new float[]{c.cx * 16f, c.cy * 16f, 0.08f};
     }

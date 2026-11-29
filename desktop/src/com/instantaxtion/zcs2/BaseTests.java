@@ -111,7 +111,7 @@ final class BaseTests {
             throughWave(w);
             if (log) System.out.println("  wave " + b.wave + (b.nightWave ? " night" : " day") + " size " + b.waveSize + " held=" + b.wavesHeld
                     + " defenders " + b.defenders + " people " + b.people + " supplies " + b.supplies + " lost " + (b.defendersLost + b.peopleLost)
-                    + " ended=" + w.ended + " t=" + (int) b.waveT);
+                    + " kills " + b.kills + " ended=" + w.ended + " t=" + (int) b.waveT);
         }
         return b.wavesHeld;
     }

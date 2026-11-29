@@ -29,7 +29,7 @@ public final class Base extends Module {
     static final float SPAWN_OUT = 560, SPAWN_SECONDS = 30;
     /** A scavenging trip, game seconds. */
     static final float TRIP = 100;
-    public static final int ARM_COST = 20, WAVES_DEFAULT = 10;
+    public static final int ARM_COST = 30, WAVES_DEFAULT = 10;
 
     // ------------------------------------------------------------------ the places
 
@@ -345,7 +345,7 @@ public final class Base extends Module {
 
     /** How many come in wave n (by day): grows faster than linearly. */
     public static int waveSizeFor(int n, int difficulty, boolean night) {
-        float s = 8 + 4.5f * n + 0.45f * n * n;
+        float s = 10 + 5 * n + 0.9f * n * n;
         s *= difficulty == 0 ? 0.7f : difficulty == 2 ? 1.35f : 1;
         if (night) s *= 1.3f;
         return Math.max(4, Math.round(s));
@@ -353,16 +353,16 @@ public final class Base extends Module {
 
     /** The kind of the k-th of wave n's dead: walkers at first, then runners, dogs, brutes, the armoured and giants. */
     Content.ZType typeFor(int n, int k, int size, boolean night) {
-        int giants = n >= 7 ? 1 + (n - 7) / 3 : 0;
-        int brutes = n >= 4 ? (n - 2) / 2 : 0;
-        int dogs = n >= 3 ? 2 + n / 2 : 0;
+        int giants = n >= 6 ? 1 + (n - 6) / 2 : 0;
+        int brutes = n >= 3 ? (n - 1) / 2 + (night ? 1 : 0) : 0;
+        int dogs = n >= 3 ? 3 + n / 2 : 0;
         String id;
         if (k < giants) id = "giant";
         else if (k < giants + brutes) id = "brute";
         else if (k < giants + brutes + dogs) id = "dog";
         else {
             float r = Rng.unit(w.seed, n * 4099L + k, 77);
-            float runners = Math.min(0.35f, 0.05f * (n - 1)) + (night ? 0.1f : 0);
+            float runners = Math.min(0.4f, 0.06f * (n - 1)) + (night ? 0.12f : 0);
             float armoured = n >= 6 ? 0.1f : 0, bruisers = n >= 5 ? 0.08f : 0;
             id = r < runners ? "runner" : r < runners + armoured ? "armoured" : r < runners + armoured + bruisers ? "bruiser" : "walker";
         }
@@ -443,7 +443,7 @@ public final class Base extends Module {
         wN = 0;
         lostAtWave = defendersLost + peopleLost;
         gates(true);
-        String kinds = wave >= 7 ? ", giants among them" : wave >= 4 ? ", brutes among them" : wave >= 3 ? ", dogs among them" : wave >= 2 ? ", runners among them" : "";
+        String kinds = wave >= 6 ? ", giants among them" : wave >= 3 ? ", brutes and dogs among them" : wave >= 2 ? ", runners among them" : "";
         tell("Wave " + wave + (nightWave ? " in the dark" : "") + ": " + waveSize + " zombies from the " + fromWhere() + kinds);
         w.news.headline("Wave " + wave + ": " + waveSize + " zombies from the " + fromWhere(), cx, cy);
     }
@@ -452,7 +452,7 @@ public final class Base extends Module {
         wavesHeld = wave;
         int lost = defendersLost + peopleLost - lostAtWave;
         history.add(new int[]{wave, waveSize, lost, nightWave ? 1 : 0});
-        int salvage = 25 + 5 * wave;
+        int salvage = 15 + 3 * wave;
         supplies += salvage;
         // survivors who saw the fight from afar make for the base
         int come = Rng.hashInt(w.seed, wave, 61, 4) + (wave % 3 == 0 ? 1 : 0);
@@ -616,12 +616,12 @@ public final class Base extends Module {
             teams.remove(k);
             // what they found, and who didn't come back: the further out and the later, the worse
             float dist = (float) Math.sqrt((t.x - cx) * (t.x - cx) + (t.y - cy) * (t.y - cy));
-            float risk = 0.05f + 0.012f * wave + dist / 12000f + (w.night() ? 0.08f : 0);
+            float risk = 0.06f + 0.015f * wave + dist / 12000f + (w.night() ? 0.08f : 0);
             int lost = 0;
             for (int j = 0; j < t.n; j++) if (Rng.unit(w.seed, t.id * 31L + j, 81) < risk) lost++;
             int found = 0;
             float dry = 1f / (1 + t.id * 0.06f);
-            for (int j = 0; j < t.n - lost; j++) found += (int) ((14 + Rng.unit(w.seed, t.id * 31L + j, 82) * 18) * dry);
+            for (int j = 0; j < t.n - lost; j++) found += (int) ((10 + Rng.unit(w.seed, t.id * 31L + j, 82) * 14) * dry);
             people += t.n - lost;
             peopleLost += lost;
             teamsLost += lost;
