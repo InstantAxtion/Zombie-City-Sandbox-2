@@ -6,7 +6,7 @@ import javax.imageio.ImageIO;
 
 /**
  * Draws the launcher icons and the store's icon and feature graphic, from code (no image editor, no library):
- * a zombie's hand rising in front of a dark city skyline under a blood-red moon.
+ * a zombie's hand, black against a huge amber moon, rising in front of a dark skyline under a blood-red sky.
  *
  * <pre>
  *   javac -d build/icongen tools/IconGen.java &amp;&amp; java -cp build/icongen IconGen      (from the repository root)
@@ -125,110 +125,110 @@ public class IconGen {
 
     // ------------------------------------------------------------------ the picture
 
-    static final Color SKY_TOP = new Color(0x0B0F1E), SKY_LOW = new Color(0x4A0F14), MOON = new Color(0xD8322A),
-            CITY = new Color(0x07090F), CITY_FAR = new Color(0x1A1420), WINDOW = new Color(0xFFC861);
+    static final Color SKY_TOP = new Color(0x0A0D12), SKY_LOW = new Color(0x5A0C12), MOON = new Color(0xF2A23A),
+            MOON_HI = new Color(0xFFF0C8), CITY = new Color(0x050608), CITY_FAR = new Color(0x2A0E16), WINDOW = new Color(0xFFB040),
+            HAND = new Color(0x0C0F0E), RIM = new Color(0xFFD27A);
+
+    /** The moon's middle and radius, in the 108-unit square: big, so the hand stands black against it. */
+    static final float MX = 54, MY = 47, MR = 27;
 
     static void background(Graphics2D g) {
-        g.setPaint(new GradientPaint(0, 0, SKY_TOP, 0, 84, SKY_LOW));
+        // a blood-red night, darkest at the edges (the game's own night colour there)
+        g.setPaint(new RadialGradientPaint(new Point2D.Float(MX, MY + 6), 70, new float[]{0, 0.55f, 1},
+                new Color[]{new Color(0x8A1A1C), new Color(0x3A0A12), SKY_TOP}));
         g.fill(new Rectangle2D.Float(-1, -1, 110, 110));
-        // the moon, with a glow
-        g.setPaint(new RadialGradientPaint(new Point2D.Float(70, 34), 36, new float[]{0.4f, 1},
-                new Color[]{new Color(0xD8, 0x32, 0x2A, 90), new Color(0xD8, 0x32, 0x2A, 0)}));
-        g.fill(new Ellipse2D.Float(34, -2, 72, 72));
-        g.setPaint(new RadialGradientPaint(new Point2D.Float(66, 30), 17, new float[]{0, 1}, new Color[]{new Color(0xF0583C), MOON}));
-        g.fill(new Ellipse2D.Float(55, 19, 30, 30));
-        g.setColor(new Color(0x9E1F1C));
-        g.fill(new Ellipse2D.Float(62, 27, 6, 5));
-        g.fill(new Ellipse2D.Float(73, 36, 4, 4));
-        g.fill(new Ellipse2D.Float(68, 40, 3, 2.5f));
-        // far towers, lit faintly by the moon
+        // the moon's halo
+        g.setPaint(new RadialGradientPaint(new Point2D.Float(MX, MY), MR * 1.7f, new float[]{0.55f, 1},
+                new Color[]{new Color(0xF2, 0xA2, 0x3A, 120), new Color(0xF2, 0xA2, 0x3A, 0)}));
+        g.fill(new Ellipse2D.Float(MX - MR * 1.7f, MY - MR * 1.7f, MR * 3.4f, MR * 3.4f));
+        // the moon: a hot pale middle going amber at the rim, a few seas
+        g.setPaint(new RadialGradientPaint(new Point2D.Float(MX - 7, MY - 8), MR * 1.25f, new float[]{0, 0.6f, 1},
+                new Color[]{MOON_HI, new Color(0xF8C870), MOON}));
+        g.fill(new Ellipse2D.Float(MX - MR, MY - MR, MR * 2, MR * 2));
+        g.setColor(new Color(0xD88A30));
+        g.fill(new Ellipse2D.Float(MX + 6, MY - 16, 9, 7));
+        g.fill(new Ellipse2D.Float(MX + 12, MY - 4, 6, 6));
+        g.fill(new Ellipse2D.Float(MX - 18, MY - 6, 7, 5));
+        g.setColor(new Color(0xE69A40));
+        g.fill(new Ellipse2D.Float(MX - 10, MY - 19, 5, 4));
+        // far towers, dark red against the sky, then the near skyline in black
         g.setColor(CITY_FAR);
-        float[][] far = {{14, 58, 7}, {22, 52, 6}, {30, 60, 8}, {41, 49, 7}, {52, 56, 6}, {60, 46, 8}, {70, 54, 7}, {79, 50, 6}, {87, 57, 8}};
+        float[][] far = {{6, 64, 7}, {14, 58, 6}, {21, 66, 8}, {30, 55, 7}, {70, 57, 7}, {78, 62, 6}, {85, 54, 8}, {94, 63, 8}};
         for (float[] b : far) g.fill(new Rectangle2D.Float(b[0], b[1], b[2], 70));
-        // the near skyline
         g.setColor(CITY);
-        float[][] near = {{-2, 72, 12}, {9, 64, 9}, {17, 69, 8}, {24, 58, 8}, {31, 66, 10}, {66, 62, 9}, {74, 56, 9}, {82, 66, 8}, {89, 60, 10}, {98, 70, 12}};
+        float[][] near = {{-2, 76, 12}, {9, 68, 9}, {17, 73, 8}, {24, 63, 9}, {32, 70, 9}, {67, 67, 9}, {75, 61, 9}, {83, 70, 8}, {90, 64, 10}, {99, 74, 12}};
         for (float[] b : near) g.fill(new Rectangle2D.Float(b[0], b[1], b[2], 60));
-        g.fill(new Rectangle2D.Float(-2, 80, 112, 30));
-        // an antenna
-        g.fill(new Rectangle2D.Float(77.8f, 48, 1.2f, 9));
+        g.fill(new Rectangle2D.Float(-2, 84, 112, 30));
+        g.fill(new Rectangle2D.Float(28.2f, 55, 1.2f, 9));
+        g.fill(new Rectangle2D.Float(79.2f, 52, 1.2f, 10));
         // a few lit windows (most of the city has lost its power)
         g.setColor(WINDOW);
-        float[][] win = {{11, 67}, {26, 61}, {26, 65}, {34, 70}, {68, 66}, {76, 60}, {91, 64}, {91, 69}, {84, 70}};
+        float[][] win = {{11, 71}, {26, 66}, {26, 70}, {35, 74}, {69, 71}, {77, 64}, {92, 68}, {92, 73}, {85, 74}};
         for (float[] w : win) g.fill(new Rectangle2D.Float(w[0], w[1], 1.6f, 1.8f));
         // a red haze over the street
-        g.setPaint(new GradientPaint(0, 76, new Color(0x60, 0x10, 0x10, 0), 0, 96, new Color(0x60, 0x10, 0x10, 120)));
-        g.fill(new Rectangle2D.Float(-1, 76, 110, 34));
+        g.setPaint(new GradientPaint(0, 78, new Color(0x70, 0x10, 0x10, 0), 0, 100, new Color(0x70, 0x10, 0x10, 130)));
+        g.fill(new Rectangle2D.Float(-1, 78, 110, 32));
     }
 
-    /** The hand: a rotted palm, four spread fingers and a thumb, a torn sleeve, rising from the ground. */
+    /** The hand: four spread clawed fingers and a thumb, a torn sleeve, black against the moon with a rim of its light. */
     static void hand(Graphics2D g) {
         AffineTransform keep = g.getTransform();
-        g.translate(54, 56);
-        g.rotate(Math.toRadians(-6));
+        g.translate(54, 57);
+        g.rotate(Math.toRadians(-8));
         Area hand = new Area(new RoundRectangle2D.Float(-12, -6, 24, 22, 9, 9));
         // fingers: x at the knuckle, length, angle (deg), width
-        float[][] fingers = {{-9.2f, 15, -16, 5.2f}, {-3.2f, 19, -5, 5.6f}, {2.8f, 18, 4, 5.6f}, {8.4f, 14, 15, 5f}};
+        float[][] fingers = {{-9.2f, 15, -20, 5.2f}, {-3.2f, 20, -7, 5.6f}, {2.8f, 19, 5, 5.6f}, {8.4f, 15, 18, 5f}};
         for (float[] f : fingers) hand.add(finger(f[0], -4, f[1], f[2], f[3]));
-        hand.add(finger(-11, 7, 12, -62, 5.6f)); // the thumb
-        // the wrist and a ragged sleeve below
+        hand.add(finger(-11, 7, 12, -64, 5.6f)); // the thumb
         hand.add(new Area(new Rectangle2D.Float(-9, 10, 18, 30)));
-        // shadow first, then the hand, then its shading
-        g.setColor(new Color(0, 0, 0, 110));
-        g.fill(AffineTransform.getTranslateInstance(1.6, 1.6).createTransformedShape(hand));
-        g.setPaint(new GradientPaint(-12, -20, new Color(0xA8C08A), 12, 20, new Color(0x5C7448)));
-        g.fill(hand);
-        // creases and rot
-        g.setColor(new Color(0x3E5232));
-        g.setStroke(new BasicStroke(1.1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.draw(new QuadCurve2D.Float(-7, 4, -1, 7, 6, 2));
-        g.draw(new QuadCurve2D.Float(-5, 9, 0, 11, 5, 8));
-        g.setColor(new Color(0x7A1E1A));
-        g.fill(new Ellipse2D.Float(3, 3, 5, 4));
-        g.fill(new Ellipse2D.Float(-3.5f, -15, 2.6f, 3));
-        // the sleeve: torn cloth over the wrist
         Path2D sleeve = new Path2D.Float();
-        sleeve.moveTo(-12, 40);
-        sleeve.lineTo(-12, 18);
-        sleeve.lineTo(-8, 21);
-        sleeve.lineTo(-5, 17);
+        sleeve.moveTo(-12.5, 42);
+        sleeve.lineTo(-12.5, 18);
+        sleeve.lineTo(-8, 21.5);
+        sleeve.lineTo(-5, 16.5);
         sleeve.lineTo(-1, 21);
-        sleeve.lineTo(3, 17.5);
-        sleeve.lineTo(6, 21);
-        sleeve.lineTo(9, 17);
-        sleeve.lineTo(12, 20);
-        sleeve.lineTo(12, 40);
+        sleeve.lineTo(3, 17);
+        sleeve.lineTo(6, 21.5);
+        sleeve.lineTo(9, 16.5);
+        sleeve.lineTo(12.5, 20);
+        sleeve.lineTo(12.5, 42);
         sleeve.closePath();
-        g.setColor(new Color(0x2B3550));
-        g.fill(sleeve);
-        g.setColor(new Color(0x1A2034));
+        Area all = new Area(hand);
+        all.add(new Area(sleeve));
+        // the rim: the moon's light on its upper left edge, then the silhouette over it
+        g.setColor(RIM);
+        g.fill(AffineTransform.getTranslateInstance(-0.9, -0.9).createTransformedShape(all));
+        g.setColor(HAND);
+        g.fill(AffineTransform.getTranslateInstance(0.35, 0.35).createTransformedShape(all));
+        // a little of the rot showing in the dark: sinew lines and a wound
+        g.setColor(new Color(0x2A3426));
+        g.setStroke(new BasicStroke(0.9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(new QuadCurve2D.Float(-7, 4, -1, 7, 6, 2));
+        g.setColor(new Color(0x8A1410));
+        g.fill(new Ellipse2D.Float(3, 3, 4.5f, 3.6f));
+        g.setColor(new Color(0x1C2230));
         g.setStroke(new BasicStroke(0.9f));
-        g.draw(new Line2D.Float(-6, 24, -7, 34));
-        g.draw(new Line2D.Float(4, 23, 5, 33));
-        // the outline that keeps it readable at 48 dp
-        g.setColor(new Color(0x10140C));
-        g.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.draw(hand);
-        g.draw(sleeve);
+        g.draw(new Line2D.Float(-6, 25, -7, 36));
+        g.draw(new Line2D.Float(4, 24, 5, 35));
         g.setTransform(keep);
         // broken ground where it comes up
         g.setColor(CITY);
         Path2D ground = new Path2D.Float();
-        ground.moveTo(30, 110);
-        ground.lineTo(30, 92);
-        ground.lineTo(37, 89);
-        ground.lineTo(43, 91);
+        ground.moveTo(28, 110);
+        ground.lineTo(28, 93);
+        ground.lineTo(36, 89.5);
+        ground.lineTo(43, 91.5);
         ground.lineTo(49, 87.5);
         ground.lineTo(56, 90);
-        ground.lineTo(63, 87);
-        ground.lineTo(70, 91);
-        ground.lineTo(78, 92);
-        ground.lineTo(78, 110);
+        ground.lineTo(63, 86.5);
+        ground.lineTo(71, 91);
+        ground.lineTo(80, 93);
+        ground.lineTo(80, 110);
         ground.closePath();
         g.fill(ground);
-        g.setColor(new Color(0x3A2A28));
-        g.fill(new Polygon(new int[]{38, 43, 41}, new int[]{90, 87, 92}, 3));
-        g.fill(new Polygon(new int[]{64, 69, 66}, new int[]{88, 86, 91}, 3));
+        g.setColor(new Color(0x5A1A16));
+        g.fill(new Polygon(new int[]{37, 43, 40}, new int[]{90, 87, 92}, 3));
+        g.fill(new Polygon(new int[]{64, 70, 67}, new int[]{87, 85, 90}, 3));
     }
 
     /** A finger from its knuckle (x, y), up and leaning by deg, with a rounded tip and a bent last joint. */
@@ -258,11 +258,11 @@ public class IconGen {
         g.setPaint(new GradientPaint(0, 0, SKY_TOP, 0, h, SKY_LOW));
         g.fillRect(0, 0, w, h);
         java.util.Random rnd = new java.util.Random(7);
-        g.setPaint(new RadialGradientPaint(new Point2D.Float(800, 150), 250, new float[]{0.35f, 1},
-                new Color[]{new Color(0xD8, 0x32, 0x2A, 90), new Color(0xD8, 0x32, 0x2A, 0)}));
-        g.fill(new Ellipse2D.Float(550, -100, 500, 500));
-        g.setPaint(new RadialGradientPaint(new Point2D.Float(780, 130), 100, new float[]{0, 1}, new Color[]{new Color(0xF0583C), MOON}));
-        g.fill(new Ellipse2D.Float(710, 60, 180, 180));
+        g.setPaint(new RadialGradientPaint(new Point2D.Float(810, 190), 300, new float[]{0.4f, 1},
+                new Color[]{new Color(0xF2, 0xA2, 0x3A, 110), new Color(0xF2, 0xA2, 0x3A, 0)}));
+        g.fill(new Ellipse2D.Float(510, -110, 600, 600));
+        g.setPaint(new RadialGradientPaint(new Point2D.Float(780, 150), 170, new float[]{0, 0.6f, 1}, new Color[]{MOON_HI, new Color(0xF8C870), MOON}));
+        g.fill(new Ellipse2D.Float(680, 60, 260, 260));
         g.setColor(CITY_FAR);
         for (int x = -10; x < w; ) {
             int bw = 26 + rnd.nextInt(40), bh = 120 + rnd.nextInt(150);
@@ -290,7 +290,7 @@ public class IconGen {
         g.setTransform(keep);
         // the title
         g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 92));
-        drawHalo(g, "ZOMBIE CITY", 60, 200, new Color(0xE0453A));
+        drawHalo(g, "ZOMBIE CITY", 60, 200, new Color(0xF2A23A));
         g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 64));
         drawHalo(g, "SANDBOX 2", 64, 280, Color.WHITE);
         g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 34));
