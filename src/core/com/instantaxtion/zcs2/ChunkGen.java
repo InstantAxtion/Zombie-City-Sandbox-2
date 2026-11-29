@@ -452,7 +452,7 @@ public final class ChunkGen {
                 boolean hw = g.ekind[e] == RoadGraph.HIGHWAY;
                 draw(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e], hw ? 2 : 1);
                 if (hw) draw(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e] + 16, 8); // its verge
-                else if (g.ehalf[e] <= 24) { // a cul-de-sac's turning circle
+                else if (g.ehalf[e] <= 40) { // a cul-de-sac's turning circle
                     if (bulb(n, g.ea[e])) drawCapsule(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.ea[e]], g.ny[g.ea[e]], BULB, 1);
                     if (bulb(n, g.eb[e])) drawCapsule(g.nx[g.eb[e]], g.ny[g.eb[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], BULB, 1);
                 }

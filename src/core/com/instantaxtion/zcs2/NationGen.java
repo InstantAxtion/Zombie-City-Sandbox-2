@@ -1315,17 +1315,49 @@ public final class NationGen {
         float fx = (X - sx * Nation.SECT) / (float) Nation.SECT, fy = (Y - sy * Nation.SECT) / (float) Nation.SECT;
         float a = cornerAmp(sx, sy), b = cornerAmp(sx + 1, sy), c = cornerAmp(sx, sy + 1), d = cornerAmp(sx + 1, sy + 1);
         if (a == 0 && b == 0 && c == 0 && d == 0) return 0;
+        // smoothstep across the sector, so the bend's strength has no kink at a sector's edge
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
         float top = a + (b - a) * fx, bot = c + (d - c) * fx;
-        return top + (bot - top) * fy;
+        float amp = top + (bot - top) * fy;
+        if (amp <= 0 || pinned.size() == 0) return amp;
+        // fading out towards a facility block's straight streets, so the curve eases into them without a kink
+        boolean any = false;
+        for (int j = -1; j <= 1 && !any; j++)
+            for (int i = -1; i <= 1 && !any; i++) {
+                int qx = sx + i, qy = sy + j;
+                any = qx >= 0 && qy >= 0 && qx < SW && qy < SW && reserved[qy * SW + qx] > 0;
+            }
+        if (!any) return amp;
+        float near = 48;
+        int bx = X - X % Nation.STREET, by = Y - Y % Nation.STREET;
+        for (int j = -48; j <= 64; j += Nation.STREET)
+            for (int i = -48; i <= 64; i += Nation.STREET) {
+                int px = bx + i, py = by + j;
+                if (pinned.get(latKey(px, py)) < 0) continue;
+                near = Math.min(near, (float) Math.sqrt((px - X) * (px - X) + (py - Y) * (py - Y)));
+            }
+        float t = near / 48;
+        return amp * t * t * (3 - 2 * t);
     }
 
     /** Where lattice point (X, Y) (tiles) really lies: bent by a smooth field, so streets curve and blocks go irregular. */
     private float[] warp(int X, int Y) {
         float a = ampAt(X, Y);
         if (a == 0) return new float[]{X, Y};
-        float dx = nWarpX.value(X / 61f, Y / 61f) * 15 + nWarpX.value(X / 21f + 50, Y / 21f) * 4.5f;
-        float dy = nWarpY.value(X / 61f, Y / 61f) * 15 + nWarpY.value(X / 21f + 50, Y / 21f) * 4.5f;
+        // one slow field (a wavelength of about 450 m): streets bend in long, gentle arcs, neighbours bend together,
+        // and crossings stay near square; no small-scale wobble
+        float dx = nWarpX.value(X / 115f, Y / 115f) * 20;
+        float dy = nWarpY.value(X / 115f, Y / 115f) * 20;
+        // the arterials (every 768 m) stay straight: across one the bend fades to nothing, easing in over 256 m
+        dx *= ease(Math.min(X % Nation.ARTERIAL, Nation.ARTERIAL - X % Nation.ARTERIAL) / 64f);
+        dy *= ease(Math.min(Y % Nation.ARTERIAL, Nation.ARTERIAL - Y % Nation.ARTERIAL) / 64f);
         return new float[]{X + dx * a, Y + dy * a};
+    }
+
+    private static float ease(float t) {
+        t = Math.min(1, t);
+        return t * t * (3 - 2 * t);
     }
 
     // candidate lattice segments: xa, ya, xb, yb, settlement, flags
@@ -1527,7 +1559,7 @@ public final class NationGen {
         }
     }
 
-    /** A lattice street from a to b: straight on the grid, or bent through extra junctions every 8 tiles where it curves. */
+    /** A lattice street from a to b: straight on the grid, or bent through extra junctions every 4 tiles where it curves. */
     private void segment(int xa, int ya, int xb, int yb, int set, boolean avenue, boolean wet) {
         boolean horiz = ya == yb;
         int line = horiz ? ya : xa;
@@ -1537,17 +1569,17 @@ public final class NationGen {
         float aa = ampAt(xa, ya), ab = ampAt(xb, yb);
         // in a curving suburb an avenue that isn't an arterial is as narrow as its streets
         if (avenue && line % Nation.ARTERIAL != 0 && aa > 0.5f && ab > 0.5f) half = 1.5f * 16;
-        int len = horiz ? xb - xa : yb - ya, steps = len / 8;
+        int len = horiz ? xb - xa : yb - ya, steps = len / 4;
         if (wet || steps < 2 || (aa == 0 && ab == 0 && ampAt((xa + xb) / 2, (ya + yb) / 2) == 0)) {
             int e = roads.addEdge(na, nb, kind, half);
             if (e >= 0) roads.ebridge[e] = wet;
             return;
         }
-        // the bent points, then only those the street needs to follow its curve within 0.6 of a tile
+        // the bent points, then only those the street needs to follow its curve within 0.15 of a tile
         float[] px = new float[steps + 1], py = new float[steps + 1];
         for (int i = 0; i <= steps; i++) {
             float[] p = i == 0 ? new float[]{(roads.nx[na] - 8) / 16, (roads.ny[na] - 8) / 16} : i == steps
-                    ? new float[]{(roads.nx[nb] - 8) / 16, (roads.ny[nb] - 8) / 16} : warp(horiz ? xa + i * 8 : xa, horiz ? ya : ya + i * 8);
+                    ? new float[]{(roads.nx[nb] - 8) / 16, (roads.ny[nb] - 8) / 16} : warp(horiz ? xa + i * 4 : xa, horiz ? ya : ya + i * 4);
             px[i] = p[0];
             py[i] = p[1];
         }
@@ -1562,13 +1594,13 @@ public final class NationGen {
         }
     }
 
-    /** True if every point between i and j lies within 0.6 tiles of the chord from i to j. */
+    /** True if every point between i and j lies within 0.15 of a tile of the chord from i to j. */
     private static boolean fits(float[] px, float[] py, int i, int j) {
         float ax = px[i], ay = py[i], dx = px[j] - ax, dy = py[j] - ay, l2 = dx * dx + dy * dy;
         if (l2 <= 0) return true;
         for (int k = i + 1; k < j; k++) {
             float cr = (px[k] - ax) * dy - (py[k] - ay) * dx;
-            if (cr * cr > 0.36f * l2) return false;
+            if (cr * cr > 0.0225f * l2) return false; // (within 0.15 of a tile: each drawn piece turns very little)
         }
         return true;
     }
