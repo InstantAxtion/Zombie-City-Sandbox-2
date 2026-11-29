@@ -349,7 +349,7 @@ public final class Forces extends Module {
     /** Along the railway at train speed; at the end, on by road. A cut line (a blown bridge) puts them off early. */
     private void rail(Formation f, float dt) {
         RoadGraph g = w.r.rails;
-        float budget = w.rule("trainSpeed", 90) * dt;
+        float budget = w.streetCap(w.rule("trainSpeed", 90), f.hq.x, f.hq.y, false) * dt;
         boolean cut = false;
         while (budget > 0 && f.route != null && f.ri < f.route.length - 1) {
             int nn = f.route[f.ri + 1];
@@ -399,7 +399,7 @@ public final class Forces extends Module {
         float speed = w.rule("formationSpeed", f.t.speed), tactical = w.rule("formationTactical", 0);
         // (a national map: with the dead about, across country at a fighting pace, not a road march)
         if (tactical > 0 && contact(f)) speed = Math.min(speed, tactical);
-        float budget = speed * dt * (w.weather.zombieSpeed() < 1 ? 0.85f : 1);
+        float budget = w.streetCap(speed, f.hq.x, f.hq.y, false) * dt * (w.weather.zombieSpeed() < 1 ? 0.85f : 1);
         while (budget > 0 && f.route != null && f.ri < f.route.length - 1) {
             int nn = f.route[f.ri + 1];
             int e = g.edgeBetween(f.route[f.ri], nn);

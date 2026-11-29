@@ -1338,7 +1338,7 @@ public final class Services extends Module {
         RoadGraph g = w.r.roads;
         for (int k = aid.size() - 1; k >= 0; k--) {
             Aid a = aid.get(k);
-            float budget = speed * dt;
+            float budget = w.streetCap(speed, a.x, a.y, false) * dt;
             while (budget > 0 && a.ri < a.route.length) {
                 int n = a.route[a.ri];
                 float dx = g.nx[n] - a.x, dy = g.ny[n] - a.y, d = (float) Math.sqrt(dx * dx + dy * dy);

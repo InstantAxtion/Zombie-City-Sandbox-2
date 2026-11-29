@@ -438,7 +438,7 @@ public final class Strategic {
                 continue;
             }
             float dx = gx - h.x, dy = gy - h.y, d = (float) Math.sqrt(dx * dx + dy * dy) + 0.01f;
-            float speed = w.rule("hordeSpeed", 11) * dt * w.weather.zombieSpeed();
+            float speed = w.streetCap(w.rule("hordeSpeed", 11), h.x, h.y, true) * dt * w.weather.zombieSpeed();
             h.x += dx / d * Math.min(d, speed);
             h.y += dy / d * Math.min(d, speed);
         }
@@ -964,7 +964,7 @@ public final class Strategic {
                     w.news.count("turnHome:" + c.from, "A refugee column turns round and heads home to " + home.name + "|%d more refugee column{s} turned round for home", 1, c.x, c.y);
                 }
             }
-            float budget = w.rule(c.car ? "refugeeCarSpeed" : "refugeeSpeed", 28) * dt; // px per second: on foot, or cars and buses
+            float budget = w.streetCap(w.rule(c.car ? "refugeeCarSpeed" : "refugeeSpeed", 28), c.x, c.y, !c.car) * dt; // px per second: on foot, or cars and buses
             while (budget > 0 && c.ri < c.route.length - 1) {
                 int nn = c.route[c.ri + 1];
                 int e = g.edgeBetween(c.route[c.ri], nn);

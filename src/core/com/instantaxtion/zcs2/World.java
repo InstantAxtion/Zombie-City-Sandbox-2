@@ -376,6 +376,20 @@ public final class World {
      * A search radius (px) for the nearest road junction, railway station or airfield to a formation, convoy or
      * airlift, scaled by the reachScale rule (1 on today's maps; national maps have far fewer roads in the fields).
      */
+    /**
+     * A national mover's speed (px a game second) where it is: on streets simulated in detail (an active chunk, at
+     * 1x) no faster than the traffic there, streetSpeed for vehicles and trains, streetWalk on foot; elsewhere, and in
+     * fast-forward, its own (a km/h rule against the game clock: a 30 km/h convoy is 2,000 px a second, twenty times
+     * a car in the street beside it). The time lost in the streets isn't made up: a few hundred metres at street speed
+     * on a trip of tens of km. 0 rules (today's maps): always its own.
+     */
+    public float streetCap(float speed, float x, float y, boolean onFoot) {
+        if (strategic) return speed;
+        float cap = rule(onFoot ? "streetWalk" : "streetSpeed", 0);
+        if (cap <= 0 || speed <= cap || !act.activePx(x, y)) return speed;
+        return cap;
+    }
+
     public float reach(float px) {
         return px * rule("reachScale", 1);
     }
