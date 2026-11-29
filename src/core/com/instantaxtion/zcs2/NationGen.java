@@ -418,7 +418,7 @@ public final class NationGen {
 
     private boolean clearOf(float x, float y, float rad, int upTo) {
         for (int j = 0; j < upTo; j++) {
-            float dx = x - isl[j * 3], dy = y - isl[j * 3 + 1], min = rad + isl[j * 3 + 2] + 0.02f * CW;
+            float dx = x - isl[j * 3], dy = y - isl[j * 3 + 1], min = archipelago ? (rad + isl[j * 3 + 2]) * 1.2f + 0.035f * CW : rad + isl[j * 3 + 2] + 0.02f * CW; // (headlands and the warp reach past the radius: a strait between islands)
             if (dx * dx + dy * dy < min * min) return false;
         }
         return true;
