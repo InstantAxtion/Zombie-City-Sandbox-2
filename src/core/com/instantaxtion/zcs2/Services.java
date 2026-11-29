@@ -1522,7 +1522,8 @@ public final class Services extends Module {
         departHead = Rng.unit(w.seed, flightsOut, 31) * 6.283f;
         // the bitten among the passengers: as many as their share of the people round the airport's city
         float inf = 0;
-        for (int s = w.sec.idx.first(); s >= 0; s = w.sec.idx.next(s)) inf += w.sec.inf[s];
+        int as = w.r.sectorOfPx(f.x, f.y);
+        for (int s = w.sec.idx.first(); s >= 0; s = w.sec.idx.next(s)) if (w.sec.sameLand(as, s)) inf += w.sec.inf[s]; // (the bitten of the airport's own land)
         long all = Math.max(1, w.sec.totalPop());
         int k = stoch(pass * inf / all * 3f, 773);
         if (k <= 0) return;
