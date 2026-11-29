@@ -3446,6 +3446,48 @@ public final class Tests {
                 w.shutdown();
             }
         });
+        test("save: a failing autosave keeps the last ones, and says so once, not every time", new T() {
+            public void run() throws Exception {
+                java.io.File dir = new java.io.File("build/test-work-autosave-bad");
+                dir.mkdirs();
+                for (java.io.File f : dir.listFiles()) f.delete();
+                DesktopPlatform pf = new DesktopPlatform(dir);
+                Game g = new Game(pf);
+                World w = game(5, 1536, "lab_leak", 1);
+                play(w, 5, false);
+                g.w = w;
+                g.view = new WorldView(w, pf);
+                g.screen = Game.S_PLAY;
+                g.autosave();
+                g.waitForSave();
+                frames(g, 1);
+                long size = new java.io.File(dir, "autosave.sav").length();
+                String info = pf.pref("info.autosave", "");
+                check(size > 0 && info.length() > 0, "no first autosave");
+                // a bug in a module's save (as Media's 512 towns were)
+                w.modules.add(new Module(w) {
+                    public String id() {
+                        return "broken";
+                    }
+
+                    public void save(java.io.DataOutputStream o) {
+                        throw new ArrayIndexOutOfBoundsException("length=512; index=512");
+                    }
+                });
+                g.msg = null;
+                g.autosave();
+                g.waitForSave();
+                frames(g, 1);
+                check(g.msg != null && g.msg.contains("512") && g.msg.contains("last save is kept"), "the failure wasn't said clearly: " + g.msg);
+                g.msg = null;
+                g.autosave();
+                g.waitForSave();
+                frames(g, 1);
+                check(g.msg == null || !g.msg.contains("save"), "said again: " + g.msg);
+                check(new java.io.File(dir, "autosave.sav").length() == size && pf.pref("info.autosave", "").equals(info), "the last autosave was lost");
+                w.shutdown();
+            }
+        });
         test("street: stations and bases send their people out onto open ground", new T() {
             public void run() {
                 World w = game(6, 1024, "sandbox", 1);

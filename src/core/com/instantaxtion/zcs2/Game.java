@@ -7444,6 +7444,11 @@ public final class Game {
 
     /** Compresses a snapshot into name.tmp, then puts it in place of name.sav (the old save goes only once the new one is whole). */
     private void writeSave(String name, SaveIO.Snapshot snap) throws java.io.IOException {
+        writeSave(name, snap, false);
+    }
+
+    /** As above; rotate: the older autosaves move down one, but only once the new one is whole in name.tmp. */
+    private void writeSave(String name, SaveIO.Snapshot snap, boolean rotate) throws java.io.IOException {
         OutputStream out = pf.openWrite(name + ".tmp");
         boolean whole = false;
         try {
@@ -7460,6 +7465,7 @@ public final class Game {
                 pf.delete(name + ".tmp");
             }
         }
+        if (rotate) Saves.rotateFiles(pf);
         if (!pf.rename(name + ".tmp", name + ".sav")) {
             InputStream in = pf.openRead(name + ".tmp");
             OutputStream o2 = pf.openWrite(name + ".sav");
@@ -7516,8 +7522,8 @@ public final class Game {
             public void run() {
                 try {
                     // the last few autosaves are kept: the older ones move down one before the new one is written
-                    Saves.rotateFiles(pf);
-                    writeSave("autosave", snap);
+                    // (only once the new one is whole: a failed autosave leaves the last ones as they were)
+                    writeSave("autosave", snap, true);
                     Saves.writeThumb(pf, "autosave", thumbPx);
                     post(new Runnable() {
                         public void run() {
