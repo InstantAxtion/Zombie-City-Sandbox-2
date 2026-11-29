@@ -265,13 +265,13 @@ public final class Actions {
                     }
                 }
                 if (best == null) {
-                    w.news.radio("Command: no formation is free to send to " + st.name, st.cx * 16f, st.cy * 16f, News.COMMAND);
+                    w.news.radio("No army unit is free to send to " + st.name, st.cx * 16f, st.cy * 16f, News.COMMAND);
                     return null;
                 }
                 float[] p = w.forces.infectionCentre(st);
                 if (w.forces.order(best, p[0], p[1])) {
                     best.task = st.id;
-                    w.news.radio("Command: " + best.name + " sent to " + st.name + " at your request", p[0], p[1], News.COMMAND);
+                    w.news.radio(best.name + " is going to " + st.name + ", as you asked", p[0], p[1], News.COMMAND);
                 }
                 return best;
             }

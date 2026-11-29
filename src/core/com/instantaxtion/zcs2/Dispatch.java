@@ -178,7 +178,7 @@ public final class Dispatch {
             if (!was && z[st] > 150 && w.command.alerted[st] && w.gov.reported) {
                 perimeter[st] = true;
                 Region.Settlement S = w.r.settlements.get(st);
-                w.news.radio("Command: " + S.name + " police to hold a perimeter. The army takes the inside.", S.cx * 16f, S.cy * 16f, News.COMMAND);
+                w.news.radio(S.name + ": police hold the edge of town, the army goes in", S.cx * 16f, S.cy * 16f, News.COMMAND);
                 w.mil.requestArmy(st, (int) Math.max(150, w.command.repZ[st]));
             } else if (was && z[st] < 40) perimeter[st] = false;
         }

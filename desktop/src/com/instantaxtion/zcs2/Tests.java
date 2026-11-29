@@ -3426,7 +3426,7 @@ public final class Tests {
                 for (int i = 0; i < w.news.log.size(); i++) {
                     String s = w.news.log.get(i).text;
                     if (report < 0 && s.startsWith("Reports of violent attacks")) report = i;
-                    if (response < 0 && (s.contains("to hold a perimeter") || s.startsWith("Army: requested"))) response = i;
+                    if (response < 0 && (s.contains("police hold the edge of town") || s.startsWith("Army on its way to"))) response = i;
                     check(!s.matches("(?i).*martial law\\. martial law.*") && !s.contains("burning apartments") && !s.contains(" 1 more formations"), "said badly: " + s);
                 }
                 check(report >= 0, "nobody reported it");

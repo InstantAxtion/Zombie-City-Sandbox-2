@@ -216,7 +216,7 @@ public final class Ecology extends Module {
                     nest[s] = true;
                     if (w.time - nestAnnounced > 1440) {
                         nestAnnounced = (float) w.time;
-                        w.news.radio("Recon: the dead have nested in " + place(s) + ". They lie still until something wakes them.", sec.cx(s), sec.cy(s), News.COMMAND);
+                        w.news.radio("Zombies are lying still in " + place(s) + ". Noise will wake them.", sec.cx(s), sec.cy(s), News.COMMAND);
                     }
                 }
                 // a new strain can arise in a nest
@@ -281,7 +281,7 @@ public final class Ecology extends Module {
                 w.stats.armedDeaths[f.faction] += turned;
                 f.losses += turned;
                 fmLosses[i] += turned;
-                if (turned >= 5) w.news.radio(f.name + ": bitten soldiers have turned inside the lines", f.hq.x, f.hq.y, News.LOSS);
+                if (turned >= 5) w.news.radio(f.name + ": bitten soldiers have turned into zombies inside the lines", f.hq.x, f.hq.y, News.LOSS);
             }
         }
     }
@@ -342,8 +342,8 @@ public final class Ecology extends Module {
             Integer strn = hordeStrain.get(h.id);
             if (strn != null) hordeStrain.put(o.id, strn);
             String pa = place(best), pb = place(second);
-            w.news.radio(pa.equals(pb) ? "Recon: the horde has split in two, both halves making for " + pa + " by different ways"
-                    : "Recon: the horde has split in two, one half for " + pa + ", the other for " + pb, h.x, h.y, News.COMMAND);
+            w.news.radio(pa.equals(pb) ? "The horde has split in two. Both halves head for " + pa
+                    : "The horde has split in two: one half heads for " + pa + ", the other for " + pb, h.x, h.y, News.COMMAND);
         }
     }
 

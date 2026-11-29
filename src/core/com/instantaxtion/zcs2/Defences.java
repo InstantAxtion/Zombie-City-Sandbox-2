@@ -287,7 +287,7 @@ public final class Defences extends Module {
                 if (d.stock <= 0) {
                     remove(d);
                     gone = true;
-                    w.news.radio("Razor wire torn down by the dead", d.x, d.y, News.UNIT);
+                    w.news.radio("Zombies have torn down the razor wire", d.x, d.y, News.UNIT);
                 }
             } else if (d.kind == AMMO || d.kind == MEDKIT) {
                 for (int cy = cy0; cy <= cy1 && d.stock > 0; cy++)
