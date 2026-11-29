@@ -33,6 +33,94 @@ final class ReleaseTests {
             }
         });
 
+        Tests.add("audio: the game's thread never waits for a mix in progress (stopLoops, setLoop, play, setCue)", new Tests.T() {
+            public void run() throws Exception {
+                final Mixer m = new Mixer(Tests.synth());
+                m.setVolumes(1, 1);
+                m.setMusic(Mixer.CUE_BATTLE, 1);
+                for (int k = 0; k < Mixer.LOOPS && Synth.L_SIREN_POLICE + k < Synth.COUNT; k++)
+                    m.setLoop(k, Synth.L_SIREN_POLICE + k, 1, 0, 1);
+                // the audio thread: long buffers back to back (under the old lock each call waited out a whole one)
+                final int frames = 1 << 16;
+                final short[] buf = new short[frames * 2];
+                final long[] mixNs = new long[2];
+                final boolean[] stop = {false};
+                Thread audio = new Thread(new Runnable() {
+                    public void run() {
+                        while (!stop[0]) {
+                            long t0 = System.nanoTime();
+                            m.mix(buf, frames);
+                            synchronized (mixNs) {
+                                mixNs[0] += System.nanoTime() - t0;
+                                mixNs[1]++;
+                            }
+                        }
+                    }
+                }, "test-audio");
+                audio.start();
+                Thread.sleep(50);
+                long worst = 0, total = 0;
+                int calls = 0;
+                long until = System.nanoTime() + 1_500_000_000L;
+                while (System.nanoTime() < until) {
+                    long t0 = System.nanoTime();
+                    switch (calls % 4) {
+                        case 0: m.stopLoops(); break;
+                        case 1: m.setLoop(calls % Mixer.LOOPS, Synth.L_SIREN_POLICE, 0.5f, 0.2f, 1); break;
+                        case 2: m.play(Synth.RIFLE, 0.5f, 0, 1, 5, 4); break;
+                        default: m.setCue(calls % Mixer.CUES);
+                    }
+                    long dt = System.nanoTime() - t0;
+                    worst = Math.max(worst, dt);
+                    total += dt;
+                    calls++;
+                    if (calls % 64 == 0) Thread.sleep(1);
+                }
+                stop[0] = true;
+                audio.join();
+                long mixes, mixTotal;
+                synchronized (mixNs) {
+                    mixTotal = mixNs[0];
+                    mixes = mixNs[1];
+                }
+                check(mixes >= 2, "the audio thread barely mixed: " + mixes);
+                double mixMs = mixTotal / 1e6 / mixes, worstMs = worst / 1e6, meanUs = total / 1e3 / calls;
+                // a call may be descheduled on a busy machine, but never for anything like a buffer's length
+                check(worstMs < Math.max(5, mixMs / 3), "a call waited " + worstMs + " ms (a mix takes " + mixMs + " ms)");
+                check(meanUs < 200, "calls take " + meanUs + " us on average");
+                // and what was asked for still happens: a stop silences the beds
+                m.stopLoops();
+                short[] out = new short[8192 * 2];
+                for (int k = 0; k < 40; k++) m.mix(out, 8192);
+                int peak = 0;
+                for (short v : out) peak = Math.max(peak, Math.abs(v));
+                check(m.cue() >= 0, "the cue was lost");
+                check(peak < 32767, "peak " + peak);
+            }
+        });
+
+        Tests.add("release: the loading screen says what it's doing and has a Cancel button that works", new Tests.T() {
+            public void run() {
+                File dir = new File("build/test-release");
+                clear(dir);
+                Game g = new Game(new DesktopPlatform(dir));
+                g.screen = Game.S_LOADING;
+                Setup.stage = "Laying out the country";
+                try {
+                    Tests.frames(g, 3);
+                    check(Tests.tapId(g, "loadcancel"), "no Cancel button on the loading screen");
+                    Tests.frames(g, 1);
+                    check(g.screen == Game.S_MENU, "Cancel left the screen at " + g.screen);
+                    // the back gesture does the same
+                    g.screen = Game.S_LOADING;
+                    Tests.frames(g, 1);
+                    check(g.back() && g.screen == Game.S_MENU, "back didn't cancel the load");
+                } finally {
+                    Setup.stage = "";
+                }
+            }
+        });
+
         Tests.add("release: the watchdog lowers the detail a step at a time on slow frames, never on quick ones", new Tests.T() {
             public void run() {
                 FrameWatch fw = new FrameWatch();

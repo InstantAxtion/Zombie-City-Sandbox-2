@@ -1288,8 +1288,15 @@ public final class Game {
     }
 
     private float spin;
+    /** How long the loading screen has been up (reset when one opens). */
+    private float loadingT;
+    private int loadingSeen = -1;
 
     private void loading(Gfx g, float dt) {
+        if (loadingSeen != loadGen) {
+            loadingSeen = loadGen;
+            loadingT = 0;
+        }
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
@@ -1302,6 +1309,20 @@ public final class Game {
         }
         g.color(Ui.TEXT);
         g.text(loadingText, W / 2f, H / 2f + ui.dp(60), ui.dp(15), Gfx.ALIGN_CENTER, false);
+        // what the build is doing now and for how long, so a slow phone is seen to be working; and a way out
+        // (the back gesture does the same, but in full screen it isn't obvious)
+        loadingT += dt;
+        String st = Setup.stage;
+        if (st != null && st.length() > 0) {
+            g.color(Ui.DIM);
+            g.text(Ui.fit(g, st + "...", W - ui.dp(32), ui.dp(13), false), W / 2f, H / 2f + ui.dp(86), ui.dp(13), Gfx.ALIGN_CENTER, false);
+        }
+        if (loadingT > 3) {
+            g.color(Ui.DIM);
+            g.text((int) loadingT + " s", W / 2f, H / 2f + ui.dp(108), ui.dp(12), Gfx.ALIGN_CENTER, false);
+        }
+        float cw = ui.dp(140), ch = ui.dp(44);
+        ui.button("loadcancel", (W - cw) / 2, H - ch - ui.dp(48), cw, ch, "Cancel", false, 14);
         if (loadError != null) {
             Throwable le = loadError;
             if (le instanceof SaveIO.TooOld) error = "The save " + saveTitle(tooOld) + " was made with an older version of the game, which this one can't read. "
@@ -4723,6 +4744,7 @@ public final class Game {
                 paused = w != null && w.ended;
                 return;
             case "continue": loadFrom("autosave.sav"); return;
+            case "loadcancel": if (screen == S_LOADING) cancelLoading(); return;
             case "load":
             case "loadp": saving = false; back = screen; screen = S_SLOTS; return;
             case "save": saving = true; back = S_PAUSE; screen = S_SLOTS; return;
@@ -6221,7 +6243,7 @@ public final class Game {
      * The phone is short of memory (Android's onTrimMemory/onLowMemory): drops what is only a cache, the street
      * chunks nobody is using and the painted pictures, all made again as needed. Call on the game's thread
      * (through {@link #post}). {@code hard} also folds people in the street back into the counts sooner, by asking
-     * for fewer in detail until the frames recover (the watchdog's second level).
+     * for fewer in detail: the watchdog's second level, for the rest of this run of the app.
      */
     public void trimMemory(boolean hard) {
         if (view != null) {
