@@ -540,6 +540,10 @@ public final class Game {
             case "cl:everyone": q = "Clear everyone off the streets? Zombies are removed and everyone else goes indoors."; yes = "Clear"; break;
             case "cl:town": break;
             default:
+                if (id.startsWith("sl:del:")) {
+                    q = "Delete \u201C" + Saves.name(pf, id.substring(7)) + "\u201D? It can't be brought back.";
+                    yes = "Delete";
+                }
         }
         if (q == null) return false;
         askQ = q;
@@ -1852,6 +1856,8 @@ public final class Game {
 
     private void loadFrom(final String name) {
         wantSummary = true;
+        String fid = name.endsWith(".sav") ? name.substring(0, name.length() - 4) : name;
+        pendingFollow = pf.pref("follow." + fid, "");
         waitForSave();
         closeWorld();
         loadingFrom = screen == S_LOADING ? S_MENU : screen;
@@ -2029,6 +2035,11 @@ public final class Game {
     private void play(Gfx g, float dt) {
         int W = g.width(), H = g.height();
         cam.dp = ui.d;
+        if (pendingFollow != null && w != null) {
+            // a loaded game: the camera follows what it followed when it was saved
+            applyFollow(pendingFollow);
+            pendingFollow = null;
+        }
         if (hideUi) {
             cam.setInsets(0, 0, 0, 0);
             freeL = freeT = 0;
@@ -2073,6 +2084,11 @@ public final class Game {
                 cam.cx = w.veh.x[w.e.vehicle[f]];
                 cam.cy = w.veh.y[w.e.vehicle[f]];
             }
+        }
+        float[] fp = followPoint();
+        if (fp != null) {
+            cam.cx += (fp[0] - cam.cx) * Math.min(1, dt * 5);
+            cam.cy += (fp[1] - cam.cy) * Math.min(1, dt * 5);
         }
         if (cam.followVehicle >= 0 && w.veh.state[cam.followVehicle] != Vehicles.V_NONE) {
             cam.cx += (w.veh.x[cam.followVehicle] - cam.cx) * Math.min(1, dt * 5);
@@ -4320,11 +4336,7 @@ public final class Game {
         float m = ui.dp(16), pw = Math.min(W - ui.dp(24), ui.dp(400)), tw = pw - m * 2;
         int gr = s.grade >= 0 ? s.grade : gradeOf(s.score());
         String endText = w.endText == null ? "" : w.endText;
-        java.util.List<String> card = new java.util.ArrayList<String>();
-        card.add("Lives lost: " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " · " + savedText(s));
-        card.add("Towns fallen: " + s.fallenNow + " of " + s.towns.length + (s.retakenCount > 0 ? " · retaken: " + s.retakenCount : "") + (s.towns(Stakes.BOMBED) > 0 ? " · destroyed: " + s.towns(Stakes.BOMBED) : ""));
-        card.add("Trust: " + (int) w.gov.trust + "% · objectives met: " + s.goalsMet() + " of " + s.goals.size() + " · day " + w.day() + " · " + Stakes.diffName(s.diff));
-        if (s.veteransLost > 0) card.add("Veterans lost: " + s.veteransLost + (s.honour.isEmpty() ? "" : " (" + s.honour.get(0).split(",")[0] + (s.veteransLost > 1 ? " and others)" : ")")));
+        java.util.List<String> card = reportCard();
         for (int k = Math.max(0, s.decisions.size() - 3); k < s.decisions.size(); k++) card.add("You " + s.decisions.get(k).replaceFirst("^Day (\\d+): ", "(day $1) "));
         float ts = ui.dp(12), es = ui.dp(13);
         int el = Math.min(4, Ui.lines(g, endText, tw - ui.dp(70), es));
@@ -5059,84 +5071,374 @@ public final class Game {
         ui.title("Radio log", m + ui.dp(84), ui.dp(35));
     }
 
+    /** The saves' pictures, made into images once (by id and the time it was saved). */
+    private final java.util.HashMap<String, GImage> thumbs = new java.util.HashMap<String, GImage>();
+
+    private GImage thumb(String id) {
+        String key = id + "@" + Saves.time(pf, id);
+        if (thumbs.containsKey(key)) return thumbs.get(key);
+        int[] px = Saves.readThumb(pf, id);
+        GImage img = null;
+        if (px != null) {
+            img = pf.newImage(Saves.THUMB, Saves.THUMB);
+            img.setPixels(px, Saves.THUMB, Saves.THUMB);
+        }
+        if (thumbs.size() > 24) {
+            for (GImage o : thumbs.values()) if (o != null) o.recycle();
+            thumbs.clear();
+        }
+        thumbs.put(key, img);
+        return img;
+    }
+
+    /** One save in the list: its picture, name, how it stood and when; tap to load (or to save over it); rename and delete. */
+    private float saveRow(Gfx g, String id, boolean auto, float x, float y, float wdt) {
+        float h = ui.dp(96), ps = h - ui.dp(16);
+        boolean down = ("slot:" + id).equals(ui.pressed);
+        g.color(down ? 0xFF2C3746 : 0xFF1A222C);
+        g.fillRoundRect(x, y, wdt, h - ui.dp(8), ui.dp(10));
+        ui.area("slot:" + id, x, y, wdt, h - ui.dp(8));
+        GImage t = thumb(id);
+        g.color(0xFF0E1116);
+        g.fillRoundRect(x + ui.dp(8), y + ui.dp(4), ps, ps, ui.dp(6));
+        if (t != null) g.image(t, x + ui.dp(8), y + ui.dp(4), ps, ps);
+        else Icons.draw(g, "town", x + ui.dp(8) + ps / 2, y + ui.dp(4) + ps / 2, ui.dp(22), 0xFF5E6874);
+        float tx = x + ps + ui.dp(18), bw = auto ? ui.dp(40) : ui.dp(40) * 2 + ui.dp(6), tw = x + wdt - bw - ui.dp(14) - tx;
+        g.color(Ui.TEXT);
+        g.text(Ui.fit(g, Saves.name(pf, id), tw, ui.dp(Ui.L - 1), true), tx, y + ui.dp(24), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, true);
+        ui.wrap(Names.readable(pf.pref("info." + id, "A saved game")), tx, y + ui.dp(42), tw, ui.dp(Ui.S), Ui.DIM, 2);
+        g.color(0xFF8A94A0);
+        String when = Saves.ago(Saves.time(pf, id), System.currentTimeMillis());
+        if (saving) when = (when.length() > 0 ? when + " · " : "") + "tap to save over it";
+        g.text(Ui.fit(g, when, tw, ui.dp(Ui.S), false), tx, y + h - ui.dp(16), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+        float bx = x + wdt - bw - ui.dp(8), by = y + (h - ui.dp(8) - ui.dp(40)) / 2;
+        if (!auto) {
+            ui.button("sl:ren:" + id, bx, by, ui.dp(40), ui.dp(40), "✎", false, 15);
+            bx += ui.dp(46);
+        }
+        ui.button("sl:del:" + id, bx, by, ui.dp(40), ui.dp(40), "✕", false, 13);
+        return h;
+    }
+
     private void slots(Gfx g) {
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
-        float m = ui.dp(14);
-        ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
-        ui.title(saving ? "Save game" : "Load game", m + ui.dp(84), ui.dp(34));
-        float y = ui.dp(64);
-        String[] names = saving ? new String[]{"slot1", "slot2", "slot3"} : new String[]{"autosave", "slot1", "slot2", "slot3"};
-        for (String n : names) {
-            boolean has = pf.exists(n + ".sav");
-            String info = has ? pf.pref("info." + n, "A saved game") : "Empty";
-            String title = n.equals("autosave") ? "Autosave" : "Slot " + n.substring(4);
-            ui.card("slot:" + n, m, y, W - m * 2, ui.dp(66), title, info, false);
-            y += ui.dp(74);
+        float m = Math.max(ui.dp(14), (W - ui.dp(640)) / 2);
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
+        g.save();
+        g.clip(0, ui.dp(54), W, H - ui.dp(54));
+        float y = ui.dp(64) - scroll, cw = W - m * 2;
+        if (saving) {
+            ui.bigButton("sl:new", m, y, cw, ui.dp(52), "Save as a new game", Ui.ON);
+            y += ui.dp(64);
         }
+        java.util.List<String> named = Saves.named(pf);
+        g.color(Ui.ACCENT);
+        g.text("YOUR SAVES", m, y + ui.dp(14), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, true);
+        y += ui.dp(24);
+        if (named.isEmpty()) y += ui.wrap(saving ? "None yet: save this game above, and give it a name." : "None yet. Save a game from the pause menu.", m, y + ui.dp(14), cw, ui.dp(Ui.M), Ui.DIM, 2) + ui.dp(12);
+        for (String id : named) y += saveRow(g, id, false, m, y, cw);
+        if (!saving) {
+            java.util.List<String> autos = Saves.autos(pf);
+            y += ui.dp(6);
+            g.color(Ui.ACCENT);
+            g.text("AUTOSAVES (THE LAST " + Saves.AUTOSAVES + ")", m, y + ui.dp(14), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, true);
+            y += ui.dp(24);
+            if (autos.isEmpty()) y += ui.wrap("The game saves itself every few minutes while you play.", m, y + ui.dp(14), cw, ui.dp(Ui.M), Ui.DIM, 2) + ui.dp(12);
+            for (String id : autos) y += saveRow(g, id, true, m, y, cw);
+        }
+        g.restore();
+        ui.unclipHits();
+        maxScroll = Math.max(0, y + scroll - H + ui.dp(20));
+        g.color(0xFF0E1116);
+        g.fillRect(0, 0, W, ui.dp(54));
+        ui.button("back", ui.dp(14), ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
+        ui.title(saving ? "Save game" : "Saved games", ui.dp(14) + ui.dp(84), ui.dp(34));
     }
 
     // ------------------------------------------------------------------ the report
+
+    /** The report's sections, which open with a tap: the stakes report card, the base, the timeline, the numbers... */
+    static final String[] RSEC = {"Report card", "The base", "Timeline", "The numbers", "Where people were lost", "Best fighters", "What happened", "The fallen", "Results on this challenge"};
+    /** Which of the report's sections are open (the first that applies opens by itself for each world). */
+    final boolean[] rsecOpen = new boolean[RSEC.length];
+    private World rsecWorld;
+
+    /** Does section k apply to this game? */
+    private boolean rsecShown(int k) {
+        if (k == 0) return w.stakes.on;
+        if (k == 1) return w.base.enabled;
+        if (k == 8) return replay == null;
+        return true;
+    }
+
+    /** A section's heading row: tap to open or close. Returns the y under it. */
+    private float rsecHead(Gfx g, int k, String hint, float y, float m, int W) {
+        float h = ui.dp(48);
+        boolean open = rsecOpen[k], down = ("rsec:" + k).equals(ui.pressed);
+        g.color(down ? 0xFF2C3746 : open ? 0xFF1E2833 : 0xFF181F28);
+        g.fillRoundRect(m, y, W - m * 2, h - ui.dp(6), ui.dp(8));
+        g.color(Ui.TEXT);
+        g.text(open ? "▾" : "▸", m + ui.dp(16), y + (h - ui.dp(6)) / 2 + ui.dp(5), ui.dp(Ui.L), Gfx.ALIGN_CENTER, true);
+        float hw = hint == null ? 0 : Math.min(g.textWidth(hint, ui.dp(Ui.S), false), (W - m * 2) * 0.4f);
+        g.text(Ui.fit(g, RSEC[k], W - m * 2 - ui.dp(48) - hw, ui.dp(Ui.L), true), m + ui.dp(32), y + (h - ui.dp(6)) / 2 + ui.dp(5), ui.dp(Ui.L), Gfx.ALIGN_LEFT, true);
+        if (hint != null) {
+            g.color(Ui.DIM);
+            g.text(Ui.fit(g, hint, hw + 1, ui.dp(Ui.S), false), W - m - ui.dp(12), y + (h - ui.dp(6)) / 2 + ui.dp(4), ui.dp(Ui.S), Gfx.ALIGN_RIGHT, false);
+        }
+        ui.area("rsec:" + k, m, y, W - m * 2, h - ui.dp(6));
+        return y + h;
+    }
+
+    /** The stakes report card's lines (the end card shows the first few, the report all of them). */
+    java.util.List<String> reportCard() {
+        Stakes s = w.stakes;
+        java.util.List<String> card = new java.util.ArrayList<String>();
+        card.add("Lives lost: " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " · " + savedText(s));
+        card.add("Towns fallen: " + s.fallenNow + " of " + s.towns.length + (s.retakenCount > 0 ? " · retaken: " + s.retakenCount : "") + (s.towns(Stakes.BOMBED) > 0 ? " · destroyed: " + s.towns(Stakes.BOMBED) : ""));
+        card.add("Trust: " + (int) w.gov.trust + "% · objectives met: " + s.goalsMet() + " of " + s.goals.size() + " · day " + w.day() + " · " + Stakes.diffName(s.diff));
+        if (s.veteransLost > 0) card.add("Veterans lost: " + s.veteransLost + (s.honour.isEmpty() ? "" : " (" + s.honour.get(0).split(",")[0] + (s.veteransLost > 1 ? " and others)" : ")")));
+        return card;
+    }
+
+    /** One number in the summary: big, with its name under it. */
+    private void tile(Gfx g, float x, float y, float wdt, String value, String name, int col) {
+        g.color(0xFF18202A);
+        g.fillRoundRect(x, y, wdt, ui.dp(58), ui.dp(8));
+        g.color(col);
+        g.text(Ui.fit(g, value, wdt - ui.dp(8), ui.dp(Ui.XL), true), x + wdt / 2, y + ui.dp(28), ui.dp(Ui.XL), Gfx.ALIGN_CENTER, true);
+        g.color(Ui.DIM);
+        g.text(Ui.fit(g, name, wdt - ui.dp(6), ui.dp(Ui.S), false), x + wdt / 2, y + ui.dp(48), ui.dp(Ui.S), Gfx.ALIGN_CENTER, false);
+    }
 
     private void report(Gfx g) {
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
+        if (rsecWorld != w) {
+            rsecWorld = w;
+            java.util.Arrays.fill(rsecOpen, false);
+            rsecOpen[w.stakes.on ? 0 : w.base.enabled ? 1 : 2] = true;
+        }
         ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
-        float m = ui.dp(14);
+        // sideways the page keeps to a readable width in the middle
+        float m = Math.max(ui.dp(14), (W - ui.dp(720)) / 2);
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
-        float y = ui.dp(70) - scroll;
+        float y = ui.dp(66) - scroll;
         Stats s = w.stats;
-        g.color(Ui.DIM);
-        g.text(Ui.fit(g, w.r.name + ", " + w.clock() + (w.scenario != null ? ", " + w.scenario.name : ""), W - m * 2, ui.dp(12), false), m, y, ui.dp(12), Gfx.ALIGN_LEFT, false);
-        y += ui.dp(14);
-        if (w.ended) {
-            g.color(w.won ? Ui.GOOD : Ui.ACCENT);
-            g.text(w.endTitle, m, y + ui.dp(14), ui.dp(17), Gfx.ALIGN_LEFT, true);
-            y += ui.dp(24);
+        // ---- the summary: won or lost, the grade, days, saved, lost
+        float cw = W - m * 2;
+        g.color(0xFF141B24);
+        float sumTop = y;
+        String result = w.ended ? (w.endTitle == null ? "It's over" : w.endTitle) : "Still going";
+        int resCol = w.ended ? (w.won ? Ui.GOOD : Ui.ACCENT) : 0xFF8FB8FF;
+        String grade = null;
+        int gradeCol = Ui.TEXT;
+        if (w.stakes.on) {
+            int gr = w.stakes.grade >= 0 ? w.stakes.grade : gradeOf(w.stakes.score());
+            grade = Stakes.letter(gr);
+            gradeCol = gradeColor(gr);
         }
-        // the challenge, and your best at it
-        String code = challengeCodeOf(w);
-        g.color(Ui.DIM);
-        g.text("Challenge " + code + "  (" + w.roles.label() + ")", m, y + ui.dp(14), ui.dp(11), Gfx.ALIGN_LEFT, false);
-        y += ui.dp(16);
-        String best = bestText(code);
-        if (best != null) {
-            g.color(Ui.GOOD);
-            g.text(best, m, y + ui.dp(14), ui.dp(11.5f), Gfx.ALIGN_LEFT, true);
-            y += ui.dp(16);
+        long saved, lost;
+        if (w.base.enabled) {
+            saved = w.base.saved + w.base.people;
+            lost = w.base.defendersLost + w.base.peopleLost;
+        } else if (w.stakes.on) {
+            saved = w.stakes.saved;
+            lost = w.stakes.lost;
+        } else {
+            saved = w.livingCivilians();
+            lost = losses();
         }
-        // friends' results for the same challenge
-        if (replay == null) {
-            float hb = (W - m * 2 - ui.dp(8)) / 2;
-            ui.button("shareresult", m, y + ui.dp(10), hb, ui.dp(34), "Share my result", false, 12);
-            ui.button("addresult", m + hb + ui.dp(8), y + ui.dp(10), hb, ui.dp(34), "Add a friend's result", false, 12);
-            y += ui.dp(50);
-            java.util.List<String[]> board = board(code);
-            if (!board.isEmpty()) {
-                g.color(Ui.ACCENT);
-                g.text("RESULTS ON THIS CHALLENGE", m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
+        float sh = ui.dp(150);
+        g.fillRoundRect(m, y, cw, sh, ui.dp(12));
+        g.color(resCol);
+        g.fillRoundRect(m, y, ui.dp(5), sh, ui.dp(2));
+        float gw = grade != null ? ui.dp(64) : 0;
+        g.color(resCol);
+        g.text(Ui.fit(g, result, cw - ui.dp(32) - gw, ui.dp(Ui.XL), true), m + ui.dp(16), y + ui.dp(30), ui.dp(Ui.XL), Gfx.ALIGN_LEFT, true);
+        g.color(Ui.DIM);
+        g.text(Ui.fit(g, w.r.name + ", " + w.clock() + (w.scenario != null ? ", " + w.scenario.name : "") + " · " + w.roles.label(), cw - ui.dp(32) - gw, ui.dp(Ui.S), false),
+                m + ui.dp(16), y + ui.dp(50), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+        if (grade != null) {
+            float gcx = m + cw - ui.dp(40), gcy = y + ui.dp(36);
+            g.color(MapPainter.alpha(gradeCol, 0.2f));
+            g.fillCircle(gcx, gcy, ui.dp(24));
+            g.color(gradeCol);
+            g.strokeCircle(gcx, gcy, ui.dp(24), ui.dp(2));
+            g.text(grade, gcx, gcy + ui.dp(10), ui.dp(26), Gfx.ALIGN_CENTER, true);
+        }
+        float ty = y + ui.dp(70), tg = ui.dp(6), tw = (cw - ui.dp(24) - tg * 3) / 4;
+        String fourth = w.base.enabled ? w.base.wavesHeld + "" : fmt(s.zombieKills);
+        String fourthName = w.base.enabled ? "waves held" : "zombies down";
+        tile(g, m + ui.dp(12), ty, tw, "" + w.day(), w.day() == 1 ? "day" : "days", Ui.TEXT);
+        tile(g, m + ui.dp(12) + (tw + tg), ty, tw, WorldView.people((int) Math.min(Integer.MAX_VALUE, saved)), "saved", Ui.GOOD);
+        tile(g, m + ui.dp(12) + (tw + tg) * 2, ty, tw, WorldView.people((int) Math.min(Integer.MAX_VALUE, lost)), "lost", 0xFFFF8A70);
+        tile(g, m + ui.dp(12) + (tw + tg) * 3, ty, tw, fourth, fourthName, Ui.TEXT);
+        y += sh + ui.dp(12);
+        g.color(Ui.DIM);
+        y += ui.wrap("Tap a heading to open it.", m, y + ui.dp(10), cw, ui.dp(Ui.S), Ui.DIM, 1) + ui.dp(6);
+        // ---- the sections
+        for (int k = 0; k < RSEC.length; k++) {
+            if (!rsecShown(k)) continue;
+            String hint = null;
+            switch (k) {
+                case 0: hint = grade != null ? "Grade " + grade + ", " + w.stakes.score() + "/100" : null; break;
+                case 1: hint = w.base.wavesHeld + (w.base.goal > 0 ? " of " + w.base.goal : "") + " waves"; break;
+                case 3: hint = fmt(s.civDeaths) + " killed"; break;
+                case 6: hint = s.events.size() + " entries"; break;
+                case 7: hint = "" + s.fallen.size(); break;
+                default:
+            }
+            y = rsecHead(g, k, hint, y, m, W);
+            if (!rsecOpen[k]) continue;
+            float y0 = y;
+            y = reportSection(g, k, s, y, m, W);
+            y = Math.max(y, y0) + ui.dp(10);
+        }
+        g.restore();
+        ui.unclipHits();
+        maxScroll = Math.max(0, y + scroll - H + ui.dp(40));
+        g.color(0xFF0E1116);
+        g.fillRect(0, 0, W, ui.dp(54));
+        ui.button("back", ui.dp(14), ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
+        ui.title("After-action report", ui.dp(14) + ui.dp(84), ui.dp(34));
+    }
+
+    /** One open section of the report; returns the y under it. */
+    private float reportSection(Gfx g, int sec, Stats s, float y, float m, int W) {
+        switch (sec) {
+            case 0: {
+                Stakes st = w.stakes;
+                for (String l : reportCard()) y += ui.wrap(l, m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(4);
+                for (Stakes.Goal o : st.goals) {
+                    String t = (o.state == 1 ? "Done: " : o.state == 2 ? "Failed: " : "Not yet: ") + o.text;
+                    y += ui.wrap(t, m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), o.state == 1 ? Ui.GOOD : o.state == 2 ? 0xFFFF8A70 : Ui.DIM, 3) + ui.dp(4);
+                }
+                for (String d : st.decisions)
+                    y += ui.wrap("You " + d.replaceFirst("^Day (\\d+): ", "(day $1) "), m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), 0xFFC8D0DA, 3) + ui.dp(4);
+                return y;
+            }
+            case 1: return baseUi.report(g, y, m, W, false);
+            case 2: return reportTimeline(g, s, y, m, W);
+            case 3: {
+                String[][] nums = {
+                        {"People killed", fmt(s.civDeaths)}, {"Infected", fmt(s.infectedTotal)}, {"Most zombies at once", fmt(s.peakZombies)},
+                        {"Zombies killed", fmt(s.zombieKills)}, {"  by the police", fmt(s.killsBySide[1])}, {"  by the army", fmt(s.killsBySide[2])},
+                        {"Officers lost", fmt(s.armedDeaths[Ents.COP])}, {"Soldiers lost", fmt(s.armedDeaths[Ents.SOLDIER])},
+                        {"Police at the start (in all)", s.rec.startPoliceAll < 0 ? "-" : fmt(s.rec.startPoliceAll)},
+                        {"Police now (out / in all)", fmt(s.policeOut()) + " / " + fmt(s.policeAll())},
+                        {"Soldiers at the start (in all)", s.rec.startSoldiersAll < 0 ? "-" : fmt(s.rec.startSoldiersAll)},
+                        {"Soldiers now (out / in all)", fmt(s.soldiersOut()) + " / " + fmt(s.soldiersAll())},
+                        {"Help from outside", fmt(s.outsidePolice + s.outsideSoldiers)}, {"Evacuated", fmt(w.strat.evacuatedOut + w.strat.evacuatedArrived)},
+                        {"Air strikes", fmt(s.airStrikes)}, {"Bridges blown", fmt(s.bridgesBlown)}, {"Places overrun", fmt(s.facilitiesLost)},
+                        {"Buildings destroyed", fmt(s.buildingsLost)}, {"Vehicles lost", fmt(s.vehiclesLost)}, {"Shots fired", fmt(s.shots)},
+                        {"Public trust", (int) w.gov.trust + "%"}};
+                if (w.roles.containedAt >= 0) {
+                    g.color(Ui.TEXT);
+                    g.text("Contained after " + duration(w.roles.containedAt), m, y + ui.dp(14), ui.dp(12.5f), Gfx.ALIGN_LEFT, true);
+                    y += ui.dp(20);
+                }
+                for (String[] r : nums) {
+                    g.color(Ui.DIM);
+                    g.text(Ui.fit(g, r[0], (W - m * 2) * 0.68f, ui.dp(12.5f), false), m, y + ui.dp(14), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
+                    g.color(Ui.TEXT);
+                    g.text(r[1], W - m, y + ui.dp(14), ui.dp(12.5f), Gfx.ALIGN_RIGHT, true);
+                    y += ui.dp(20);
+                }
+                return y;
+            }
+            case 4: {
+                String lost = s.lossSummary();
+                if (lost.length() > 0)
+                    y += ui.wrap(Character.toUpperCase(lost.charAt(0)) + lost.substring(1) + ".", m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.TEXT, 6) + ui.dp(4);
+                else y += ui.wrap("Nobody was lost.", m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.DIM, 1) + ui.dp(4);
+                y = reportTowns(g, s, y, m, W);
+                return reportFormations(g, s, y, m, W);
+            }
+            case 5: {
+                Integer[] order = new Integer[10];
+                for (int i = 0; i < 10; i++) order[i] = i;
+                final int[] bk = s.bestKills;
+                java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
+                    public int compare(Integer a, Integer b) {
+                        return bk[b] - bk[a];
+                    }
+                });
+                int shown = 0;
+                for (int k : order) {
+                    if (s.bestName[k] == null || s.bestKills[k] == 0) continue;
+                    g.color(Ui.TEXT);
+                    g.text(Ui.fit(g, s.bestName[k], W - m * 2 - ui.dp(60), ui.dp(12.5f), false), m, y + ui.dp(12), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
+                    g.text(s.bestKills[k] + "", W - m, y + ui.dp(12), ui.dp(12.5f), Gfx.ALIGN_RIGHT, true);
+                    y += ui.dp(20);
+                    shown++;
+                }
+                if (shown == 0) y += ui.wrap("Nobody has put a zombie down yet.", m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.DIM, 1) + ui.dp(4);
+                return y;
+            }
+            case 6: {
+                y = reportMoments(g, s, y, m, W);
+                String lastEv = null;
+                int repeats = 0;
+                for (Stats.Event ev : s.events) {
+                    // the same thing twice running is told once
+                    if (ev.text.equals(lastEv)) {
+                        repeats++;
+                        continue;
+                    }
+                    lastEv = ev.text;
+                    int mins = (int) (ev.time / 60);
+                    g.color(Ui.DIM);
+                    g.text(clockAt(ev.time), m, y + ui.dp(12), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                    y += ui.wrap(ev.text, m + ui.dp(84), y + ui.dp(12), W - m * 2 - ui.dp(84), ui.dp(12), Ui.TEXT, 3) + ui.dp(5);
+                    if (mins < 0) break;
+                }
+                if (repeats > 0) {
+                    g.color(Ui.DIM);
+                    g.text("(" + repeats + " repeated " + (repeats == 1 ? "entry" : "entries") + " left out)", m, y + ui.dp(12), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                    y += ui.dp(18);
+                }
+                return y;
+            }
+            case 7: {
+                if (s.fallen.isEmpty()) return y + ui.wrap("No police officer or soldier has fallen.", m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.DIM, 1) + ui.dp(4);
+                for (int i = s.fallen.size() - 1; i >= Math.max(0, s.fallen.size() - 40); i--)
+                    y += ui.wrap(s.fallen.get(i), m, y + ui.dp(12), W - m * 2, ui.dp(12), 0xFFB8C0CA, 3) + ui.dp(4);
+                return y;
+            }
+            default: {
+                String code = challengeCodeOf(w);
+                g.color(Ui.DIM);
+                g.text(Ui.fit(g, "Challenge " + code, W - m * 2, ui.dp(Ui.S), false), m, y + ui.dp(12), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
                 y += ui.dp(18);
+                String best = bestText(code);
+                if (best != null) {
+                    g.color(Ui.GOOD);
+                    g.text(Ui.fit(g, best, W - m * 2, ui.dp(12), true), m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
+                    y += ui.dp(18);
+                }
+                float hb = (W - m * 2 - ui.dp(8)) / 2;
+                ui.button("shareresult", m, y + ui.dp(6), hb, ui.dp(40), "Share my result", false, 13);
+                ui.button("addresult", m + hb + ui.dp(8), y + ui.dp(6), hb, ui.dp(40), "Add a friend's result", false, 13);
+                y += ui.dp(52);
                 int place = 1;
-                for (String[] r : board) {
+                for (String[] r : board(code)) {
                     g.color(r[0].equals(playerName()) ? Ui.GOOD : Ui.TEXT);
-                    g.text(place++ + ". " + r[0], m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, false);
+                    g.text(Ui.fit(g, place++ + ". " + r[0], (W - m * 2) * 0.45f, ui.dp(12), false), m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, false);
                     g.text(WorldView.people(Integer.parseInt(r[1])) + " lost, " + duration(Integer.parseInt(r[2]))
                             + (r[3].equals("1") ? "" : " (not finished)"), W - m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_RIGHT, false);
-                    y += ui.dp(17);
+                    y += ui.dp(18);
                 }
+                return y;
             }
         }
-        if (w.roles.containedAt >= 0) {
-            g.color(Ui.TEXT);
-            g.text("Contained after " + duration(w.roles.containedAt), m, y + ui.dp(14), ui.dp(11.5f), Gfx.ALIGN_LEFT, false);
-            y += ui.dp(16);
-        }
-        if (w.base.enabled) y = baseUi.report(g, y, m, W);
-        y = reportMoments(g, s, y, m, W);
-        // the timeline: each line against its own peak (named in the key), days along the bottom
+    }
+
+    /** The timeline: each line against its own peak (named in the key), days along the bottom. */
+    private float reportTimeline(Gfx g, Stats s, float y, float m, int W) {
         float gx = m + ui.dp(30), gw = W - m - gx, gh = ui.dp(160);
         y += ui.dp(14);
         g.color(0xFF141A22);
@@ -5233,92 +5535,7 @@ public final class Game {
         if (tp >= 0) {
             y += ui.wrap("The turning point came on " + clockAt(s.tTime[tp]).replace("  ", " at ") + ", when zombies grew fastest.", m, y + ui.dp(10), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(8);
         }
-        String[][] nums = {
-                {"People killed", fmt(s.civDeaths)}, {"Infected", fmt(s.infectedTotal)}, {"Most zombies at once", fmt(s.peakZombies)},
-                {"Zombies killed", fmt(s.zombieKills)}, {"  by the police", fmt(s.killsBySide[1])}, {"  by the army", fmt(s.killsBySide[2])},
-                {"Officers lost", fmt(s.armedDeaths[Ents.COP])}, {"Soldiers lost", fmt(s.armedDeaths[Ents.SOLDIER])},
-                {"Police at the start (in all)", s.rec.startPoliceAll < 0 ? "-" : fmt(s.rec.startPoliceAll)},
-                {"Police now (out / in all)", fmt(s.policeOut()) + " / " + fmt(s.policeAll())},
-                {"Soldiers at the start (in all)", s.rec.startSoldiersAll < 0 ? "-" : fmt(s.rec.startSoldiersAll)},
-                {"Soldiers now (out / in all)", fmt(s.soldiersOut()) + " / " + fmt(s.soldiersAll())},
-                {"Help from outside", fmt(s.outsidePolice + s.outsideSoldiers)}, {"Evacuated", fmt(w.strat.evacuatedOut + w.strat.evacuatedArrived)},
-                {"Air strikes", fmt(s.airStrikes)}, {"Bridges blown", fmt(s.bridgesBlown)}, {"Places overrun", fmt(s.facilitiesLost)},
-                {"Buildings destroyed", fmt(s.buildingsLost)}, {"Vehicles lost", fmt(s.vehiclesLost)}, {"Shots fired", fmt(s.shots)},
-                {"Public trust", (int) w.gov.trust + "%"}};
-        for (String[] r : nums) {
-            g.color(Ui.DIM);
-            g.text(r[0], m, y + ui.dp(14), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
-            g.color(Ui.TEXT);
-            g.text(r[1], W - m, y + ui.dp(14), ui.dp(12.5f), Gfx.ALIGN_RIGHT, true);
-            y += ui.dp(20);
-        }
-        String lost = s.lossSummary();
-        if (lost.length() > 0) {
-            y += ui.dp(12);
-            g.color(Ui.ACCENT);
-            g.text("WHERE PEOPLE WERE LOST", m, y + ui.dp(12), ui.dp(13), Gfx.ALIGN_LEFT, true);
-            y += ui.dp(20);
-            y += ui.wrap(Character.toUpperCase(lost.charAt(0)) + lost.substring(1) + ".", m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.TEXT, 6) + ui.dp(4);
-        }
-        y = reportTowns(g, s, y, m, W);
-        y = reportFormations(g, s, y, m, W);
-        y += ui.dp(12);
-        g.color(Ui.ACCENT);
-        g.text("BEST FIGHTERS", m, y + ui.dp(12), ui.dp(13), Gfx.ALIGN_LEFT, true);
-        y += ui.dp(20);
-        Integer[] order = new Integer[10];
-        for (int i = 0; i < 10; i++) order[i] = i;
-        final int[] bk = s.bestKills;
-        java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
-            public int compare(Integer a, Integer b) {
-                return bk[b] - bk[a];
-            }
-        });
-        for (int k : order) {
-            if (s.bestName[k] == null || s.bestKills[k] == 0) continue;
-            g.color(Ui.TEXT);
-            g.text(s.bestName[k], m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, false);
-            g.text(s.bestKills[k] + "", W - m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_RIGHT, true);
-            y += ui.dp(18);
-        }
-        y += ui.dp(12);
-        g.color(Ui.ACCENT);
-        g.text("WHAT HAPPENED", m, y + ui.dp(12), ui.dp(13), Gfx.ALIGN_LEFT, true);
-        y += ui.dp(18);
-        String lastEv = null;
-        int repeats = 0;
-        for (Stats.Event ev : s.events) {
-            // the same thing twice running is told once
-            if (ev.text.equals(lastEv)) {
-                repeats++;
-                continue;
-            }
-            lastEv = ev.text;
-            int mins = (int) (ev.time / 60);
-            g.color(Ui.DIM);
-            g.text(clockAt(ev.time), m, y + ui.dp(12), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
-            y += ui.wrap(ev.text, m + ui.dp(84), y + ui.dp(12), W - m * 2 - ui.dp(84), ui.dp(12), Ui.TEXT, 3) + ui.dp(5);
-            if (mins < 0) break;
-        }
-        if (repeats > 0) {
-            g.color(Ui.DIM);
-            g.text("(" + repeats + " repeated " + (repeats == 1 ? "entry" : "entries") + " left out)", m, y + ui.dp(12), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
-            y += ui.dp(18);
-        }
-        y += ui.dp(12);
-        g.color(Ui.ACCENT);
-        g.text("THE FALLEN (" + s.fallen.size() + ")", m, y + ui.dp(12), ui.dp(13), Gfx.ALIGN_LEFT, true);
-        y += ui.dp(18);
-        for (int i = s.fallen.size() - 1; i >= Math.max(0, s.fallen.size() - 40); i--) {
-            y += ui.wrap(s.fallen.get(i), m, y + ui.dp(12), W - m * 2, ui.dp(11.5f), 0xFFB8C0CA, 3) + ui.dp(4);
-        }
-        g.restore();
-        ui.unclipHits();
-        maxScroll = Math.max(0, y + scroll - H + ui.dp(40));
-        g.color(0xFF0E1116);
-        g.fillRect(0, 0, W, ui.dp(54));
-        ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
-        ui.title("After-action report", m + ui.dp(84), ui.dp(34));
+        return y;
     }
 
     // ------------------------------------------------------------------ legibility: the numbers, alerts, the tracer, the report's story
@@ -5785,6 +6002,82 @@ public final class Game {
     }
 
     // ------------------------------------------------------------------ results to compare with friends
+
+    // ------------------------------------------------------------------ following things with the camera
+
+    /** Followed besides a person and a vehicle (Camera.follow, followVehicle): a ferry, a horde (its id) or a squad (its id); -1 none. */
+
+    /** What a loaded save's camera followed, to take up once it plays (null: nothing pending). */
+    String pendingFollow;
+
+    /** Stops following anything. */
+    void unfollow() {
+        cam.follow = -1;
+        cam.followVehicle = -1;
+        cam.followFerry = -1;
+        cam.followHorde = -1;
+        cam.followSquad = -1;
+    }
+
+    /** Is anything followed? */
+    boolean following() {
+        return cam.follow >= 0 || cam.followVehicle >= 0 || cam.followFerry >= 0 || cam.followHorde >= 0 || cam.followSquad >= 0;
+    }
+
+    /** What's followed, as text kept with a save ("v:12", "h:3"...; "" for nothing). */
+    String followSpec() {
+        if (cam.follow >= 0) return "e:" + cam.follow;
+        if (cam.followVehicle >= 0) return "v:" + cam.followVehicle;
+        if (cam.followFerry >= 0) return "f:" + cam.followFerry;
+        if (cam.followHorde >= 0) return "h:" + cam.followHorde;
+        if (cam.followSquad >= 0) return "s:" + cam.followSquad;
+        return "";
+    }
+
+    /** Follows what a spec names, if it's still there. */
+    void applyFollow(String spec) {
+        if (spec == null || spec.length() < 3 || w == null) return;
+        int k;
+        try {
+            k = Integer.parseInt(spec.substring(2));
+        } catch (NumberFormatException e) {
+            return;
+        }
+        unfollow();
+        switch (spec.charAt(0)) {
+            case 'e': if (k < w.e.top && w.e.loc[k] != Ents.NONE) cam.follow = k; break;
+            case 'v': if (k < w.veh.top && w.veh.state[k] != Vehicles.V_NONE) cam.followVehicle = k; break;
+            case 'f': if (w.ferries != null) cam.followFerry = k; break;
+            case 'h': cam.followHorde = k; break;
+            case 's': cam.followSquad = k; break;
+            default:
+        }
+    }
+
+    /** The point followed now (null: nothing, or it's gone). */
+    float[] followPoint() {
+        if (cam.followFerry >= 0 && w.ferries != null) return w.ferries.position(cam.followFerry);
+        if (cam.followHorde >= 0) {
+            for (Strategic.Horde h : w.strat.hordes) if (h.id == cam.followHorde && h.alive && h.count > 0) return new float[]{h.x, h.y};
+            cam.followHorde = -1;
+            toast("The horde you followed is gone");
+            return null;
+        }
+        if (cam.followSquad >= 0) {
+            Squads.Squad s = cam.followSquad < w.sq.list.size() ? w.sq.get(cam.followSquad) : null;
+            if (s == null || !s.alive || s.n == 0) {
+                cam.followSquad = -1;
+                return null;
+            }
+            float x = 0, y = 0;
+            for (int k = 0; k < s.n; k++) {
+                x += w.e.x[s.mem[k]];
+                y += w.e.y[s.mem[k]];
+            }
+            return new float[]{x / s.n, y / s.n};
+        }
+        return null;
+    }
 
     /** The world in which this play set a personal best (the end card shows a badge for it). */
     World bestWorld;
@@ -6371,7 +6664,10 @@ public final class Game {
         }
         if (dir.onButton(id)) return;
         if (baseUi.onButton(id)) return;
-        if (id.startsWith("ngstep:")) {
+        if (id.startsWith("rsec:")) {
+            int k = Integer.parseInt(id.substring(5));
+            rsecOpen[k] = !rsecOpen[k];
+        } else if (id.startsWith("ngstep:")) {
             ngStep = Integer.parseInt(id.substring(7));
             resetScroll();
         } else if (id.startsWith("mode:")) {
@@ -6477,7 +6773,28 @@ public final class Game {
                 screen = S_HANDOFF;
             }
         }
-        else if (id.startsWith("slot:")) {
+        else if (id.equals("sl:new")) {
+            ask("Name this save", w.r.name + ", " + w.clock().replace("  ", " "), new Platform.TextAnswer() {
+                public void answer(String text) {
+                    if (text == null || w == null) return;
+                    String nid = Saves.newId(pf);
+                    saveTo(nid);
+                    Saves.rename(pf, nid, text.trim().length() == 0 ? w.r.name : text.trim());
+                    screen = S_PAUSE;
+                }
+            });
+        } else if (id.startsWith("sl:ren:")) {
+            final String sid = id.substring(7);
+            ask("Rename this save", Saves.name(pf, sid), new Platform.TextAnswer() {
+                public void answer(String text) {
+                    if (text != null && text.trim().length() > 0) Saves.rename(pf, sid, text.trim());
+                }
+            });
+        } else if (id.startsWith("sl:del:")) {
+            waitForSave();
+            Saves.delete(pf, id.substring(7));
+            toast("Deleted");
+        } else if (id.startsWith("slot:")) {
             String n = id.substring(5);
             if (saving) {
                 saveTo(n);
@@ -6639,12 +6956,24 @@ public final class Game {
 
     // ------------------------------------------------------------------ saving
 
+    /** The picture kept with a save: the country as the minimap shows it (null without a view). */
+    int[] thumbNow() {
+        if (view == null || w == null) return null;
+        try {
+            return Saves.thumbPixels(pf, view.np != null ? view.np.countryImage : view.map.regionImage, w);
+        } catch (RuntimeException e) {
+            return null; // (a save is never lost for want of its picture)
+        }
+    }
+
     void saveTo(String name) {
         waitForSave();
         try {
             SaveIO.Snapshot snap = SaveIO.snapshot(w);
             writeSave(name, snap);
-            pf.setPref("info." + name, saveInfo());
+            Saves.writeThumb(pf, name, thumbNow());
+            Saves.stamp(pf, name, saveInfo(), System.currentTimeMillis());
+            pf.setPref("follow." + name, followSpec());
             if (!name.equals("autosave")) toast("Saved");
         } catch (Exception e) {
             toast(saveFailed(e));
@@ -6733,13 +7062,21 @@ public final class Game {
             return;
         }
         lastAutosaveMs = (System.nanoTime() - t0) / 1e6f;
+        final int[] thumbPx = thumbNow();
+        final String follow = followSpec();
+        final long when = System.currentTimeMillis();
         Thread t = new Thread(new Runnable() {
             public void run() {
                 try {
+                    // the last few autosaves are kept: the older ones move down one before the new one is written
+                    Saves.rotateFiles(pf);
                     writeSave("autosave", snap);
+                    Saves.writeThumb(pf, "autosave", thumbPx);
                     post(new Runnable() {
                         public void run() {
-                            pf.setPref("info.autosave", info);
+                            Saves.rotatePrefs(pf);
+                            Saves.stamp(pf, "autosave", info, when);
+                            pf.setPref("follow.autosave", follow);
                         }
                     });
                 } catch (final Exception e) {
@@ -7047,7 +7384,7 @@ public final class Game {
     static final float SLOP = 8;
 
     private boolean isScrollScreen() {
-        return screen == S_REPORT || screen == S_RADIO || screen == S_HELP || screen == S_NOTES || screen == S_NEW || screen == S_REPLAYS || screen == S_SETTINGS;
+        return screen == S_REPORT || screen == S_RADIO || screen == S_HELP || screen == S_NOTES || screen == S_NEW || screen == S_REPLAYS || screen == S_SETTINGS || screen == S_SLOTS;
     }
 
     private void joy(float x, float y) {

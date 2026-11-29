@@ -395,13 +395,19 @@ final class BaseScreens {
     // ------------------------------------------------------------------ the report
 
     /** The base's section of the report: the result, the numbers and each wave. Returns the y under it. */
-    float report(Gfx g, float y, float m, float W) {
+    float report(Gfx g, float y, float m, float W, boolean header) {
         Base b = g0.w.base;
         Ui ui = g0.ui;
-        y += ui.dp(10);
-        g.color(Ui.ACCENT);
-        g.text("THE BASE: " + Base.SITE_NAMES[Math.max(0, b.site)].toUpperCase(), m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
-        y += ui.dp(20);
+        if (header) {
+            y += ui.dp(10);
+            g.color(Ui.ACCENT);
+            g.text("THE BASE: " + Base.SITE_NAMES[Math.max(0, b.site)].toUpperCase(), m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            y += ui.dp(20);
+        } else {
+            g.color(Ui.DIM);
+            g.text(Base.SITE_NAMES[Math.max(0, b.site)], m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            y += ui.dp(18);
+        }
         if (b.endWhy.length() > 0) {
             y += ui.wrap(b.endWhy, m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(4);
         }

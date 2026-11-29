@@ -18,6 +18,8 @@ public final class Camera {
     private float worldPx = 1;
     public int follow = -1; // entity followed
     public int followVehicle = -1;
+    /** Also followed (Game): a ferry, a horde (its id), a squad (its id); -1 none. Panning lets go of all of them. */
+    public int followFerry = -1, followHorde = -1, followSquad = -1;
 
     public void setScreen(int w, int h, float worldPx) {
         sw = Math.max(1, w);
@@ -166,6 +168,7 @@ public final class Camera {
         arc = false;
         follow = -1;
         followVehicle = -1;
+        followFerry = followHorde = followSquad = -1;
     }
 
     /** Maps at least this wide (px; 8,192 tiles) are real-scale: their long flights rise and come down again. */
@@ -181,6 +184,7 @@ public final class Camera {
      * the far pictures can show.
      */
     public void flyTo(float x, float y, float z) {
+        followFerry = followHorde = followSquad = -1;
         flyX = x;
         flyY = y;
         flyZ = Math.max(minZoom, Math.min(maxZoom, z));
