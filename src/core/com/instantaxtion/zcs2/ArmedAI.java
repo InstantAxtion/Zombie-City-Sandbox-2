@@ -927,6 +927,12 @@ final class ArmedAI {
                     case R_MEDIC: medic(i, dt); break;
                     case R_K9: dog(i); break;
                     case R_DRONE: {
+                        // one drone up over a stretch of the fight, shared (a battalion's rifle squads each carry one; a
+                        // dozen hovered over one street): the others stay packed while one flies within droneSpacing
+                        boolean packed = false;
+                        float sp = w.rule("droneSpacing", 0);
+                        for (int k = 0; k < droneN && sp > 0 && !packed; k++) packed = near(drones[k * 2], drones[k * 2 + 1], e.x[i], e.y[i], sp);
+                        if (packed) break;
                         if (droneN * 2 + 2 > drones.length) drones = java.util.Arrays.copyOf(drones, drones.length * 2);
                         drones[droneN * 2] = e.x[i];
                         drones[droneN * 2 + 1] = e.y[i];

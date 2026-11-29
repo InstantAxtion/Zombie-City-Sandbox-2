@@ -1027,7 +1027,31 @@ public final class Vehicles implements ActiveSet.Paged {
         if (onRoad(v)) {
             int n = w.r.roads.nearestNode(x[v], y[v], 200);
             if (n >= 0 && findSlot(v, n, x[v], y[v], 260)) state[v] = V_PULLIN;
+            // (with the rules of the road: a place one junction further out rather than none, and failing that it
+            // stands square to the road, not at whatever angle it stopped in: a battalion's trucks arriving together
+            // stood all over the street at every angle)
+            else if (n >= 0 && rulesOn && findSlot(v, n, x[v], y[v], 600, 2)) state[v] = V_PULLIN;
+            else if (n >= 0 && rulesOn) squareUp(v, n);
         }
+    }
+
+    /** Turns v (stopped in the road near junction n) to the way the nearest of n's roads runs, if there's room to. */
+    private void squareUp(int v, int n) {
+        RoadGraph g = w.r.roads;
+        float best = Float.MAX_VALUE, bh = head[v];
+        for (int k = g.adjStart[n]; k < g.adjStart[n + 1]; k++) {
+            int o = g.other(g.adjEdge[k], n);
+            float a = (float) Math.atan2(g.ny[o] - g.ny[n], g.nx[o] - g.nx[n]);
+            for (int s = 0; s < 2; s++) {
+                float h = s == 0 ? a : angle(a + (float) Math.PI);
+                float d = Math.abs(angle(h - head[v]));
+                if (d < best) {
+                    best = d;
+                    bh = h;
+                }
+            }
+        }
+        if (best > 0.05f && roomFor(v, x[v], y[v], bh)) head[v] = bh;
     }
 
     /** The last few metres to its place at the kerb; then it's on scene. */
@@ -1812,7 +1836,8 @@ public final class Vehicles implements ActiveSet.Paged {
             return;
         }
         if (state[v] == V_ORBIT) {
-            float orbitR = 150;
+            // (each aircraft on its own ring, from 150 to 330 px: several sent to one fight no longer fly one circle)
+            float orbitR = rulesOn ? 150 + (uid[v] * 7 % 4) * 60 : 150;
             orbitA[v] += t.speed * 0.5f / orbitR * dt;
             float ox = destX[v] + (float) Math.cos(orbitA[v]) * orbitR, oy = destY[v] + (float) Math.sin(orbitA[v]) * orbitR;
             head[v] = (float) Math.atan2(oy - y[v], ox - x[v]);

@@ -157,7 +157,7 @@ public final class Tests {
                     6495605104087188105L, 779923143005276946L, -7816591287606685377L},
     };
     /** The rules of the road and the traffic unit at checkpoints (content.ini): with them at 0 the state is GOLDEN_STATE_PRE_TRAFFIC. */
-    static final String[] TRAFFIC_RULES = {"trafficRules", "checkpointTraffic"};
+    static final String[] TRAFFIC_RULES = {"trafficRules", "checkpointTraffic", "droneSpacing", "fobPackUp", "fobPerTown"};
     /** GOLDEN_STATE before the rules of the road (the game with TRAFFIC_RULES off must still give these). */
     static final long[][] GOLDEN_STATE_PRE_TRAFFIC = {
             {4648233959330680663L, -5901831235599064314L, -5454957651863959502L, -7608339542760117682L, -4787765451496444587L, 9197315412547370904L,

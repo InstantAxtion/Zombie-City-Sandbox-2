@@ -191,6 +191,7 @@ public final class ScaleProbe {
             Tools.paintZombies(w, x, y, 4000, 600, -1);
             w.gov.raiseTo(4);
             long seen = 0, offRoad = 0, onBuilding = 0, overlap = 0;
+            long[] offBy = new long[16];
             Vehicles v = w.veh;
             for (int k = 0; k < minutes * 60 * 20; k++) {
                 w.step();
@@ -201,7 +202,10 @@ public final class ScaleProbe {
                     if (Math.abs(v.x[i] - x) > 2500 || Math.abs(v.y[i] - y) > 3500) continue;
                     n++;
                     int t = w.r.tileAtPx(v.x[i], v.y[i]);
-                    if (!Tile.roadish(t)) offRoad++;
+                    if (!Tile.roadish(t) && t != Tile.PAVEMENT) {
+                        offRoad++;
+                        offBy[v.state[i]]++;
+                    }
                     if (!Tile.roadish(t) && !Tile.walkable(t)) onBuilding++;
                     for (int j = i + 1; j < v.top; j++)
                         if (v.state[j] != Vehicles.V_NONE && !v.flying(j) && v.type(j).faction.equals("army") && Math.abs(v.x[j] - v.x[i]) < 60 && Math.abs(v.y[j] - v.y[i]) < 60 && v.overlaps(i, j, -1)) overlap++;
@@ -210,6 +214,9 @@ public final class ScaleProbe {
             }
             System.out.printf("army vehicle-samples %d: off the road %.1f%%, on buildings %.1f%%, overlapping pairs %.2f per sample%n", seen, 100.0 * offRoad / Math.max(1, seen),
                     100.0 * onBuilding / Math.max(1, seen), overlap / (double) Math.max(1, seen / Math.max(1, minutes * 6)));
+            StringBuilder sb = new StringBuilder("    off the road by state:");
+            for (int q = 0; q < 16; q++) if (offBy[q] > 0) sb.append(' ').append(Vehicles.STATE_NAMES[q]).append(' ').append(offBy[q]);
+            System.out.println(sb);
             w.shutdown();
         }
         if (what.equals("rails")) {
