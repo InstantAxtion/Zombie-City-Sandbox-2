@@ -29,6 +29,13 @@ public final class Base extends Module {
     static final float SPAWN_OUT = 560, SPAWN_SECONDS = 30;
     /** A scavenging trip, game seconds. */
     static final float TRIP = 100;
+    /** A base's machine gun comes with a few belts, not a depot's worth: repairs bring more. */
+    static final float MG_BELT = 900;
+
+    static float full(int kind) {
+        return kind == Defences.MG ? MG_BELT : Defences.STOCK[kind];
+    }
+
     public static final int ARM_COST = 30, WAVES_DEFAULT = 10;
 
     // ------------------------------------------------------------------ the places
@@ -508,6 +515,7 @@ public final class Base extends Module {
             if (dx * dx + dy * dy < hotR * hotR) w.sec.hot[w.sec.touch(s)] = 25;
         }
         w.sec.hot[w.sec.touch(s0)] = 25;
+        keepOthersOut();
         kills = w.stats.zombieKills - killsAtStart;
         defenders = countDefenders();
         if (defenders < lastDefenders) defendersLost += lastDefenders - defenders;
@@ -528,6 +536,33 @@ public final class Base extends Module {
             overrun(dt);
         }
         if (phase != OVER && defenders == 0 && (people == 0 || phase == WAVE || supplies < ARM_COST)) finish(false, "Nobody is left to defend the base.");
+    }
+
+    /** Within the base's ground: the base, and the ring where the waves gather. */
+    public boolean inArea(float x, float y) {
+        float r = radius + SPAWN_OUT + 400, dx = x - cx, dy = y - cy;
+        return dx * dx + dy * dy < r * r;
+    }
+
+    /**
+     * The base holds out alone: police and soldiers who aren't its own (a station's patrols, an army column passing)
+     * are elsewhere, and leave its ground. (The machine-gun nests' gunners are the base's.)
+     */
+    private void keepOthersOut() {
+        Ents e = w.e;
+        for (int i = 0; i < e.top; i++) {
+            if (e.loc[i] != Ents.FREE || !e.armed(i) || i == w.playerEnt) continue;
+            if (!inArea(e.x[i], e.y[i])) continue;
+            int s = e.squad[i];
+            if (s >= 0) {
+                Squads.Squad q = w.sq.get(s);
+                if ("MG nest".equals(q.label)) continue;
+                boolean mine = false;
+                for (int k = 0; k < squads.size() && !mine; k++) mine = squads.get(k) == s && squadLabels.get(k).equals(q.label);
+                if (mine) continue;
+            }
+            w.retire(i);
+        }
     }
 
     private void spawn(float dt) {
@@ -676,6 +711,7 @@ public final class Base extends Module {
             if (supplies < cost || !w.r.walkablePx(x, y)) return 0;
             Defences.Def d = Tools.placeDefence(w, ITEM_DEF[item], x, y);
             if (d == null) return 0;
+            if (item == I_MG) d.stock = MG_BELT;
             if (item == I_MG && dirN > 0) {
                 // the gun faces out, the way the next wave comes from the nearest
                 float fx = x - cx, fy = y - cy, l = (float) Math.sqrt(fx * fx + fy * fy);
@@ -789,7 +825,7 @@ public final class Base extends Module {
             if (!d.alive) continue;
             int item = itemOfDef(d.kind);
             if (item < 0) continue;
-            float full = Defences.STOCK[d.kind];
+            float full = full(d.kind);
             if (d.kind == Defences.WIRE || d.kind == Defences.MG || d.kind == Defences.GENERATOR) c += COST[item] * 0.5f * (1 - d.stock / full);
             if (d.kind == Defences.MG && !gunnerHere(d)) c += COST[item] * 0.4f;
         }
@@ -829,7 +865,7 @@ public final class Base extends Module {
         }
         for (Defences.Def d : w.defs.list) {
             if (!d.alive) continue;
-            if (d.kind == Defences.WIRE || d.kind == Defences.MG || d.kind == Defences.GENERATOR) d.stock = Defences.STOCK[d.kind];
+            if (d.kind == Defences.WIRE || d.kind == Defences.MG || d.kind == Defences.GENERATOR) d.stock = full(d.kind);
             if (d.kind == Defences.MG && !gunnerHere(d)) {
                 // a new gunner from the base's people, or the nest stays empty
                 Squads.Squad s = Tools.placeSquad(w, w.c.unit("gunner") != null ? "gunner" : "rifleman", 1, d.x, d.y);

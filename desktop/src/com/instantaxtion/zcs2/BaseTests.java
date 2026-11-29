@@ -92,6 +92,26 @@ final class BaseTests {
         Actions.base(w, Base.OP_HOLD);
     }
 
+    /** Who did the killing: the guns, the base's squads, and armed people near who aren't the base's. */
+    static String diag(World w) {
+        Base b = w.base;
+        int mg = 0, wire = 0;
+        for (Defences.Def d : w.defs.list) if (d.kind == Defences.MG) mg += d.kills; else if (d.kind == Defences.WIRE) wire += d.kills;
+        int sq = 0;
+        for (int k = 0; k < b.squads.size(); k++) if (b.squad(k) != null) sq += b.squad(k).kills;
+        int others = 0;
+        for (int i = 0; i < w.e.top; i++) {
+            if (w.e.loc[i] != Ents.FREE || !w.e.armed(i)) continue;
+            float dx = w.e.x[i] - b.cx, dy = w.e.y[i] - b.cy;
+            if (dx * dx + dy * dy > 900 * 900) continue;
+            int s = w.e.squad[i];
+            boolean mine = false;
+            for (int k = 0; k < b.squads.size(); k++) if (b.squad(k) != null && b.squad(k).id == s) mine = true;
+            if (!mine) others++;
+        }
+        return " [mg " + mg + " wire " + wire + " squads " + sq + " other armed near " + others + "]";
+    }
+
     static float angleTo(double a, double b) {
         double d = Math.abs(((a - b) % 6.283 + 6.283) % 6.283);
         return (float) Math.min(d, 6.283 - d);
@@ -111,7 +131,7 @@ final class BaseTests {
             throughWave(w);
             if (log) System.out.println("  wave " + b.wave + (b.nightWave ? " night" : " day") + " size " + b.waveSize + " held=" + b.wavesHeld
                     + " defenders " + b.defenders + " people " + b.people + " supplies " + b.supplies + " lost " + (b.defendersLost + b.peopleLost)
-                    + " kills " + b.kills + " ended=" + w.ended + " t=" + (int) b.waveT);
+                    + " kills " + b.kills + " ended=" + w.ended + " t=" + (int) b.waveT + diag(w));
         }
         return b.wavesHeld;
     }

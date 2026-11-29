@@ -71,6 +71,8 @@ public final class Dispatch {
         for (int s = sec.idx.first(); s >= 0; s = sec.idx.next(s)) {
             int zHere = sp.secZ[s] + (sec.zIn[s] >= 2 ? Math.max(1, sec.zIn[s] / 3) : 0);
             if (zHere == 0) continue;
+            // (a base held by the player answers its own calls)
+            if (w.base.enabled && w.base.inArea(sec.cx(s), sec.cy(s))) continue;
             boolean witnesses = sp.secCiv[s] > 0 || sec.popIn[s] > 0 || sp.secCop[s] + sp.secSol[s] > 0;
             if (!witnesses) continue;
             float delay = sp.secCop[s] + sp.secSol[s] > 0 ? 2 : w.strat.lit(s) ? 18 : 35;

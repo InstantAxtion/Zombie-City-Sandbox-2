@@ -63,6 +63,10 @@ public final class UiShot {
             servicesShots();
             return;
         }
+        if (a.length > 4 && a[4].equals("base")) {
+            baseShots(a.length > 5 ? a[5] : null);
+            return;
+        }
         if (a.length > 4 && a[4].equals("coop")) {
             coop();
             return;
@@ -1415,6 +1419,103 @@ public final class UiShot {
         game.touch(Game.DOWN, 0, x, y);
         game.touch(Game.UP, 0, x, y);
         frames(1);
+    }
+
+    /** Hold the base: the setup, the tips, the build phase, a night wave, repairs, the orders, the end and the report. */
+    static void baseShots(String code) throws Exception {
+        tap("new");
+        frames(2);
+        if (code != null) game.applyCode(code);
+        tap("mode:3");
+        frames(2);
+        long t0 = System.currentTimeMillis();
+        while (System.currentTimeMillis() - t0 < 6000) { frames(1); Thread.sleep(50); }
+        shot("b01-setup");
+        tap("scen:4");
+        frames(2);
+        tap("bs:2");
+        frames(2);
+        float[] pv = game.ui.find("bpick");
+        if (pv != null) {
+            game.touch(Game.DOWN, 0, pv[0] + 30, pv[1] + 20);
+            game.touch(Game.UP, 0, pv[0] + 30, pv[1] + 20);
+        }
+        frames(2);
+        shot("b02-setup-pick-anywhere");
+        tap("scen:0");
+        frames(1);
+        game.pf.setPref("basetips", "");
+        tap("start");
+        waitPlay();
+        game.speedIdx = 0;
+        frames(20);
+        shot("b03-first-tip");
+        for (int k = 0; k < 4; k++) {
+            tap("bt:next");
+            frames(2);
+            if (k == 1) shot("b04-tip-arrows");
+        }
+        tap("bt:next");
+        frames(2);
+        World w = game.w;
+        Base b = w.base;
+        // a reasonable start, then the build tool with the MG picked
+        BaseTests.bot(w, true);
+        tap("tool:build");
+        frames(2);
+        tap("bb:5");
+        frames(30);
+        shot("b05-build-phase");
+        // waves until one comes at night: the camera on the base
+        int guard = 0;
+        while (guard++ < 30 && !w.ended && !(b.phase == Base.WAVE && b.nightWave && b.waveT > 25)) {
+            if (b.phase == Base.BUILD) {
+                BaseTests.bot(w, false);
+                if (b.nightNext() || guard > 1) Actions.base(w, Base.OP_START);
+            }
+            for (int k = 0; k < 20 * 10 && !w.ended; k++) {
+                Tests.camOver(w, b.cx, b.cy);
+                w.step();
+                if (b.phase == Base.WAVE && b.nightWave && b.waveT > 25) break;
+            }
+        }
+        game.cam.cx = b.cx;
+        game.cam.cy = b.cy;
+        game.cam.zoom = 0.55f;
+        tap("tool:look");
+        frames(30);
+        shot("b06-night-wave");
+        // to the wave's end, then the repairs
+        guard = 0;
+        while (b.phase == Base.WAVE && !w.ended && guard++ < 20 * 400) {
+            Tests.camOver(w, b.cx, b.cy);
+            w.step();
+        }
+        tap("tool:build");
+        frames(20);
+        shot("b07-repair");
+        if (b.repairCost() > 0 && b.supplies < b.repairCost()) b.supplies = b.repairCost() + 20;
+        if (game.ui.find("bo:repair") != null) tap("bo:repair");
+        frames(20);
+        shot("b08-repaired");
+        tap("tool:orders");
+        frames(10);
+        shot("b09-orders");
+        // the end: this wave is the last
+        b.goal = b.wave + 1;
+        Actions.base(w, Base.OP_START);
+        guard = 0;
+        while (!w.ended && guard++ < 20 * 500) {
+            Tests.camOver(w, b.cx, b.cy);
+            w.step();
+        }
+        frames(20);
+        shot("b10-end");
+        tap("report");
+        frames(4);
+        shot("b11-report");
+        System.out.println("ok");
+        System.exit(0);
     }
 
     static void waitPlay() throws Exception {
