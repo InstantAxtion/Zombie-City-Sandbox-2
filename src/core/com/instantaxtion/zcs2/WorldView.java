@@ -3081,13 +3081,13 @@ public final class WorldView {
         String[] lines;
         int[] cols;
         switch (overlay) {
-            case OV_INFECTION: lines = new String[]{"Infection", "the dead (counted)", "911 call: the dead there", "army called in"}; cols = new int[]{0, 0xFFC81E1E, 0xFFFF4848, 0xFFE0A030}; break;
+            case OV_INFECTION: lines = new String[]{"Infection", "zombies (counted)", "911 call: zombies there", "army called in"}; cols = new int[]{0, 0xFFC81E1E, 0xFFFF4848, 0xFFE0A030}; break;
             case OV_UTIL: lines = new String[]{"Power (P), water (W), phones (T)", "working", "lost", "dark: no power"}; cols = new int[]{0, 0xFF3A9A48, 0xFF8A2020, 0xFF000000}; break;
             case OV_SUPPLY: lines = new String[]{"Stocks at each depot", "ammunition", "food", "fuel"}; cols = new int[]{0, SUPPLY_COL[0], SUPPLY_COL[1], SUPPLY_COL[2]}; break;
             case OV_TRUST: lines = new String[]{"Public trust " + (int) w.gov.trust + "%", "calm", "fear in the streets"}; cols = new int[]{0, 0x30F08020, 0xFFF08020}; break;
             case OV_FORCES: lines = new String[]{"Forces and fronts", "police", "army", "front line"}; cols = new int[]{0, 0xFF3B6FD8, 0xFF8A8250, 0xFFFFD040}; break;
             case OV_DEATHS: lines = new String[]{"Where they died", "a few", "up to " + people((int) heat.max)}; cols = new int[]{0, 0x509030C0, 0xFF9030C0}; break;
-            case OV_PEAK: lines = new String[]{"Most of the dead at once", "hundreds", "up to " + people((int) heat.max)}; cols = new int[]{0, 0xFFFFA020, 0xFFFF3010}; break;
+            case OV_PEAK: lines = new String[]{"Most zombies at once", "hundreds", "up to " + people((int) heat.max)}; cols = new int[]{0, 0xFFFFA020, 0xFFFF3010}; break;
             default: return 0;
         }
         float lh = 17 * d, pad = 8 * d;

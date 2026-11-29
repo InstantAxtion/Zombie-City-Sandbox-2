@@ -481,6 +481,7 @@ public final class Game {
         if (fullList) mainScroll.setMax(maxScroll);
         dir.clipOverlay(g);
         tut.frame(g, dt);
+        if (askQ != null) askBox(g);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
         // a note belongs to what it was about: a new tool or a new step of the tutorial ends it
         toastAge += dt;
@@ -499,6 +500,51 @@ public final class Game {
                 toastBox(g);
             }
         }
+    }
+
+    // ------------------------------------------------------------------ questions before destructive actions
+
+    /** An open question (null for none), its yes button's label and the action it confirms. */
+    String askQ, askYes, askAct;
+    private boolean asked;
+
+    /** Asks first for the actions that can't be taken back; true when it asked (the action waits for the answer). */
+    private boolean needsAsk(String id) {
+        String q = null, yes = null;
+        switch (id) {
+            case "play":
+                if (w != null && replay == null) {
+                    q = "Start a new game? The game you are playing now will end (it was saved automatically).";
+                    yes = "New game";
+                }
+                break;
+            case "cl:everyone": q = "Clear everyone off the streets? Zombies are removed and everyone else goes indoors."; yes = "Clear"; break;
+            case "cl:town": break;
+            default:
+        }
+        if (q == null) return false;
+        askQ = q;
+        askYes = yes;
+        askAct = id;
+        if (settings.vibrate) pf.vibrate(15);
+        return true;
+    }
+
+    private void askBox(Gfx g) {
+        int W = g.width(), H = g.height();
+        g.color(0xA0000000);
+        g.fillRect(0, 0, W, H);
+        ui.block(0, 0, W, H);
+        float m = ui.dp(16), pw = Math.min(W - m * 2, ui.dp(400));
+        float ts = ui.dp(15), tlines = Ui.wrapped(g, askQ, pw - m * 2, ts).lines.length;
+        float ph = m + tlines * ts * 1.3f + ui.dp(16) + ui.dp(48) + m;
+        float px = (W - pw) / 2, py = (H - ph) / 2;
+        ui.panel(px, py, pw, ph);
+        ui.wrap(askQ, px + m, py + m + ts, pw - m * 2, ts, Ui.TEXT, 8);
+        float bw = (pw - m * 3) / 2, by = py + ph - m - ui.dp(48);
+        ui.button("ask:no", px + m, by, bw, ui.dp(48), "Cancel", false, 15);
+        ui.bigButton("ask:yes", px + m * 2 + bw, by, bw, ui.dp(48), askYes, Ui.ACCENT);
+        modal(py, py + ph);
     }
 
     /** The panel of a menu drawn over the game this frame (its top and bottom), which a toast must not cover. */
@@ -652,7 +698,7 @@ public final class Game {
         float bw = Math.min((land ? W * 0.42f : W) - ui.dp(48), ui.dp(340)), bh = ui.dp(52), gap = ui.dp(10);
         float bx = land ? W * 0.75f - bw / 2 : W / 2f - bw / 2;
         boolean two = w != null || pf.exists("autosave.sav");
-        float smallH = ui.dp(44);
+        float smallH = ui.dp(48);
         float total = (two ? bh + gap : 0) + bh + gap + (smallH + gap) * 4;
         y = land ? (H - total) / 2 : H - total - ui.dp(36);
         if (w != null) {
@@ -662,14 +708,16 @@ public final class Game {
             ui.bigButton("continue", bx, y, bw, bh, "Continue", Ui.ON);
             y += bh + gap;
         }
-        ui.bigButton("new", bx, y, bw, bh, "New game", Ui.ACCENT);
+        // one tap to a game with good defaults; the full setup is behind Custom game
+        ui.bigButton("play", bx, y, bw, bh, two ? "New game" : "Play", Ui.ACCENT);
         y += bh + gap;
-        ui.button("tut:start", bx, y, bw, smallH, tut.menuLabel(), false, 13);
-        y += smallH + gap;
         float half = (bw - gap) / 2;
-        String[][] small = {{"load", "Load game"}, {"replays", "Replays"}, {"settings", "Settings"}, {"help", "How to play"}, {"notes", "What's new"}, {"quit", "Quit"}};
+        ui.button("new", bx, y, half, smallH, "Custom game", false, 14);
+        ui.button("tut:start", bx + half + gap, y, half, smallH, tut.menuLabel(), false, 14);
+        y += smallH + gap;
+        String[][] small = {{"load", "Load"}, {"replays", "Replays"}, {"settings", "Settings"}, {"help", "Help"}, {"notes", "What's new"}, {"quit", "Quit"}};
         for (int k = 0; k < small.length; k++)
-            ui.button(small[k][0], bx + (k % 2) * (half + gap), y + (k / 2) * (smallH + gap), half, smallH, small[k][1], false, 13);
+            ui.button(small[k][0], bx + (k % 2) * (half + gap), y + (k / 2) * (smallH + gap), half, smallH, small[k][1], false, 14);
         g.color(0x90FFFFFF);
         g.text("Version " + Texts.VERSION, W / 2f, H - ui.dp(14), ui.dp(Ui.S), Gfx.ALIGN_CENTER, false);
     }
@@ -1622,7 +1670,7 @@ public final class Game {
             }
             if (skipping && (w.playerEnt < 0 || w.ended || replay != null || deadNear(SKIP_SAFE * 0.8f))) {
                 skipping = false;
-                if (w.playerEnt >= 0 && !w.ended) toast("The dead are close: back to 1x");
+                if (w.playerEnt >= 0 && !w.ended) toast("Zombies are close: back to 1x");
                 speedIdx = 0;
             }
             // skipping ahead: everyone still in person, as fast as the device can step (what can't be done is dropped)
@@ -2174,10 +2222,10 @@ public final class Game {
         if (h <= 0) h = 0;
         float yy = y + h;
         if (legendOpen) {
-            String[] marks = {"Pulsing ring: a 911 call", "Number in it: the dead there", "Blue bar: a police cordon", "Framed cross: a formation",
-                    "Red bleed: where the dead are", "Striped bar: a holdout", "Flag: where you sent them"};
+            String[] marks = {"Pulsing ring: a 911 call", "Number in it: zombies there", "Blue bar: a police cordon", "Framed cross: a formation",
+                    "Red bleed: where zombies are", "Striped bar: a holdout", "Flag: where you sent them"};
             // who's who: the tokens people are drawn as from the middle zooms, two to a line
-            String[] who = {"The dead", "People", "Police", "Soldiers", "Perched", "Drone, view"};
+            String[] who = {"Zombies", "People", "Police", "Soldiers", "Perched", "Drone, view"};
             boolean wide = wdt >= ui.dp(380);
             int wc = wide ? 3 : 2, mc = wide ? 2 : 1;
             float lh = ui.dp(16), wh = ui.dp(19), ph = ((who.length + wc - 1) / wc) * wh + ((marks.length + mc - 1) / mc) * lh + ui.dp(56);
@@ -2388,7 +2436,7 @@ public final class Game {
             case Roles.SQUAD: return new String[]{"look", "orders", "build", "map"};
             case Roles.OFFICER:
             case Roles.SURVIVOR: return new String[]{"look", "fire", "kit", "map"};
-            default: return new String[]{"look", "dead", "police", "army", "build", "strike", "orders", "town", "erase", "map"};
+            default: return new String[]{"look", "dead", "police", "army", "build", "strike", "erase", "orders", "town", "map"};
         }
     }
 
@@ -2406,14 +2454,24 @@ public final class Game {
     /** What a tap does with the Towns tool. */
     String townMode = "info";
 
+    /** Which group a tool is in: 0 look, 1 act on the map, 2 command, 3 the map. */
+    static int toolGroup(String t) {
+        switch (t) {
+            case "look": case "fire": case "kit": return 0;
+            case "orders": case "town": return 2;
+            case "map": return 3;
+            default: return 1;
+        }
+    }
+
     private static String toolName(String t) {
         switch (t) {
             case "look": return "Look";
-            case "dead": return "Dead";
+            case "dead": return "Zombies";
             case "police": return "Police";
             case "army": return "Army";
             case "strike": return "Strike";
-            case "orders": return "Order";
+            case "orders": return "Orders";
             case "town": return "Town";
             case "erase": return "Clear";
             case "build": return "Build";
@@ -2435,7 +2493,7 @@ public final class Game {
     private String paletteCaption() {
         switch (tool) {
             case "kit": return w.surv.enabled ? kitCaption() : null;
-            case "dead": return brush >= 10000 ? "Drag to paint " + fmt(brush) + " of the dead (" + fmt(Tools.MASS_INDIVIDUALS) + " as people, the rest counted)" : "Drag on the map to paint the dead: pick a kind and how many";
+            case "dead": return brush >= 10000 ? "Drag to paint " + fmt(brush) + " zombies (" + fmt(Tools.MASS_INDIVIDUALS) + " as people, the rest counted)" : "Drag on the map to paint zombies: pick a kind and how many";
             case "build": return buildCaption();
             case "police": return placeTemplate != null ? "Tap the map to place the squad and its vehicle" : placeVehicle != null ? "Tap a road to place the vehicle" : "Tap the map to place a squad";
             case "army": return placeTemplate != null ? "Tap the map to place the squad and its vehicle" : placeVehicle != null ? "Tap a road to place the vehicle" : "Tap the map to place soldiers";
@@ -2444,7 +2502,7 @@ public final class Game {
                     : townMode.equals("corr") ? "escort the road out" : townMode.equals("amb") ? "bitten to hospital, or kept home?" : "send the army");
             case "send": return "Pick who to send, then tap where they go";
             case "map": return "Layers of the national map";
-            case "erase": return eraseMode.equals("town") ? "Tap a town: its counted dead are gone" : "Drag to clear the dead away, or clear everything of a kind";
+            case "erase": return eraseMode.equals("town") ? "Tap a town: its zombies are gone" : "Drag to clear zombies away, or clear everything of a kind";
             case "orders":
                 if (ordVeh >= 0 && w.veh.usable(ordVeh)) {
                     String vn = w.veh.type(ordVeh).name;
@@ -2638,16 +2696,16 @@ public final class Game {
         if (b.startsWith("bu:")) return "Tap the map to put people on the street";
         if (b.startsWith("bv:")) return "Tap a road to place the vehicle";
         String k = b.substring(3);
-        if (k.equals("barricade") || k.equals("wall")) return "Drag to build a " + k + " the dead must smash through";
-        if (k.equals("eng_wall")) return "Tap a street: engineers drive out and wall it off (the dead can stop the work)";
+        if (k.equals("barricade") || k.equals("wall")) return "Drag to build a " + k + " zombies must smash through";
+        if (k.equals("eng_wall")) return "Tap a street: engineers drive out and wall it off (zombies can stop the work)";
         if (k.equals("eng_fob")) return "Tap where engineers should build a forward base (ammunition, fuel, a field hospital)";
         if (k.equals("eng_bridge")) return "Tap a bridge: engineers go out, mine it and blow it";
         if (k.equals("road")) return "Drag to lay a road";
         if (k.equals("clear")) return "Drag to clear rubble, trees and walls to open ground";
         if (k.equals("house")) return "Tap open ground to build a house";
-        if (k.equals("mg")) return "Tap to dig in a machine gun (it faces the nearest of the dead)";
+        if (k.equals("mg")) return "Tap to dig in a machine gun (it faces the nearest zombie)";
         if (k.equals("sandbags")) return "Tap to put down sandbags: cover for the armed behind them";
-        if (k.equals("wire")) return "Tap to lay razor wire: it slows and cuts the dead";
+        if (k.equals("wire")) return "Tap to lay razor wire: it slows and cuts zombies";
         if (k.equals("ammo")) return "Tap to drop an ammunition crate: restocks the armed near it";
         if (k.equals("medkit")) return "Tap to drop a medical kit: patches up the armed near it";
         if (k.equals("post")) return "Tap to set up a command post: steadier nerves round it";
@@ -2768,6 +2826,10 @@ public final class Game {
             ui.block(0, topH, railW, H - topH);
             float bh = Math.min(ui.dp(58), (H - topH - ui.dp(8)) / ts.length);
             for (int i = 0; i < ts.length; i++) toolButton(ts[i], ui.dp(4), topH + ui.dp(4) + i * bh, railW - ui.dp(8), bh - ui.dp(2));
+            // the groups (look; act; command; map) set apart by a faint line
+            g.color(0x40FFFFFF);
+            for (int i = 1; i < ts.length; i++)
+                if (toolGroup(ts[i]) != toolGroup(ts[i - 1])) g.fillRect(ui.dp(12), topH + ui.dp(4) + i * bh - ui.dp(1.5f), railW - ui.dp(24), Math.max(1, ui.dp(1)));
             if (inspectorOpen()) {
                 inspector(g, W - sheetW, topH, sheetW, H - topH);
                 return;
@@ -2788,6 +2850,10 @@ public final class Game {
         // ten tools on a narrow phone: no gap between them, so each name keeps its whole width
         float tg = ts.length >= 10 ? 0 : ui.dp(2);
         for (int i = 0; i < ts.length; i++) toolButton(ts[i], ui.dp(4) + i * bw + tg / 2, y + ui.dp(4), bw - tg, toolbarH - ui.dp(8));
+        // the groups (look; act; command; map) set apart by a faint line
+        g.color(0x40FFFFFF);
+        for (int i = 1; i < ts.length; i++)
+            if (toolGroup(ts[i]) != toolGroup(ts[i - 1])) g.fillRect(ui.dp(4) + i * bw - Math.max(1, ui.dp(0.5f)), y + ui.dp(14), Math.max(1, ui.dp(1)), toolbarH - ui.dp(28));
         if (inspectorOpen()) {
             inspector(g, 0, 0, W, y);
             return;
@@ -3096,7 +3162,7 @@ public final class Game {
                 Content.ZType t = w.ztypeOf(i);
                 inspIcon = "dead";
                 inspIconCol = 0xFFFF7A6A;
-                sub = e.loc[i] == Ents.BODY ? "Put down" + (title.equals(t.name) ? "" : ", " + t.name) : title.equals(t.name) ? "One of the dead" : t.name;
+                sub = e.loc[i] == Ents.BODY ? "Put down" + (title.equals(t.name) ? "" : ", " + t.name) : title.equals(t.name) ? "A zombie" : t.name;
                 // a body has no health to show
                 if (e.loc[i] != Ents.BODY) bar("Health", hp, 0xFFB03030, (int) Math.max(0, e.hp[i]) + " of " + (int) e.maxHp[i]);
                 if ((e.flags[i] & Ents.F_HELMET) != 0) body.append("Wearing a helmet. ");
@@ -3208,10 +3274,10 @@ public final class Game {
                 sub = (rc.townHow[s.id] == Records.T_FELL ? "Fallen, " : "Abandoned, ") + sub;
                 body.append(rc.townHow[s.id] == Records.T_FELL ? "Fell on " : "Abandoned on ").append(clockAt(rc.townAt[s.id]).replace("  ", " at "))
                         .append(": ").append(rc.townWhy[s.id]).append(". ");
-            } else if (rc.touched(s.id)) body.append("Holding (the dead at most ").append(WorldView.people(rc.townPeakZ[s.id])).append("). ");
+            } else if (rc.touched(s.id)) body.append("Holding (zombies at most ").append(WorldView.people(rc.townPeakZ[s.id])).append("). ");
             int still = w.stats.popBySettlement[s.id], dead = w.stats.zBySettlement[s.id];
             bar("People", still / (float) Math.max(1, s.residents), WorldView.C_CIV, WorldView.people(still) + " of " + WorldView.people(s.residents));
-            bar("The dead", dead <= 0 ? 0 : (float) Math.log10(1 + dead) / 6, 0xFFE04848, WorldView.people(dead));
+            bar("Zombies", dead <= 0 ? 0 : (float) Math.log10(1 + dead) / 6, 0xFFE04848, WorldView.people(dead));
             if (s.grid >= 0) body.append(w.strat.gridOn[s.grid] ? "Power on. " : "No power. ");
             body.append("The people are ").append(w.media.mood(s.id));
             if (w.society.militia[s.id] > 0) body.append(", ").append(w.society.militia[s.id]).append(" in militias");
@@ -3253,7 +3319,7 @@ public final class Game {
             inspIcon = "town";
             sub = "District, 2 km across";
             bar("People", c[0] / (float) Math.max(1, c[3]), WorldView.C_CIV, WorldView.people(c[0]) + " of " + WorldView.people(c[3]));
-            bar("The dead", c[1] <= 0 ? 0 : (float) Math.log10(1 + c[1]) / 6, 0xFFE04848, WorldView.people(c[1]));
+            bar("Zombies", c[1] <= 0 ? 0 : (float) Math.log10(1 + c[1]) / 6, 0xFFE04848, WorldView.people(c[1]));
             if (c[2] > 0) body.append(WorldView.people(c[2])).append(" bitten and not yet turned. ");
             if (c[4] > 0) body.append(c[4]).append(c[4] == 1 ? " fire burning. " : " fires burning. ");
             actions = new String[]{"i:close", "Close"};
@@ -3276,7 +3342,7 @@ public final class Game {
             Content.VType tank = w.c.vtype("tank");
             if (tank != null && f.hq.vpool[tank.index] + f.tanksOut > 0) body.append(", ").append(f.hq.vpool[tank.index] + f.tanksOut).append(" tanks");
             if (f.t.guns > 0) body.append(", ").append(f.t.guns).append(" guns");
-            body.append(". ").append(fmt(f.kills)).append(" of the dead destroyed, ").append(f.losses).append(" lost.");
+            body.append(". ").append(fmt(f.kills)).append(" zombies destroyed, ").append(f.losses).append(" lost.");
             for (Records.Unit ru : w.stats.rec.units)
                 if (ru.id == f.id && ru.brokeAt >= 0)
                     body.append(" Broke on ").append(clockAt(ru.brokeAt).replace("  ", " at ")).append(": ").append(ru.why).append(".");
@@ -3635,7 +3701,7 @@ public final class Game {
             case "swing": Actions.survival(w, Survival.MELEE, 1, 0); break;
             case "shoot":
                 if (s.target() < 0) {
-                    toast("Tap one of the dead to aim at it");
+                    toast("Tap a zombie to aim at it");
                     return;
                 }
                 ok = Actions.survival(w, Survival.SHOOT);
@@ -4201,7 +4267,7 @@ public final class Game {
             maxPa = Math.max(maxPa, s.tPoliceAll[i]);
             maxRa = Math.max(maxRa, s.tArmyAll[i]);
         }
-        String[] keys = {"people (peak " + WorldView.people(maxA) + ")", "the dead (peak " + WorldView.people(Math.max(maxZ, s.peakZombies)) + ")",
+        String[] keys = {"people (peak " + WorldView.people(maxA) + ")", "zombies (peak " + WorldView.people(Math.max(maxZ, s.peakZombies)) + ")",
                 "police in all (peak " + fmt(maxPa) + ")", "soldiers in all (peak " + fmt(maxRa) + ")",
                 "police out (thin, peak " + fmt(maxPo) + ")", "soldiers out (thin, peak " + fmt(maxRo) + ")"};
         int[] kc = {0xFFE8E0C8, 0xFFE84848, 0xFF5A96FF, WorldView.C_ARMY, 0xB05A96FF, MapPainter.alpha(WorldView.C_ARMY, 0.7f)};
@@ -4222,11 +4288,11 @@ public final class Game {
         y += ui.dp(18);
         int tp = s.turningPoint();
         if (tp >= 0) {
-            y += ui.wrap("The turning point came on " + clockAt(s.tTime[tp]).replace("  ", " at ") + ", when the dead grew fastest.", m, y + ui.dp(10), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(8);
+            y += ui.wrap("The turning point came on " + clockAt(s.tTime[tp]).replace("  ", " at ") + ", when zombies grew fastest.", m, y + ui.dp(10), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(8);
         }
         String[][] nums = {
-                {"People killed", fmt(s.civDeaths)}, {"Infected", fmt(s.infectedTotal)}, {"Most of the dead at once", fmt(s.peakZombies)},
-                {"Dead destroyed", fmt(s.zombieKills)}, {"  by the police", fmt(s.killsBySide[1])}, {"  by the army", fmt(s.killsBySide[2])},
+                {"People killed", fmt(s.civDeaths)}, {"Infected", fmt(s.infectedTotal)}, {"Most zombies at once", fmt(s.peakZombies)},
+                {"Zombies killed", fmt(s.zombieKills)}, {"  by the police", fmt(s.killsBySide[1])}, {"  by the army", fmt(s.killsBySide[2])},
                 {"Officers lost", fmt(s.armedDeaths[Ents.COP])}, {"Soldiers lost", fmt(s.armedDeaths[Ents.SOLDIER])},
                 {"Police at the start (in all)", s.rec.startPoliceAll < 0 ? "-" : fmt(s.rec.startPoliceAll)},
                 {"Police now (out / in all)", fmt(s.policeOut()) + " / " + fmt(s.policeAll())},
@@ -4396,7 +4462,7 @@ public final class Game {
         row("Kills, army", fmt(s.killsBySide[Ents.SOLDIER]), 0xFFD8CC90);
         row("Kills, civilians", fmt(s.killsBySide[Ents.CIV]), 0xFFE8D8B8);
         row("Kills a minute", fmtRate(s.rec.killRate()), Ui.TEXT);
-        row("Most of the dead at once", WorldView.people(s.peakZombies), 0xFFFF8A7A);
+        row("Most zombies at once", WorldView.people(s.peakZombies), 0xFFFF8A7A);
         row("Police out / in all", fmt(s.policeOut()) + " / " + fmt(s.policeAll()), 0xFF8FB4FF);
         row("Soldiers out / in all", fmt(s.soldiersOut()) + " / " + fmt(s.soldiersAll()), 0xFFD8CC90);
         int open = 0;
@@ -4451,7 +4517,7 @@ public final class Game {
             g.fillCircle(pts[cnt * 2 - 2], pts[cnt * 2 - 1], ui.dp(2.2f));
         }
         g.color(0xFFFFD0C8);
-        g.textHalo("the dead " + WorldView.people(w.totalZombies()), sx + ui.dp(4), sy + ui.dp(11), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true, 0xE0101318, ui.dp(1.5f));
+        g.textHalo("zombies " + WorldView.people(w.totalZombies()), sx + ui.dp(4), sy + ui.dp(11), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true, 0xE0101318, ui.dp(1.5f));
         float yy = sy + sparkH + ui.dp(6);
         for (int k = 0; k < rowsN; k++) {
             if (k == rowsFixed && topsH > 0) {
@@ -4521,7 +4587,7 @@ public final class Game {
             }
         }
         if (last != null) {
-            String t = "Then: " + last[2] + " of the dead close, " + last[3] + " with them, " + last[4] + " rounds" + (last[5] >= 0 ? ", target " + last[5] / 16 + " m off" : ", no target");
+            String t = "Then: " + last[2] + " zombies close, " + last[3] + " with them, " + last[4] + " rounds" + (last[5] >= 0 ? ", target " + last[5] / 16 + " m off" : ", no target");
             g.color(0xFFB0B8C4);
             g.text(Ui.fit(g, t, wdt, ui.dp(Ui.S), false), x, y + ui.dp(32), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
         }
@@ -4556,7 +4622,7 @@ public final class Game {
             Records.Moment mo = k < ms.size() ? ms.get(k) : null;
             if (!tpSaid && (mo == null || mo.at > s.tTime[tp])) {
                 tpSaid = true;
-                y = momentLine(g, s.tTime[tp], "The turning point: the dead grew fastest", y, m, W, 0xFFFFFFFF);
+                y = momentLine(g, s.tTime[tp], "The turning point: zombies grew fastest", y, m, W, 0xFFFFFFFF);
             }
             if (mo != null) y = momentLine(g, mo.at, mo.text, y, m, W, Ui.TEXT);
         }
@@ -4609,7 +4675,7 @@ public final class Game {
         }
         for (Region.Settlement t : held) {
             if (shown++ >= 36) break;
-            y = townLine(g, t.name, "held", Ui.GOOD, "The dead at most " + WorldView.people(rc.townPeakZ[t.id]) + "; "
+            y = townLine(g, t.name, "held", Ui.GOOD, "Zombies at most " + WorldView.people(rc.townPeakZ[t.id]) + "; "
                     + WorldView.people(s.lostBySettlement[t.id]) + " lost" + (w.command.isAbandoned(t.id) ? "" : "") + ".", y, m, W);
         }
         return y;
@@ -4672,7 +4738,7 @@ public final class Game {
         }
         y += s + ui.dp(10);
         // the key
-        String[] keys = {"held", "fell", "abandoned", "formation", "formation broke", "the dead now"};
+        String[] keys = {"held", "fell", "abandoned", "formation", "formation broke", "zombies now"};
         int[] kc = {0xFF50D070, 0xFFFF4040, 0xFFFFB040, WorldView.C_ARMY, 0xFFFF7060, 0x90E02020};
         float kx = x, ts = ui.dp(Ui.S);
         for (int q = 0; q < keys.length; q++) {
@@ -4720,7 +4786,7 @@ public final class Game {
             if (shown++ >= 30) break;
             boolean quiet = u.how == 0 && u.kills == 0 && u.losses == 0;
             String status = u.how == 2 ? "destroyed " + clockAt(u.goneAt).replace("  ", " ") : u.how == 1 ? "broke " + clockAt(u.brokeAt).replace("  ", " ") : quiet ? "not engaged" : "held";
-            String cost = fmt(u.kills) + " of the dead destroyed, " + fmt(u.losses) + " of " + fmt(u.start) + " lost" + (u.how > 0 ? ". Why: " + u.why + "." : ".");
+            String cost = fmt(u.kills) + " zombies destroyed, " + fmt(u.losses) + " of " + fmt(u.start) + " lost" + (u.how > 0 ? ". Why: " + u.why + "." : ".");
             y = townLine(g, u.name, status, u.how > 0 ? Ui.ACCENT : quiet ? Ui.DIM : Ui.GOOD, cost, y, m, W);
         }
         return y;
@@ -4890,6 +4956,18 @@ public final class Game {
     void onButton(String id) {
         pf.playSound("click", 0.4f, 0); // (the mixer applies the sound setting)
         if (id.length() == 0) return;
+        if (askQ != null) {
+            // a question is open: only its two answers do anything
+            String act = askAct;
+            if (id.equals("ask:yes")) {
+                askQ = null;
+                asked = true;
+                onButton(act);
+                asked = false;
+            } else if (id.equals("ask:no")) askQ = null;
+            return;
+        }
+        if (!asked && needsAsk(id)) return;
         if (id.startsWith("sv:")) {
             if (w != null && replay == null && w.surv.enabled) survButton(id);
             return;
@@ -4900,6 +4978,13 @@ public final class Game {
         }
         switch (id) {
             case "new": screen = S_NEW; resetScroll(); return;
+            case "play":
+                // quick start: the first sandbox, its own role, the map chosen last (or the default)
+                ngMode = 0;
+                ngScenario = 0;
+                ngRole = -1;
+                start();
+                return;
             case "replays": back = screen; screen = S_REPLAYS; resetScroll(); return;
             case "editor": dir.openEditor(); return;
             case "role": {
@@ -5018,7 +5103,7 @@ public final class Game {
                 if (skipping) {
                     skipping = false;
                     speedIdx = 0;
-                } else if (deadNear(SKIP_SAFE)) toast("Not with the dead this close");
+                } else if (deadNear(SKIP_SAFE)) toast("Not with zombies this close");
                 else {
                     skipping = true;
                     paused = false;
@@ -5195,7 +5280,7 @@ public final class Game {
             case "cl:wrecks": toast(fmt(Actions.clear(w, Tools.CLEAR_WRECKS, -1)) + " wrecks towed away"); return;
             case "cl:blood": Actions.clear(w, Tools.CLEAR_BLOOD, -1); toast("Blood and bodies cleared"); return;
             case "cl:barricades": toast(fmt(Actions.clear(w, Tools.CLEAR_BARRICADES, -1)) + " barricades, walls and defences taken down"); return;
-            case "cl:everyone": Actions.clear(w, Tools.CLEAR_EVERYONE, -1); toast("The streets are empty: the dead gone, the living indoors, the squads home"); return;
+            case "cl:everyone": Actions.clear(w, Tools.CLEAR_EVERYONE, -1); toast("The streets are empty: zombies gone, the living indoors, the squads home"); return;
             case "i:quar": Actions.quarantine(w, inspSettle, !w.roles.quarantined(inspSettle)); return;
             case "i:army": Actions.requestArmy(w, inspSettle); return;
             case "i:close": closeInspector(); inspFormation = null; return;
@@ -5271,7 +5356,7 @@ public final class Game {
                 // auto fire -> tap to aim (survival) -> hold fire -> auto fire
                 if (w.surv.enabled && w.strat.playerFire && !w.surv.manual) {
                     Actions.survival(w, Survival.AIM, 1, 0);
-                    toast("Tap one of the dead to aim, then Fire");
+                    toast("Tap a zombie to aim, then Fire");
                 } else if (w.surv.enabled && w.surv.manual) {
                     Actions.survival(w, Survival.AIM, 0, 0);
                     Actions.fire(w, false);
@@ -5672,7 +5757,10 @@ public final class Game {
                 upX = x;
                 upY = y;
                 String hit = ui.at(x, y);
-                if (hit != null && hit.equals(ui.pressed) && !gestCaught && !(moved && isScrollScreen())) onButton(hit);
+                if (hit != null && hit.equals(ui.pressed) && !gestCaught && !(moved && isScrollScreen())) {
+                    if (hit.length() > 0 && settings.vibrate) pf.vibrate(8);
+                    onButton(hit);
+                }
                 ui.pressed = null;
                 return;
             }
@@ -5819,6 +5907,10 @@ public final class Game {
             clearError();
             return true;
         }
+        if (askQ != null) {
+            askQ = null;
+            return true;
+        }
         if (rulesSheet) {
             rulesSheet = false;
             return true;
@@ -5901,17 +5993,17 @@ public final class Game {
         if (brush >= 10000) {
             // tens of thousands: a few as people, the rest into the streets' counts
             if (!w.r.walkablePx(x, y)) {
-                toast("The dead can't stand there");
+                toast("Zombies can't stand there");
                 return;
             }
             int ind = Actions.mass(w, x, y, brush, zType);
-            toast(fmt(brush) + " of the dead: " + (ind < brush ? "only " + fmt(ind) + " placed as individuals, the rest counted in the streets" : "all placed"));
+            toast(fmt(brush) + " zombies: " + (ind < brush ? "only " + fmt(ind) + " placed as individuals, the rest counted in the streets" : "all placed"));
             view.brushColor = 0xC0E04040;
             return;
         }
         if (brush >= 2000) {
             if (!w.r.walkablePx(x, y)) {
-                toast("The dead can't stand there");
+                toast("Zombies can't stand there");
                 return;
             }
             if (cam.zoom < 0.3f) Actions.horde(w, x, y, brush);
@@ -5975,7 +6067,7 @@ public final class Game {
                     toast("Tap a town or a city");
                     return;
                 }
-                toast(fmt(Actions.clear(w, Tools.CLEAR_TOWN, st)) + " of the dead gone from " + w.r.settlements.get(st).name);
+                toast(fmt(Actions.clear(w, Tools.CLEAR_TOWN, st)) + " zombies gone from " + w.r.settlements.get(st).name);
                 return;
             }
             case "police":
@@ -6233,7 +6325,7 @@ public final class Game {
                 Squads.Squad s = w.sq.get(p.squad);
                 inspSquad = s;
                 String town = p.settlement >= 0 && p.settlement < w.r.settlements.size() ? w.r.settlements.get(p.settlement).name : "the town";
-                toast("Checkpoint: " + s.n + " officers of " + s.name + " hold the cordon round " + town + ", turning back the dead and anyone bitten trying to leave");
+                toast("Checkpoint: " + s.n + " officers of " + s.name + " hold the cordon round " + town + ", turning back zombies and anyone bitten trying to leave");
                 return;
             }
         }
