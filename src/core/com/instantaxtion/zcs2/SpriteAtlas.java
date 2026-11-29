@@ -45,7 +45,7 @@ final class SpriteAtlas {
     /** Pages for this heap: a few MB on a small phone, more where there's room. */
     static int pagesFor(Platform pf) {
         long mb = pf.maxMemory() >> 20;
-        return mb >= 400 ? 24 : mb >= 200 ? 14 : 8;
+        return mb >= 400 ? 32 : mb >= 200 ? 16 : 8;
     }
 
     /** Called once a frame: what's used this frame is kept longest. */

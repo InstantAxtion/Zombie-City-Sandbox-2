@@ -367,12 +367,17 @@ public final class WorldView {
         float z = cam.zoom;
         softArea = 0;
         if (useSprites) {
-            if (sprites == null) sprites = new SpriteAtlas(pf, SpriteAtlas.pagesFor(pf));
+            if (sprites == null) {
+                sprites = new SpriteAtlas(pf, SpriteAtlas.pagesFor(pf));
+                roofSprites = new SpriteAtlas(pf, Math.max(4, SpriteAtlas.pagesFor(pf) / 2));
+            }
             if (spritesDp != dp) {
                 sprites.clear();
+                roofSprites.clear();
                 spritesDp = dp;
             }
             sprites.frame();
+            roofSprites.frame();
         } else trimSprites();
         if (prof != null) profT = profClock != null ? profClock.ns() : System.nanoTime();
         g.color(MapPainter.GROUND[Tile.DEEP]);
@@ -523,7 +528,7 @@ public final class WorldView {
         Effects fx = w.fx;
         float z = cam.zoom;
         boolean detail = z > 0.7f;
-        // with sprites: the zoom in 4% steps, the fading in eight, where the spatter lands in eight each way
+        // with sprites: the zoom in 4% steps, the fading in eight, where the spatter lands in four each way
         int zq = Math.round((float) (Math.log(z) / LOG_STEP));
         boolean cache = sprites != null && zq > -250 && zq < 250;
         float zs = cache ? (float) Math.exp(zq * LOG_STEP) : z;
@@ -537,7 +542,7 @@ public final class WorldView {
             float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
             int size = Math.max(0, Math.min(3, fx.dsize[k]));
             if (cache) {
-                int fq = Math.min(7, (int) (fresh * 8)), oxq = ((h >> 8) & 15) >> 1, oyq = ((h >> 12) & 15) >> 1;
+                int fq = Math.min(7, (int) (fresh * 8)), oxq = ((h >> 8) & 15) >> 2, oyq = ((h >> 12) & 15) >> 2;
                 long key = 8L | (long) (zq + 256) << 4 | (long) size << 13 | (long) fq << 15 | (detail ? 1L : 0) << 18
                         | (long) (detail ? oxq : 0) << 19 | (long) (detail ? oyq : 0) << 22 | (fresh > 0.8f ? 1L : 0) << 25;
                 int sp = sprites.find(key);
@@ -547,7 +552,7 @@ public final class WorldView {
                     if (sp >= 0) {
                         float fr = (fq + 0.5f) / 8;
                         Gfx sg = sprites.begin(sp);
-                        decal(sg, 0, 0, rad, (int) (70 + 100 * fr), fresh > 0.8f, detail, (oxq * 2 + 1) / 7.5f - 1, (oyq * 2 + 1) / 7.5f - 1);
+                        decal(sg, 0, 0, rad, (int) (70 + 100 * fr), fresh > 0.8f, detail, (oxq * 4 + 1.5f) / 7.5f - 1, (oyq * 4 + 1.5f) / 7.5f - 1);
                         sprites.end(sg);
                     }
                 }
@@ -786,10 +791,39 @@ public final class WorldView {
                     if (lx < 0) face(g, sx, sy, sx, sy + sh, lx, ly, MapPainter.shade(wall, 1.0f), floors, -lx, detail);
                 } else {
                     float rx = sx + lx, ry = sy + ly;
-                    roof(g, b, dbk[k], rx, ry, sw, sh, z, roof, detail);
+                    if (rx > g.width() || ry > g.height() || rx + sw < 0 || ry + sh < 0) continue;
+                    if (roofSprites == null || !roofSprite(g, b, dbk[k], rx, ry, ww, wh, z, roof, detail))
+                        roof(g, b, dbk[k], rx, ry, sw, sh, z, roof, detail);
                 }
             }
         }
+    }
+
+    /** Roofs, apart from the people and vehicles so a city of roofs never pushes them out (null: drawn as shapes). */
+    private SpriteAtlas roofSprites;
+
+    /**
+     * A roof as a sprite: drawn once for its building at the zoom in 4% steps and stretched the last bit to the
+     * zoom (it sits exactly on its walls); false if it's too big for one, and it's drawn as shapes.
+     */
+    private boolean roofSprite(Gfx g, int b, int kind, float x, float y, float ww, float wh, float z, int roof, boolean detail) {
+        int zq = Math.round((float) (Math.log(z) / LOG_STEP));
+        if (zq < -250 || zq > 250) return false;
+        float zs = (float) Math.exp(zq * LOG_STEP), rw = ww * zs, rh = wh * zs;
+        int iw = (int) Math.ceil(rw) + 3, ih = (int) Math.ceil(rh) + 3;
+        if (iw > SpriteAtlas.MAX || ih > SpriteAtlas.MAX) return false;
+        // (the roof's colour in the key too: it changes when the building burns)
+        long key = (long) (zq + 256) << 4 | (detail ? 1L : 0) << 13 | (long) ((roof * 0x9E3779B1) >>> 24) << 14 | ((long) b & 0xFFFFFFFFL) << 22;
+        int s = roofSprites.find(key);
+        if (s < 0) {
+            s = roofSprites.add(key, iw, ih, 1, 1);
+            if (s < 0) return false;
+            Gfx sg = roofSprites.begin(s);
+            roof(sg, b, kind, 0, 0, rw, rh, zs, roof, detail);
+            roofSprites.end(sg);
+        }
+        roofSprites.drawScaled(g, s, x, y, z / zs);
+        return true;
     }
 
     /** One wall between its base edge and the roof edge, with rows of windows when it shows enough. */
@@ -822,17 +856,45 @@ public final class WorldView {
         float span = 1 - inset * 2, cell = span / cols, gap = cell * 0.3f;
         boolean lit = nightNow > 0.3f;
         int seed = Float.floatToIntBits(ax * 7 + ay);
+        // the windows of the wall in two batches, dark and lit (two calls to the canvas, not one a window)
+        int nd = 0, nl = 0;
+        if (rows * cols * 4 > winDark.length) {
+            winDark = new float[rows * cols * 4];
+            winLit = new float[rows * cols * 4];
+        }
         for (int k = 0; k < rows; k++) {
             float f = (k + 0.55f) / (rows + 0.2f);
             float px = ax + lx * f, py = ay + ly * f;
             for (int q = 0; q < cols; q++) {
                 float s0 = inset + q * cell + gap / 2, s1 = s0 + cell - gap;
                 int h = (seed + k * 31 + q * 17) * 0x9E3779B1;
-                g.color(lit && ((h >>> 28) & 7) < 2 ? 0xC8FFD890 : 0x60101826);
-                g.line(px + ex * s0, py + ey * s0, px + ex * s1, py + ey * s1, lw);
+                float[] to;
+                int at;
+                if (lit && ((h >>> 28) & 7) < 2) {
+                    to = winLit;
+                    at = nl++ * 4;
+                } else {
+                    to = winDark;
+                    at = nd++ * 4;
+                }
+                to[at] = px + ex * s0;
+                to[at + 1] = py + ey * s0;
+                to[at + 2] = px + ex * s1;
+                to[at + 3] = py + ey * s1;
             }
         }
+        if (nd > 0) {
+            g.color(0x60101826);
+            g.lines(winDark, nd, lw);
+        }
+        if (nl > 0) {
+            g.color(0xC8FFD890);
+            g.lines(winLit, nl, lw);
+        }
     }
+
+    // a wall's windows, batched
+    private float[] winDark = new float[4 * 128], winLit = new float[4 * 128];
 
     private static final int SHAPE_FLAT = 0, SHAPE_PITCHED = 1;
     private float nightNow;
@@ -1597,7 +1659,8 @@ public final class WorldView {
     /** Lets the sprites go (memory is short, or they're switched off); they're drawn again as needed. */
     public void trimSprites() {
         if (sprites != null) sprites.clear();
-        sprites = null;
+        if (roofSprites != null) roofSprites.clear();
+        sprites = roofSprites = null;
     }
 
     /** The sprite cache (null when switched off): modules draw their own sprites into it too. */
