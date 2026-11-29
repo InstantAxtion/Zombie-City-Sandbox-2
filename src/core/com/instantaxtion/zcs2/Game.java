@@ -2998,18 +2998,18 @@ public final class Game {
             boolean routine = it.kind == News.CALL || it.kind == News.UNIT;
             // units' chatter ("Juliet 12: on the ground") and single losses ("Man down") stay in the log
             if (!radioOpen && (it.kind == News.UNIT || it.text.startsWith("Man down") || it.text.startsWith("Officer down"))) continue;
-            if (!any) {
-                any = true;
-                float bs = ui.dp(19);
-                ui.button("radio:more", x1 - bs, ry - bs - ui.dp(1), bs, bs, radioOpen ? "▾" : "▴", false, 11);
-                x1 -= bs + ui.dp(4);
-            }
             if (age > (routine ? 12 : 30)) {
                 if (age > 30) break;
                 continue;
             }
             if (routine && routineShown) continue;
             if (routine) routineShown = true;
+            if (!any) {
+                any = true;
+                float bs = ui.dp(19);
+                ui.button("radio:more", x1 - bs, ry - bs - ui.dp(1), bs, bs, radioOpen ? "▾" : "▴", false, 11);
+                x1 -= bs + ui.dp(4);
+            }
             float a = (float) Math.max(0, Math.min(1, ((routine ? 12 : 30) - age) / 5)) * (routine ? 0.75f : 1);
             int col = it.kind == News.LOSS ? 0xFFFF8A7A : it.kind == News.COMMAND ? 0xFFFFD87A : it.kind == News.CALL ? 0xFF9EC4FF : 0xFFD8DCE0;
             String t = Ui.fit(g, Names.readable(it.text), x1 - x0 - ui.dp(18), ts, false);
