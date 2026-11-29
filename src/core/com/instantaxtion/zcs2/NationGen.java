@@ -364,7 +364,8 @@ public final class NationGen {
                 // the main island, four large ones, then smaller ones round them
                 rad = (i == 0 ? r.range(0.16f, 0.19f) : i < 5 ? r.range(0.085f, 0.115f) : r.range(0.028f, 0.05f)) * CW;
                 for (int t = 0; ; t++) {
-                    float m = Math.min(0.42f, rad / CW + 0.06f);
+                    // (the whole island inside the map: its headlands reach about 1.55 radii out, the shore's warp 0.05 more)
+                    float m = Math.min(0.42f, rad / CW * 1.55f + 0.05f);
                     x = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(m, 1 - m) * CW;
                     y = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(m, 1 - m) * CW;
                     if (i == 1) {
@@ -380,9 +381,11 @@ public final class NationGen {
                 rad = (i < 3 ? r.range(0.065f, 0.085f) : r.range(0.026f, 0.042f)) * CW;
                 float along, out;
                 for (int t = 0; ; t++) {
-                    float lo = rad / CW + 0.03f, hi = Math.max(lo, 0.25f - rad / CW * 1.15f);
+                    // (inside the map: headlands and the shore's warp reach about 1.3 radii and 0.035 of the map out)
+                    float reach = rad / CW * 1.3f + 0.035f;
+                    float lo = reach, hi = Math.max(lo, 0.25f - rad / CW * 1.15f);
                     out = r.range(lo, hi);
-                    along = r.range(0.12f, 0.88f);
+                    along = r.range(reach, 1 - reach);
                     float[] p = coastPoint(along, out);
                     x = p[0];
                     y = p[1];
@@ -448,6 +451,11 @@ public final class NationGen {
             if (t <= -0.4f) continue;
             float hv = t > 0 ? 0.08f + Math.min(1, t) * 0.5f + base * 0.3f : t * 0.4f;
             h = Math.max(h, hv);
+        }
+        if (!archipelago && h > -1) {
+            // an island off a coast stays inside the map: it sinks towards the edge (the Archipelago's one off the edge is meant)
+            float e = Math.min(Math.min(cx, cy), Math.min(CW - cx, CW - cy));
+            h = Math.min(h, (e - 4) / (0.025f * CW) * 0.5f - 0.02f);
         }
         return h;
     }
