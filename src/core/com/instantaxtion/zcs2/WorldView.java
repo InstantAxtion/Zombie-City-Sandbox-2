@@ -1393,7 +1393,7 @@ public final class WorldView {
         boolean dead = kind == Ents.ZOMBIE;
         if (dead) {
             Content.ZType t = w.ztypeOf(i);
-            rad = t.radius;
+            rad = Math.min(t.radius, 7); // a giant reads as a big one, not as a blob over the crowd (its reach is still t.radius)
             body = t.color;
             head = MapPainter.shade(t.color, 0.82f);
         } else {
@@ -2282,9 +2282,11 @@ public final class WorldView {
                     coOrder[b] = p;
                 } else break;
             }
-        int shown = 0;
-        for (int o = 0; o < n && shown < 6; o++) {
+        // a few at once: the most important; of the losses ("Man down") only the two biggest
+        int shown = 0, losses = 0;
+        for (int o = 0; o < n && shown < 4; o++) {
             int k = coOrder[o];
+            if (coKind[k] == Records.C_LOSS && losses >= 2) continue;
             float age = time - coBorn[k];
             float a = Math.max(0, Math.min(1, Math.min(age * 6, (CALLOUT_LIFE - age) / 1.2f)));
             float sx = cam.toScreenX(coX[k]), sy = cam.toScreenY(coY[k]) - (16 + 10 * Math.min(1, age / CALLOUT_LIFE)) * dp;
@@ -2294,6 +2296,7 @@ public final class WorldView {
             if (x1 < 0 || x0 > cam.sw || y1 < 0 || y0 > cam.sh) continue;
             if (!place(x0, y0, x1, y1 + 5 * dp)) continue;
             shown++;
+            if (coKind[k] == Records.C_LOSS) losses++;
             int col = Records.C_COLOR[coKind[k]];
             g.color(MapPainter.alpha(0xE0140C0C, a));
             g.fillRoundRect(x0, y0, x1 - x0, ph, ph / 2);

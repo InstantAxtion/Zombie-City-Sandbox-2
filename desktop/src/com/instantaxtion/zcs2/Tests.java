@@ -195,11 +195,11 @@ public final class Tests {
     };
     static final long[][] GOLDEN = {
             // re-recorded with GOLDEN_STATE unchanged for the radio in plain words (the news log is in the save)
-            {5694947745129738746L, 2472849723047339238L, -6019714274495777452L, 3780741659916957265L, -2282071523313327425L, -2014418700380953429L, -3607305782564167555L},
-            {-8701639334752801524L, 107473183722025368L, -8194216293507906144L, 1047450973720012605L, 2792423880573467026L, 6652691507162076544L, 130725188625512404L, 4802541189780159996L, 3088698579082581942L},
-            {8268080101603156649L, -5228437080062851047L, -664076196370974663L, 5569986214138974612L, -8937922156007606485L, 5043069206029690978L, -8935980670755295475L, 7654464455953761450L, 7652379807058561168L, 8621991769479199810L, 403438302831012665L},
-            {8950996423786293813L, 6151267319051060250L, 2395225539549062158L, 1787756089074085812L, 2105806569465745179L, 6102417931246229032L, -5867632791824443228L, -8220685170403157881L, -5002301549133643389L, -5002301549133643389L, -5002301549133643389L},
-            {2201398404904328675L, -9222306344690054097L, -6488351525537220133L, 8645669756886168758L, -2939043366216392917L, 1362527181449111189L, 3409599323775945507L, 5780297543119742646L, -6952871345159869500L},
+            {-1819505427623665704L, 8809384058988000345L, 6357088973290878525L, 1618374607145562205L, 265030501212002995L, -4690662639901209362L, 3260278031199302725L},
+            {1511478061848485233L, 6272342057150792949L, 1888402186185259735L, 8954566537293924101L, 1195036662157215062L, 381538992394176335L, 1320294092639705615L, -5518025053063601858L, -2614882269258335205L},
+            {-3208197209066964600L, -6545041646822726660L, 3737067153662216684L, -1580327783805173378L, -5104673576297826003L, -7620337228461041248L, 4444728952030846288L, 7855476920308953450L, -5033872267022815504L, 6693621720823816098L, -4828558370024399800L},
+            {1069795502647006460L, 950483645450083606L, 3804499241626377131L, -9146419276346415753L, -1027016811889500672L, -6593667205359382837L, -5285184521894871741L, 2912217238588003971L, -4388824589195997789L, -4388824589195997789L, -4388824589195997789L},
+            {-3941620672266473103L, -6024224311100934754L, -1877789189903667286L, -7222639106181338940L, -5936839393451444812L, 2302367842232597934L, 5609161321741389910L, -4298455327390967324L, 744462940160664637L},
     };
 
     /**
@@ -1398,7 +1398,9 @@ public final class Tests {
                 // transport plane's), or has no such rule yet (tactical moves, evacuation per highway exit)
                 List<String> only = java.util.Arrays.asList("formationSpeed", "formationTactical", "warshipSpeed", "airliftSpeed", "evacPerHourPerExit", "airSpeed",
                         // the airport waits for the reports, rescues by air, the survivor's needs, the sweeps on the last nests
-                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus");
+                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus",
+                        // the army's vehicle park and spacing, the survivor's rescue helicopter, long supply trips, the last sweeps
+                        "armyPark", "holdSpacing", "survRescueDist", "survRescueAfter", "routeWeight", "sweepFocusAll", "brokenWithdraw", "strikeCounts", "streetSpeed", "streetWalk");
                 java.util.Map<String, Float> was = new java.util.HashMap<String, Float>();
                 for (int k = 0; k < old.length; k += 2) was.put((String) old[k], (Float) old[k + 1]);
                 List<String> keys = content.nationalRuleKeys();
@@ -4418,6 +4420,38 @@ public final class Tests {
         test("life: a normal morning round the camera, everyone counted, all folded back when it leaves (1024)", new T() {
             public void run() {
                 lifeFolds(1024);
+            }
+        });
+        test("strikes: a jet called on a national map arrives within a game minute and kills the dead there, the player's and the AI's", new T() {
+            public void run() throws Exception {
+                for (int who = 0; who < 2; who++) {
+                    World w = game(3, 28672, "sandbox", 2);
+                    Region.Settlement c = w.r.city();
+                    // a mass of the dead in a street 3 km out of the centre, the camera on it
+                    float x = c.cx * 16f + 12000, y = c.cy * 16f;
+                    camOver(w, x, y);
+                    play(w, 1, false);
+                    Tools.paintZombies(w, x, y, 1500, 250, -1);
+                    play(w, 1, false);
+                    int s = w.r.sectorOfPx(x, y);
+                    int before = w.totalZombies(), strikes0 = w.stats.airStrikes;
+                    boolean ok = who == 0 ? Actions.strike(w, x, y) : w.mil.callStrike(x, y, false);
+                    check(ok, "the strike was refused: " + w.mil.strikeWhyNot);
+                    check(w.mil.strikeEta > 0 && w.mil.strikeEta < 60, "jet on its way, " + w.mil.strikeEta + " s");
+                    int steps = 0;
+                    while (w.stats.airStrikes == strikes0 && steps < 20 * 60) {
+                        w.step();
+                        steps++;
+                    }
+                    check(w.stats.airStrikes > strikes0, (who == 0 ? "player's" : "AI's") + " strike never arrived (a game hour)");
+                    check(steps / 20f <= w.mil.strikeEta + 2, "arrived in " + steps / 20f + " s, said " + w.mil.strikeEta);
+                    play(w, 3, false);
+                    int after = w.totalZombies();
+                    System.out.println("    " + (who == 0 ? "player" : "AI") + ": arrived after " + steps / 20f + " s (said " + w.mil.strikeEta + "), dead " + before + " -> " + after
+                            + ", individuals near " + w.sp.zombiesNear(w.e, x, y, 300, 5000) + ", counted in the street " + w.sec.zIn[s] + ", active " + w.act.activePx(x, y));
+                    check(after < before - 50, "the strike killed " + (before - after) + " of " + before);
+                    w.shutdown();
+                }
             }
         });
         test("life: a normal morning in a national capital folds back exactly (8192)", new T() {

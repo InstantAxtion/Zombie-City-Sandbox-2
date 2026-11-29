@@ -322,11 +322,23 @@ public final class Sectors {
 
     /** Attraction of a sector to the wandering dead: people, light at night, noise. */
     public float attraction(int s) {
+        return attraction(s, w.night());
+    }
+
+    /** As above with the night already known (the update's loops ask thousands of times a second). */
+    private float attraction(int s, boolean night) {
         float a = popIn[s] + w.sp.secCiv[s] * 4 + (w.sp.secCop[s] + w.sp.secSol[s]) * 3;
-        if (w.night() && w.strat.lit(s) && home[s] > 0) a += 60;
-        if (w.night() && w.fires.burning(s)) a += 80;
+        if (night && w.strat.lit(s) && home[s] > 0) a += 60;
+        if (night && w.fires.burning(s)) a += 80;
         return a;
     }
+
+    /**
+     * The rules and the hour the update's per-sector work reads, looked up once an update (each was a map lookup for
+     * every sector the dead move from: tens of thousands a second in a big war). The same values, so the same game.
+     */
+    private boolean uNight;
+    private float uMigrate, uShamble, uArrive, uOverrun, uBiteFloor, uSpeed, uHordeSize;
 
     private int stoch(float v, long salt) {
         int f = (int) v;
@@ -340,6 +352,14 @@ public final class Sectors {
         // (a national map: where the dead outnumber the few people left this many times, the rest move on, and in the
         // fields, where a handful live (fewer than a horde stops for), they all do; 0: off)
         float wanderOver = w.rule("wanderOver", 0), fieldFew = w.rule("hordeArrivePeople", 0);
+        uNight = w.night();
+        uMigrate = w.rule("migrateRate", 0.02f);
+        uShamble = w.rule("shambleRate", 0.003f);
+        uArrive = fieldFew;
+        uOverrun = w.rule("overrunRatio", 20);
+        uBiteFloor = w.rule("biteFloor", 0.5f);
+        uSpeed = w.weather.zombieSpeed();
+        uHordeSize = w.rule("hordeSize", 300);
         Ents e = w.e;
         Spatial sp = w.sp;
         int individuals = e.live;
@@ -373,7 +393,7 @@ public final class Sectors {
                 float attackers = Math.min(zIn[s], popIn[s] * 0.5f + 20);
                 float k = (w.strat.lit(s) ? 1f : 1.35f) * (holdout(s) ? 0.3f : 1f) * w.gov.compliance(settlement[s]);
                 float rate = attackers * bite * dt * k * popIn[s] / (popIn[s] + dens) * w.rules.infection();
-                float cap = popIn[s] * maxBite * dt / 60f + w.rule("biteFloor", 0.5f) * dt / 10f;
+                float cap = popIn[s] * maxBite * dt / 60f + uBiteFloor * dt / 10f;
                 float bites = Math.min(popIn[s], Math.min(rate, cap));
                 int b = stoch(bites, s * 7L + 1);
                 popIn[s] -= b;
@@ -432,7 +452,7 @@ public final class Sectors {
             // the unwatched dead wander towards people and lights
             if (zIn[s] > 0 && popIn[s] == 0 && hot[s] <= 0) migrate(s, dt, 0);
             else if (hot[s] <= 0 && overrun(s) && Rng.unit(w.seed, w.tick, s * 37L + 9) < dt / 240f)
-                w.strat.formHorde(s, (zIn[s] - (int) (popIn[s] * w.rule("overrunRatio", 20))) / 2);
+                w.strat.formHorde(s, (zIn[s] - (int) (popIn[s] * uOverrun)) / 2);
             else if (wanderOver > 0 && hot[s] <= 0 && settlement[s] < 0 && popIn[s] < fieldFew) migrate(s, dt, 0); // (nor in a field's few)
             else if (wanderOver > 0 && hot[s] <= 0 && zIn[s] > popIn[s] * wanderOver) migrate(s, dt, (int) (popIn[s] * wanderOver));
             else if (zIn[s] > spillAt && hot[s] <= 0) spill(s, dt, spillAt);
@@ -448,8 +468,8 @@ public final class Sectors {
      * sets off as a horde for somewhere with more people, before it settles into a nest.
      */
     private boolean overrun(int s) {
-        return zIn[s] >= w.ecology.hordeThreshold(s) && w.ecology.hunger[s] > 0.5f && !w.ecology.nest[s]
-                && zIn[s] > popIn[s] * w.rule("overrunRatio", 20) * 2;
+        return zIn[s] >= hordeThreshold(s) && w.ecology.hunger[s] > 0.5f && !w.ecology.nest[s]
+                && zIn[s] > popIn[s] * uOverrun * 2;
     }
 
     /** A holdout: people who've held their streets for days barricade themselves in (set by the society systems). */
@@ -559,14 +579,19 @@ public final class Sectors {
     }
 
     /** The dead in s (all but keep of them) drift towards people and lights, or shamble about. */
+    /** Ecology.hordeThreshold with the rule read once an update (the same number). */
+    private int hordeThreshold(int s) {
+        return (int) (uHordeSize * (1 - 0.6f * w.ecology.hunger[s]));
+    }
+
     private void migrate(int s, float dt, int keep) {
-        float best = attraction(s);
+        float best = attraction(s, uNight);
         int bd = -1;
         for (int d = 0; d < 8; d++) {
             if ((connect[s] & (1 << d)) == 0) continue;
             int t = neighbour(s, d);
             // (something has to be there to draw them: the random part only breaks ties)
-            float a = attraction(t) / w.ecology.cost[t];
+            float a = attraction(t, uNight) / w.ecology.cost[t];
             if (a <= 0) continue;
             a += Rng.unit(w.seed, w.tick, s * 8L + d) * 2;
             if (a > best + 1) {
@@ -574,19 +599,19 @@ public final class Sectors {
                 bd = d;
             }
         }
-        float rate = w.rule("migrateRate", 0.02f);
+        float rate = uMigrate;
         if (bd < 0) {
             // nothing to go to: shamble about a little (more when hungry)
             if (Rng.unit(w.seed, w.tick, s * 5L) < 0.08f * Math.min(1, dt)) bd = Rng.hashInt(w.seed, w.tick, s, 8);
             if (bd < 0 || (connect[s] & (1 << bd)) == 0) return;
-            rate = w.rule("shambleRate", 0.003f);
+            rate = uShamble;
         }
         int t = neighbour(s, bd);
-        int m = Math.min(zIn[s] - keep, stoch((zIn[s] * rate + 0.2f) * dt * w.weather.zombieSpeed() * w.ecology.migrateFactor(s), s * 13L));
+        int m = Math.min(zIn[s] - keep, stoch((zIn[s] * rate + 0.2f) * dt * uSpeed * w.ecology.migrateFactor(s), s * 13L));
         if (m <= 0) return;
         // a big mass on the move becomes a horde you can see on the map
         // (on a national map, into fields with a few people, as a horde walks through them)
-        if (zIn[s] >= w.ecology.hordeThreshold(s) && (popIn[t] == 0 || popIn[t] < w.rule("hordeArrivePeople", 0)) && settlement[s] < 0) {
+        if (zIn[s] >= hordeThreshold(s) && (popIn[t] == 0 || popIn[t] < uArrive) && settlement[s] < 0) {
             w.strat.formHorde(s, (zIn[s] - keep) / 2);
             return;
         }
@@ -608,7 +633,7 @@ public final class Sectors {
             if ((connect[s] & (1 << d)) == 0) continue;
             int t = neighbour(s, d);
             if (zIn[t] >= zIn[s]) continue;
-            float a = attraction(t) / (1 + zIn[t]);
+            float a = attraction(t, uNight) / (1 + zIn[t]);
             if (a > best) {
                 best = a;
                 bd = t;
