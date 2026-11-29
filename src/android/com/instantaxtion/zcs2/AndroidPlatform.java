@@ -141,30 +141,62 @@ final class AndroidPlatform implements Platform {
         }
     }
 
-    /** (The game may run on the GL thread: anything that touches the UI goes to the UI thread.) */
+    /** Screenshots kept in the app's files (clips/shots), newest last; older ones are deleted. */
+    private static final int KEEP_SHOTS = 5;
+
+    /**
+     * A screenshot: written as a PNG into the app's own files (clips/shots, on a background thread) and offered to
+     * the share sheet through ClipProvider, which grants the chosen app read access to that one file. No storage
+     * permission on any Android version. (The game may run on the GL thread: the UI part goes to the UI thread.)
+     */
     public void shareImage(GImage img) {
         final android.graphics.Bitmap shot = ((AndroidImage) img).bitmap;
         if (shot == null) return;
-        act.runOnUiThread(new Runnable() {
+        new Thread(new Runnable() {
             public void run() {
-                share(shot);
+                final String name = "shot_" + System.currentTimeMillis() + ".png";
+                boolean ok = false;
+                try {
+                    File dir = clipDir("shots");
+                    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("couldn't make " + dir);
+                    OutputStream o = new java.io.BufferedOutputStream(new FileOutputStream(new File(dir, name)), 1 << 16);
+                    try {
+                        ok = shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+                    } finally {
+                        o.close();
+                    }
+                    File[] all = dir.listFiles();
+                    if (all != null && all.length > KEEP_SHOTS) {
+                        java.util.Arrays.sort(all);
+                        for (int i = 0; i < all.length - KEEP_SHOTS; i++) all[i].delete();
+                    }
+                } catch (Throwable e) {
+                    ok = false;
+                }
+                final boolean saved = ok;
+                act.runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (!saved) {
+                            Toast.makeText(act, "Couldn't keep the screenshot (is the phone's storage full?)", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        try {
+                            Uri uri = ClipProvider.uriFor("shots", name);
+                            Intent send = new Intent(Intent.ACTION_SEND);
+                            send.setType("image/png");
+                            send.putExtra(Intent.EXTRA_STREAM, uri);
+                            send.setClipData(android.content.ClipData.newRawUri(name, uri));
+                            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            Intent chooser = Intent.createChooser(send, "Share screenshot");
+                            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            act.startActivity(chooser);
+                        } catch (Throwable e) {
+                            Toast.makeText(act, "Couldn't share the screenshot", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
             }
-        });
-    }
-
-    private void share(android.graphics.Bitmap shot) {
-        try {
-            String url = MediaStore.Images.Media.insertImage(act.getContentResolver(), shot,
-                    "Zombie City 2 " + System.currentTimeMillis(), "Zombie City Sandbox 2");
-            if (url == null) throw new IllegalStateException();
-            Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("image/jpeg");
-            send.putExtra(Intent.EXTRA_STREAM, Uri.parse(url));
-            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            act.startActivity(Intent.createChooser(send, "Share screenshot"));
-        } catch (Throwable e) {
-            Toast.makeText(act, "Couldn't save the screenshot", Toast.LENGTH_SHORT).show();
-        }
+        }, "screenshot").start();
     }
 
     public void exit() {
@@ -177,6 +209,8 @@ final class AndroidPlatform implements Platform {
 
     /** The request code of a file picked for the game, and who's waiting for it. */
     static final int PICK_FILE = 4711;
+    /** The request code of the storage permission (Android 6-9, for Save to Pictures); MainActivity hears the answer. */
+    static final int ASK_STORAGE = 4712;
     private FileAnswer picking;
 
     /** Android's own file picker (ACTION_GET_CONTENT): any file, read through the content resolver when it comes back. */
@@ -293,7 +327,7 @@ final class AndroidPlatform implements Platform {
                 && act.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             act.runOnUiThread(new Runnable() {
                 public void run() {
-                    act.requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4712);
+                    act.requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_STORAGE);
                 }
             });
             return "Allow saving to your photos, then tap Save to Pictures again";
@@ -328,7 +362,10 @@ final class AndroidPlatform implements Platform {
                     }
                     said = "Saved to Pictures/Zombie City 2";
                 } catch (Throwable e) {
-                    said = "Couldn't save to Pictures: use Share instead";
+                    String m = String.valueOf(e.getMessage());
+                    said = m.contains("ENOSPC") || m.toLowerCase(java.util.Locale.ROOT).contains("no space")
+                            ? "Couldn't save to Pictures: the phone's storage is full"
+                            : "Couldn't save to Pictures: use Share instead";
                 }
                 final String s = said;
                 act.runOnUiThread(new Runnable() {

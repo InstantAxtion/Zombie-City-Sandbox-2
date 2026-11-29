@@ -1367,6 +1367,20 @@ public final class MapPainter {
         }
     }
 
+    /**
+     * Low memory (the phone asked the app to give some back): drops every cached picture and the spare ones, which
+     * are painted again as they're needed. The pictures of the whole map stay. Call between frames.
+     */
+    public void trimCaches() {
+        for (GImage i : cache.values()) i.recycle();
+        cache.clear();
+        cacheBytes = 0;
+        for (int l = 0; l < spare.length; l++) {
+            if (spare[l] != null) spare[l].recycle();
+            spare[l] = null;
+        }
+    }
+
     public void clear() {
         for (GImage i : cache.values()) i.recycle();
         for (int l = 0; l < spare.length; l++) {

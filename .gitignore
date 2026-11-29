@@ -5,3 +5,11 @@ local.properties
 *.iml
 *.class
 .claude/worktrees/
+
+# The Android platform jar fetched by tools/fetch-platform.sh
+/sdk/
+# Release signing keys and their passwords: never committed (see README, "Signing")
+keystore/release*
+*.jks
+*.p12
+release.properties
