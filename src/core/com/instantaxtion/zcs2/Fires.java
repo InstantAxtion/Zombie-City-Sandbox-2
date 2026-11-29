@@ -757,6 +757,9 @@ public final class Fires extends Module {
                     view.glow(g, view.smoke, bx, by, Math.max(5 * dp, 18 * z), 0.7f);
                 }
             }
+        SpriteAtlas atlas = view.spriteAtlas();
+        // flames for the whole frame: a cap by the effects level, shared out among the fires in view
+        int flameCap = view.effects == 0 ? 160 : view.effects == 2 ? 900 : 420, flames = 0;
         for (int k0 = 0; k0 < burning.size(); k0++) {
             int b = burning.get(k0);
             float h = heat(b);
@@ -765,6 +768,9 @@ public final class Fires extends Module {
             if (wx < x0 || wx > x1 || wy < y0 || wy > y1) continue;
             float sx = cam.toScreenX(wx), sy = cam.toScreenY(wy);
             float size = Math.max((float) Math.sqrt(r.bw(b) * r.bh(b)) * 16 * z, 6 * dp);
+            // nothing of it reaches the screen (the smoke leans a few sizes downwind at most)
+            float reach = size * 4;
+            if (sx + reach < 0 || sy + reach < 0 || sx - reach > g.width() || sy - reach > g.height()) continue;
             float flick = 0.85f + 0.15f * (float) Math.sin(t * 11 + b * 1.7f) * (float) Math.sin(t * 7.3f + b);
             if (z < 0.2f) {
                 view.glow(g, view.glowFire, sx, sy, size * 2.6f * flick, 0.9f);
@@ -790,6 +796,8 @@ public final class Fires extends Module {
             // flames keep about the size of real ones: a big roof gets more of them, not bigger ones
             float big = Math.min(2.2f, Math.max(1, size / (110 * z)));
             int nf = (int) (((fxl == 0 ? 4 : 7) + (int) (h * (fxl == 2 ? 26 : 16))) * big);
+            nf = Math.max(0, Math.min(nf, flameCap - flames));
+            flames += nf;
             float ux = wxv * 0.55f, uy = -0.85f + wyv * 0.55f, ul = (float) Math.sqrt(ux * ux + uy * uy);
             ux /= ul;
             uy /= ul;
@@ -802,9 +810,8 @@ public final class Fires extends Module {
                 float len = fr * (1.8f + 1.6f * fl);
                 float sway = (float) Math.sin(t * 6 + k * 2.1f) * 0.35f;
                 float tx = ux - uy * sway, ty = uy + ux * sway;
-                tongue(g, fx, fy, fr, len, tx, ty, 0xB8C82A0C);
-                tongue(g, fx + tx * fr * 0.15f, fy + ty * fr * 0.15f, fr * 0.72f, len * 0.75f, tx, ty, 0xE8FF8A1C);
-                tongue(g, fx + tx * fr * 0.25f, fy + ty * fr * 0.25f, fr * 0.4f, len * 0.45f, tx, ty, 0xF4FFE89A);
+                if (atlas != null && flame(g, atlas, fx, fy, fr, len, tx, ty)) continue;
+                flame(g, fx, fy, fr, len, tx, ty);
             }
             // embers carried up on the wind
             g.color(0xE0FFB040);
@@ -819,6 +826,42 @@ public final class Fires extends Module {
     }
 
     private final float[] fp = new float[10];
+
+    /** A flame: three tongues, red, orange and a yellow-white heart, from (x, y) along (dx, dy). */
+    private void flame(Gfx g, float fx, float fy, float fr, float len, float tx, float ty) {
+        tongue(g, fx, fy, fr, len, tx, ty, 0xB8C82A0C);
+        tongue(g, fx + tx * fr * 0.15f, fy + ty * fr * 0.15f, fr * 0.72f, len * 0.75f, tx, ty, 0xE8FF8A1C);
+        tongue(g, fx + tx * fr * 0.25f, fy + ty * fr * 0.25f, fr * 0.4f, len * 0.45f, tx, ty, 0xF4FFE89A);
+    }
+
+    /** The flame's picture size: its base's radius in the sprite. */
+    private static final float FLAME_R = 14;
+
+    /**
+     * The same flame as a sprite (one for each of six lengths against its width), turned and scaled into place:
+     * false when it's too small to be worth it or the sprite can't be had, and it's drawn as shapes.
+     */
+    private boolean flame(Gfx g, SpriteAtlas atlas, float fx, float fy, float fr, float len, float tx, float ty) {
+        if (fr < 1.5f) return false;
+        int q = Math.max(0, Math.min(5, Math.round((len / fr - 1.8f) / 0.32f)));
+        long key = 6L | (long) q << 3;
+        int s = atlas.find(key);
+        float ratio = 1.8f + q * 0.32f;
+        if (s < 0) {
+            s = atlas.add(key, (int) Math.ceil(2 * FLAME_R * (ratio + 1.1f) + 4));
+            if (s < 0) return false;
+            Gfx sg = atlas.begin(s);
+            flame(sg, 0, 0, FLAME_R, FLAME_R * ratio, 1, 0);
+            atlas.end(sg);
+        }
+        float k = fr / FLAME_R, d = atlas.side(s) * k;
+        g.save();
+        g.translate(fx, fy);
+        g.rotate((float) Math.atan2(ty, tx));
+        atlas.drawScaled(g, s, 0, 0, d);
+        g.restore();
+        return true;
+    }
 
     /** A flame: a round base at (x, y) of radius r, drawn out to a point len away along (dx, dy). */
     private void tongue(Gfx g, float x, float y, float r, float len, float dx, float dy, int color) {

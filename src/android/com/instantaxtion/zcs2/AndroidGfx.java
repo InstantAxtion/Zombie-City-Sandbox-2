@@ -132,6 +132,16 @@ final class AndroidGfx implements Gfx {
         c.drawBitmap(b, null, rect, bmp);
     }
 
+    private final android.graphics.Rect src = new android.graphics.Rect();
+
+    public void imageRegion(GImage img, int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh) {
+        Bitmap b = ((AndroidImage) img).bitmap;
+        if (b == null || b.isRecycled()) return;
+        src.set(sx, sy, sx + sw, sy + sh);
+        rect.set(dx, dy, dx + dw, dy + dh);
+        c.drawBitmap(b, src, rect, bmp);
+    }
+
     public void image(GImage img, float dx, float dy, float dw, float dh, float alpha) {
         if (alpha <= 0) return;
         bmp.setAlpha(Math.min(255, (int) (alpha * 255)));

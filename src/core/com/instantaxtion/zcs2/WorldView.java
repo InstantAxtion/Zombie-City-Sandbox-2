@@ -150,6 +150,26 @@ public final class WorldView {
         return img;
     }
 
+    /** The vignette's rows at the top and bottom, and columns at the sides, that aren't clear (of its 64). */
+    private int vigRows, vigCols;
+
+    /**
+     * The darkening towards the screen's edges: its picture stretched over the screen, but only the bands round the
+     * edges where it isn't clear (about half the screen), so the middle costs nothing.
+     */
+    private void vignette(Gfx g) {
+        int n = vignette.width(), W = g.width(), H = g.height();
+        if (vigRows * 2 >= n || vigCols * 2 >= n) {
+            g.image(vignette, 0, 0, W, H);
+            return;
+        }
+        float t = Math.round(H * vigRows / (float) n), l = Math.round(W * vigCols / (float) n);
+        g.imageRegion(vignette, 0, 0, n, vigRows, 0, 0, W, t);
+        g.imageRegion(vignette, 0, n - vigRows, n, vigRows, 0, H - t, W, t);
+        g.imageRegion(vignette, 0, vigRows, vigCols, n - 2 * vigRows, 0, t, l, H - 2 * t);
+        g.imageRegion(vignette, n - vigCols, vigRows, vigCols, n - 2 * vigRows, W - l, t, l, H - 2 * t);
+    }
+
     private GImage vignetteImage() {
         int n = 64;
         int[] px = new int[n * n];
@@ -160,13 +180,43 @@ public final class WorldView {
                 float a = Math.min(1, d * d) * 0.55f;
                 px[y * n + x] = ((int) (a * 255) << 24) | 0x05070A;
             }
+        // the bands that need drawing: top and bottom rows till a clear one, then the side columns between them
+        // (an alpha of 1 or 2 in 255 doesn't show; a pixel of slack for the filtering)
+        // (each row's clear middle, then the split that leaves the least to draw)
+        int[] clear = new int[n];
+        for (int y = 0; y < n; y++) {
+            int c = n / 2;
+            while (c > 0 && maxAlpha(px, n, c - 1, y, n - c + 1, y + 1) <= 2) c--;
+            clear[y] = c;
+        }
+        int best = n * n;
+        for (int t = 0; t <= n / 2; t++) {
+            int l = 0;
+            for (int y = t; y < n - t; y++) l = Math.max(l, clear[y]);
+            int area = 2 * t * n + 2 * l * (n - 2 * t);
+            if (area < best) {
+                best = area;
+                vigRows = Math.min(n / 2, t + 1);
+                vigCols = Math.min(n / 2, l + 1);
+            }
+        }
         GImage img = pf.newImage(n, n);
         img.setPixels(px, n, n);
         return img;
     }
 
+    private static int maxAlpha(int[] px, int n, int x0, int y0, int x1, int y1) {
+        int m = 0;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) m = Math.max(m, px[y * n + x] >>> 24);
+        return m;
+    }
+
     /** A sprite drawn centred, size in screen px, faded. */
     void glow(Gfx g, GImage img, float x, float y, float size, float alpha) {
+        float h = size / 2;
+        // (off the screen: nothing to draw, and a big one would still cost its whole area on some canvases)
+        if (alpha <= 0.004f || x + h < 0 || y + h < 0 || x - h > g.width() || y - h > g.height()) return;
         g.image(img, x - size / 2, y - size / 2, size, size, alpha);
     }
 
@@ -270,6 +320,14 @@ public final class WorldView {
         dp = cam.dp;
         map.refresh();
         float z = cam.zoom;
+        if (useSprites) {
+            if (sprites == null) sprites = new SpriteAtlas(pf, SpriteAtlas.pagesFor(pf));
+            if (spritesDp != dp) {
+                sprites.clear();
+                spritesDp = dp;
+            }
+            sprites.frame();
+        } else trimSprites();
         if (prof != null) profT = System.nanoTime();
         g.color(MapPainter.GROUND[Tile.DEEP]);
         g.fillRect(0, 0, g.width(), g.height());
@@ -277,31 +335,33 @@ public final class WorldView {
         prof(0);
         float x0 = cam.x0() - 80, y0 = cam.y0() - 80, x1 = cam.x1() + 80, y1 = cam.y1() + 80;
         smoothLines(g, cam, x0, y0, x1, y1);
+        prof(1);
         if (z >= 0.3f && blood) decals(g, cam, x0, y0, x1, y1);
+        prof(2);
         if (z >= 0.3f) bodies(g, cam, x0, y0, x1, y1);
         if (z >= 0.18f && z < 0.6f) crowd.draw(g, cam);
-        prof(1);
-        if (z >= 0.22f) buildings(g, cam, x0, y0, x1, y1);
-        prof(2);
-        nightShade(g, cam);
         prof(3);
-        if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, false);
+        if (z >= 0.22f) buildings(g, cam, x0, y0, x1, y1);
         prof(4);
-        people(g, cam, x0, y0, x1, y1);
+        nightShade(g, cam);
         prof(5);
+        if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, false);
+        prof(6);
+        people(g, cam, x0, y0, x1, y1);
+        prof(7);
         if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, true);
         else vehicleDots(g, cam);
-        prof(4);
-        effects(g, cam, x0, y0, x1, y1);
         prof(6);
+        effects(g, cam, x0, y0, x1, y1);
+        prof(8);
         lqN = 0;
         deferLabels = true;
         overlays(g, cam);
-        prof(7);
-        for (int i = 0; i < w.modules.size(); i++) w.modules.get(i).draw(g, cam, this);
-        prof(8);
-        flushLabels(g);
         prof(9);
+        for (int i = 0; i < w.modules.size(); i++) w.modules.get(i).draw(g, cam, this);
+        prof(10);
+        flushLabels(g);
+        prof(11);
         areaX0 = areaY0 = -1e9f;
         areaX1 = areaY1 = 1e9f;
         if (brushX >= 0 && time - brushT < 0.8f) {
@@ -312,13 +372,13 @@ public final class WorldView {
             g.fillCircle(bx, by, br);
         }
         if (aimX >= 0) reticle(g, cam);
-        g.image(vignette, 0, 0, g.width(), g.height());
-        prof(10);
+        vignette(g);
+        prof(12);
     }
 
     /** Profiling (desktop benches only): time spent in each phase of the frame, added up in ns; null when off. */
     public long[] prof;
-    public static final String[] PROF_NAMES = {"ground", "lines+bodies", "buildings", "night shade", "vehicles", "people", "effects", "overlays", "modules", "labels", "vignette"};
+    public static final String[] PROF_NAMES = {"ground", "lines", "decals", "bodies", "buildings", "night", "vehicles", "people", "effects", "overlays", "modules", "labels", "vignette"};
     private long profT;
 
     private void prof(int phase) {
@@ -411,61 +471,119 @@ public final class WorldView {
         Effects fx = w.fx;
         float z = cam.zoom;
         boolean detail = z > 0.7f;
+        // with sprites: the zoom in 4% steps, the fading in eight, where the spatter lands in eight each way
+        int zq = Math.round((float) (Math.log(z) / LOG_STEP));
+        boolean cache = sprites != null && zq > -250 && zq < 250;
+        float zs = cache ? (float) Math.exp(zq * LOG_STEP) : z;
         for (int k = 0; k < fx.dCount; k++) {
             float x = fx.dx[k], y = fx.dy[k];
             if (x < x0 || x > x1 || y < y0 || y > y1) continue;
             // older splashes dry darker and fade as newer ones take their place
             int age = (fx.dHead - 1 - k + Effects.DECALS) % Effects.DECALS;
             float fresh = 1 - (float) age / Effects.DECALS;
-            int a = (int) (70 + 100 * fresh);
-            float sx = cam.toScreenX(x), sy = cam.toScreenY(y), rad = Math.max((2 + fx.dsize[k]) * z, 1.5f * dp);
-            g.color((a << 24) | (fresh > 0.8f ? 0x6A0A0A : 0x4A0A08));
-            g.fillCircle(sx, sy, rad);
-            if (detail) {
-                // spatter round the pool
-                int h = k * 0x9E3779B1;
-                float ox = ((h >> 8) & 15) / 7.5f - 1, oy = ((h >> 12) & 15) / 7.5f - 1;
-                g.fillCircle(sx + ox * rad * 1.4f, sy + oy * rad * 1.4f, rad * 0.4f);
-                g.fillCircle(sx - oy * rad * 1.2f, sy + ox * rad * 1.1f, rad * 0.25f);
-                g.color(((a / 2) << 24) | 0x200404);
-                g.fillCircle(sx - rad * 0.15f, sy - rad * 0.1f, rad * 0.55f);
+            int h = k * 0x9E3779B1;
+            float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
+            int size = Math.max(0, Math.min(3, fx.dsize[k]));
+            if (cache) {
+                int fq = Math.min(7, (int) (fresh * 8)), oxq = ((h >> 8) & 15) >> 1, oyq = ((h >> 12) & 15) >> 1;
+                long key = 8L | (long) (zq + 256) << 4 | (long) size << 13 | (long) fq << 15 | (detail ? 1L : 0) << 18
+                        | (long) (detail ? oxq : 0) << 19 | (long) (detail ? oyq : 0) << 22 | (fresh > 0.8f ? 1L : 0) << 25;
+                int sp = sprites.find(key);
+                if (sp < 0) {
+                    float rad = Math.max((2 + size) * zs, 1.5f * dp);
+                    sp = sprites.add(key, (int) Math.ceil(rad * 4.2f + 4));
+                    if (sp >= 0) {
+                        float fr = (fq + 0.5f) / 8;
+                        Gfx sg = sprites.begin(sp);
+                        decal(sg, 0, 0, rad, (int) (70 + 100 * fr), fresh > 0.8f, detail, (oxq * 2 + 1) / 7.5f - 1, (oyq * 2 + 1) / 7.5f - 1);
+                        sprites.end(sg);
+                    }
+                }
+                if (sp >= 0) {
+                    sprites.draw(g, sp, sx, sy);
+                    continue;
+                }
             }
+            float rad = Math.max((2 + size) * z, 1.5f * dp);
+            decal(g, sx, sy, rad, (int) (70 + 100 * fresh), fresh > 0.8f, detail, ((h >> 8) & 15) / 7.5f - 1, ((h >> 12) & 15) / 7.5f - 1);
         }
+    }
+
+    /** A pool of blood at (sx, sy): its alpha a, fresh red or dried, with spatter round it at (ox, oy) of its size. */
+    private void decal(Gfx g, float sx, float sy, float rad, int a, boolean fresh, boolean detail, float ox, float oy) {
+        g.color((a << 24) | (fresh ? 0x6A0A0A : 0x4A0A08));
+        g.fillCircle(sx, sy, rad);
+        if (detail) {
+            // spatter round the pool
+            g.fillCircle(sx + ox * rad * 1.4f, sy + oy * rad * 1.4f, rad * 0.4f);
+            g.fillCircle(sx - oy * rad * 1.2f, sy + ox * rad * 1.1f, rad * 0.25f);
+            g.color(((a / 2) << 24) | 0x200404);
+            g.fillCircle(sx - rad * 0.15f, sy - rad * 0.1f, rad * 0.55f);
+        }
+    }
+
+    /** One of the dead lying at (sx, sy), facing (fx, fy): s and lw its size, c its clothes, ha and hb how it's flung. */
+    private void corpse(Gfx g, float sx, float sy, float s, float lw, float fx, float fy, int c, boolean zed, boolean detail, int ha, int hb) {
+        float dx = fx * s, dy = fy * s, nx = -fy * s, ny = fx * s;
+        // the pool under them
+        g.color(zed ? 0x80281A10 : 0x90500808);
+        g.fillCircle(sx + dx * 0.2f, sy + dy * 0.2f, lw * 1.5f);
+        if (detail) {
+            // sprawled: limbs flung out, the head turned
+            float sa = ha / 7f - 0.5f, sb = hb / 7f - 0.5f;
+            g.color(MapPainter.shade(c, 0.75f));
+            g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f + nx * (0.9f + sa) + dx * 0.4f, sy + dy * 0.4f + ny * (0.9f + sa) + dy * 0.4f, lw * 0.45f);
+            g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f - nx * (0.9f + sb) + dx * sa, sy + dy * 0.4f - ny * (0.9f + sb) + dy * sa, lw * 0.45f);
+            g.color(zed ? 0xFF2A2E2C : MapPainter.shade(c, 0.5f));
+            g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.4f + nx * 0.35f, sy - dy * 1.4f + ny * 0.35f, lw * 0.5f);
+            g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.3f - nx * 0.4f * (1 + sa), sy - dy * 1.3f - ny * 0.4f * (1 + sa), lw * 0.5f);
+        }
+        g.color(c);
+        g.line(sx - dx * 0.6f, sy - dy * 0.6f, sx + dx * 0.6f, sy + dy * 0.6f, lw);
+        g.color(zed ? 0xFF7A8A86 : 0xFFD8B08C);
+        g.fillCircle(sx + dx * 1.05f, sy + dy * 1.05f, lw * 0.42f);
     }
 
     private void bodies(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
         Ents e = w.e;
         float z = cam.zoom;
-        float s = Math.max(4 * z, 2.6f * dp), lw = Math.max(3.2f * z, 1.8f * dp);
+        // with sprites: the zoom in 4% steps, so a body's picture is made once for each way it lies
+        int zq = Math.round((float) (Math.log(z) / LOG_STEP));
+        float zs = sprites != null ? (float) Math.exp(zq * LOG_STEP) : z;
+        float s = Math.max(4 * zs, 2.6f * dp), lw = Math.max(3.2f * zs, 1.8f * dp);
         boolean detail = z > 0.9f;
+        int side = (int) Math.ceil(2 * (1.9f * s + lw) + 4);
+        boolean cache = sprites != null && side <= SpriteAtlas.MAX && zq > -250 && zq < 250;
         for (int i = 0; i < e.top; i++) {
             if (e.loc[i] != Ents.BODY) continue;
             float x = e.x[i], y = e.y[i];
             if (x < x0 || x > x1 || y < y0 || y > y1) continue;
             float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
             boolean zed = e.kind[i] == Ents.ZOMBIE;
+            int look = zed ? 0 : e.kind[i] == Ents.COP ? 1 : e.kind[i] == Ents.SOLDIER ? 2 : 3 + (e.uid[i] * 7) % CIV.length;
             int c = zed ? 0xFF46524F : e.kind[i] == Ents.COP ? 0xFF2A3F78 : e.kind[i] == Ents.SOLDIER ? 0xFF6A6440 : civColor(e.uid[i]);
             float a = e.face[i];
-            float fx = (float) Math.cos(a), fy = (float) Math.sin(a);
-            float dx = fx * s, dy = fy * s, nx = -fy * s, ny = fx * s;
-            // the pool under them
-            g.color(zed ? 0x80281A10 : 0x90500808);
-            g.fillCircle(sx + dx * 0.2f, sy + dy * 0.2f, lw * 1.5f);
-            if (detail) {
-                // sprawled: limbs flung out, the head turned
-                int h = e.uid[i] * 0x9E3779B1;
-                float sa = ((h >> 4) & 7) / 7f - 0.5f, sb = ((h >> 9) & 7) / 7f - 0.5f;
-                g.color(MapPainter.shade(c, 0.75f));
-                g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f + nx * (0.9f + sa) + dx * 0.4f, sy + dy * 0.4f + ny * (0.9f + sa) + dy * 0.4f, lw * 0.45f);
-                g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f - nx * (0.9f + sb) + dx * sa, sy + dy * 0.4f - ny * (0.9f + sb) + dy * sa, lw * 0.45f);
-                g.color(zed ? 0xFF2A2E2C : MapPainter.shade(c, 0.5f));
-                g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.4f + nx * 0.35f, sy - dy * 1.4f + ny * 0.35f, lw * 0.5f);
-                g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.3f - nx * 0.4f * (1 + sa), sy - dy * 1.3f - ny * 0.4f * (1 + sa), lw * 0.5f);
+            int h = e.uid[i] * 0x9E3779B1;
+            int ha = (h >> 4) & 7, hb = (h >> 9) & 7;
+            int sprite = -1;
+            if (cache) {
+                int ab = Math.round(a / (float) (2 * Math.PI) * ANGLES);
+                ab = ((ab % ANGLES) + ANGLES) % ANGLES;
+                long key = 4L | (long) (zq + 256) << 3 | (long) ab << 12 | (long) look << 17 | (detail ? 1L : 0) << 21
+                        | (long) (detail ? ha : 0) << 22 | (long) (detail ? hb : 0) << 25;
+                sprite = sprites.find(key);
+                if (sprite < 0) {
+                    sprite = sprites.add(key, side);
+                    if (sprite >= 0) {
+                        float qa = (float) (ab * 2 * Math.PI / ANGLES);
+                        Gfx sg = sprites.begin(sprite);
+                        corpse(sg, 0, 0, s, lw, (float) Math.cos(qa), (float) Math.sin(qa), c, zed, detail, ha, hb);
+                        sprites.end(sg);
+                    }
+                }
             }
-            g.color(c);
-            g.line(sx - dx * 0.6f, sy - dy * 0.6f, sx + dx * 0.6f, sy + dy * 0.6f, lw);
-            g.color(zed ? 0xFF7A8A86 : 0xFFD8B08C);
-            g.fillCircle(sx + dx * 1.05f, sy + dy * 1.05f, lw * 0.42f);
+            if (sprite >= 0) sprites.draw(g, sprite, sx, sy);
+            else corpse(g, sx, sy, s, lw, (float) Math.cos(a), (float) Math.sin(a), c, zed, detail, ha, hb);
             if ((e.flags[i] & Ents.F_RISES) != 0 && e.timer[i] < 3) {
                 // stirring
                 g.color(0xA0D04040);
@@ -1408,62 +1526,53 @@ public final class WorldView {
         g.points(pts, n, size);
     }
 
-    private void person(Gfx g, Camera cam, int i) {
-        Ents e = w.e;
-        float z = cam.zoom;
-        float sx = cam.toScreenX(e.x[i]), sy = cam.toScreenY(e.y[i]);
-        float rad;
-        int body, head;
-        int kind = e.kind[i];
-        boolean dead = kind == Ents.ZOMBIE;
-        if (dead) {
-            Content.ZType t = w.ztypeOf(i);
-            rad = t.radius;
-            body = t.color;
-            head = MapPainter.shade(t.color, 0.82f);
-        } else {
-            Content.Unit u = w.unitOf(i);
-            rad = u.radius;
-            body = u.color;
-            head = kind == Ents.CIV ? 0xFFE6C29C : MapPainter.shade(u.color, 0.7f);
-            if (kind == Ents.CIV && u.weapon == null) body = civColor(e.uid[i]);
-        }
-        if (colourBlind) body = dead ? C_DEAD : kind == Ents.COP ? C_COP : kind == Ents.SOLDIER ? C_ARMY : body;
-        float a = e.face[i];
-        float fx = (float) Math.cos(a), fy = (float) Math.sin(a);
-        // never smaller than the tokens of the zoom below (7 dp across, the head and outline included)
-        float r = Math.max(rad * z, rad / 4 * 2.6f * dp);
-        if (dead) {
-            // the dead lurch
-            float wob = (float) Math.sin(time * 5 + i * 1.3f) * r * 0.18f;
-            sx += -fy * wob;
-            sy += fx * wob;
-        }
+    /** Lets the sprites go (memory is short, or they're switched off); they're drawn again as needed. */
+    public void trimSprites() {
+        if (sprites != null) sprites.clear();
+        sprites = null;
+    }
+
+    /** The sprite cache (null when switched off): modules draw their own sprites into it too. */
+    SpriteAtlas spriteAtlas() {
+        return sprites;
+    }
+
+    /** For the benches: how the sprite cache is doing. */
+    public String spriteStats() {
+        return sprites == null ? "sprites off" : "sprites: " + sprites.pages() + " pages, " + sprites.hits + " copies, " + sprites.misses + " drawn, " + sprites.evictions + " pages emptied";
+    }
+
+    private static final int ANGLES = 32;
+    private static final double LOG_STEP = Math.log(1.04);
+    /** People's and vehicles' sprites (null: everything drawn as shapes). */
+    private SpriteAtlas sprites;
+    private float spritesDp;
+    /** Draw people and vehicles as cached sprites (on by default; off draws every shape each frame, for comparison). */
+    public boolean useSprites = true;
+
+    /**
+     * One person drawn from above at (sx, sy): r their size in px, (fx, fy) the way they face, the stride and the
+     * swing of it (ph, -1..1), a lunge (bite) or a gun's kick. Drawn straight, or once into a sprite.
+     */
+    private void figure(Gfx g, float sx, float sy, float r, float fx, float fy, boolean dead, boolean armed, int outfit, int body, int head,
+                        int legs, int hair, boolean helmet, float stride, float ph, float bite, float kick, boolean moving) {
         float ol = Math.max(1, 0.8f * dp);
         float nx = -fy, ny = fx;
         // the finer touches (feet, outlines on the arms, kit) only where they show
         boolean fine = r >= 5.5f;
-        // walking: the stride from how fast they move
-        float sp = (float) Math.sqrt(e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i]);
-        float stride = Math.min(1, sp / 40f) * r * 0.55f;
-        float ph = (float) Math.sin(time * (dead ? 6 : 4 + sp * 0.12f) + i * 0.7f);
-        int outfit = dead ? O_DEAD : outfitOf(kind, w.unitOf(i));
-        int legs = dead ? MapPainter.shade(body, 0.55f) : outfit == O_CIV ? CIV_LEGS[(e.uid[i] >> 2) % CIV_LEGS.length] : MapPainter.shade(body, 0.62f);
         // shadow
         g.color(0x40000000);
         g.fillCircle(sx + r * 0.35f, sy + r * 0.45f, r * 1.2f);
         // feet, striding
-        if (fine && (stride > 0.05f * r || dead)) {
+        if (fine && (moving || dead)) {
             float s = dead ? r * 0.35f * ph : stride * ph;
             g.color(MapPainter.shade(legs, 0.6f));
             g.fillCircle(sx + nx * r * 0.42f + fx * s, sy + ny * r * 0.42f + fy * s, r * 0.36f);
             g.fillCircle(sx - nx * r * 0.42f - fx * s, sy - ny * r * 0.42f - fy * s, r * 0.36f);
         }
-        boolean armed = !dead && (kind == Ents.COP || kind == Ents.SOLDIER || (kind == Ents.CIV && w.unitOf(i).weapon != null));
         float aw = Math.max(1.2f, r * 0.42f);
         if (dead) {
             // arms reaching out in front, one higher than the other; a lunge when it bites
-            float bite = e.target[i] >= 0 && sp < 8 ? Math.max(0, (float) Math.sin(time * 11 + i)) * r * 0.5f : 0;
             float la = r * (1.5f + 0.2f * ph) + bite, lb = r * (1.3f - 0.2f * ph) + bite;
             float ax = sx + nx * r * 0.7f, ay = sy + ny * r * 0.7f, bx = sx - nx * r * 0.7f, by = sy - ny * r * 0.7f;
             if (fine) {
@@ -1478,7 +1587,6 @@ public final class WorldView {
             sy += fy * bite * 0.4f;
         } else if (armed) {
             // both hands on the weapon, a kick when it fires
-            float kick = e.aimT[i] > 0 && e.target[i] >= 0 ? -r * 0.25f * Math.max(0, (float) Math.sin(time * 30 + i)) : 0;
             float gx0 = sx + fx * (r * 0.4f + kick) - nx * r * 0.25f, gy0 = sy + fy * (r * 0.4f + kick) - ny * r * 0.25f;
             float glen = outfit == O_SOLDIER ? r * 2.3f : r * 1.8f;
             if (fine) {
@@ -1491,7 +1599,7 @@ public final class WorldView {
             g.color(body);
             g.line(sx + nx * r * 0.8f, sy + ny * r * 0.8f, gx0 + fx * r * 0.9f, gy0 + fy * r * 0.9f, aw * 0.7f);
             g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw * 0.7f);
-        } else if (fine && stride > 0.05f * r) {
+        } else if (fine && moving) {
             // arms swinging against the stride
             float s = -stride * ph * 0.8f;
             g.color(MapPainter.shade(body, 0.8f));
@@ -1559,7 +1667,7 @@ public final class WorldView {
         switch (outfit) {
             case O_CIV:
             case O_SURVIVOR:
-                g.color(HAIR[(e.uid[i] >> 1) % HAIR.length]);
+                g.color(hair);
                 g.fillCircle(hx - fx * r * 0.14f, hy - fy * r * 0.14f, r * 0.5f);
                 if (outfit == O_SURVIVOR) {
                     g.color(0xFFB03A2A);
@@ -1596,7 +1704,7 @@ public final class WorldView {
                 g.line(hx - fx * r * 0.65f, hy - fy * r * 0.65f, hx + fx * r * 0.4f, hy + fy * r * 0.4f, r * 0.16f);
                 break;
             case O_DEAD:
-                if ((e.flags[i] & Ents.F_HELMET) != 0) {
+                if (helmet) {
                     g.color(0xFF3A3F44);
                     g.fillCircle(hx, hy, r * 0.5f);
                 }
@@ -1606,6 +1714,88 @@ public final class WorldView {
                 break;
             default:
         }
+    }
+
+    private void person(Gfx g, Camera cam, int i) {
+        Ents e = w.e;
+        float z = cam.zoom;
+        float sx = cam.toScreenX(e.x[i]), sy = cam.toScreenY(e.y[i]);
+        float rad;
+        int body, head;
+        int kind = e.kind[i];
+        boolean dead = kind == Ents.ZOMBIE;
+        if (dead) {
+            Content.ZType t = w.ztypeOf(i);
+            rad = t.radius;
+            body = t.color;
+            head = MapPainter.shade(t.color, 0.82f);
+        } else {
+            Content.Unit u = w.unitOf(i);
+            rad = u.radius;
+            body = u.color;
+            head = kind == Ents.CIV ? 0xFFE6C29C : MapPainter.shade(u.color, 0.7f);
+            if (kind == Ents.CIV && u.weapon == null) body = civColor(e.uid[i]);
+        }
+        if (colourBlind) body = dead ? C_DEAD : kind == Ents.COP ? C_COP : kind == Ents.SOLDIER ? C_ARMY : body;
+        float a = e.face[i];
+        float fx = (float) Math.cos(a), fy = (float) Math.sin(a);
+        // never smaller than the tokens of the zoom below (7 dp across, the head and outline included)
+        float r = Math.max(rad * z, rad / 4 * 2.6f * dp);
+        if (dead) {
+            // the dead lurch
+            float wob = (float) Math.sin(time * 5 + i * 1.3f) * r * 0.18f;
+            sx += -fy * wob;
+            sy += fx * wob;
+        }
+        // walking: the stride from how fast they move
+        float sp = (float) Math.sqrt(e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i]);
+        float stride = Math.min(1, sp / 40f) * r * 0.55f;
+        float ph = (float) Math.sin(time * (dead ? 6 : 4 + sp * 0.12f) + i * 0.7f);
+        int outfit = dead ? O_DEAD : outfitOf(kind, w.unitOf(i));
+        int legsIdx = (e.uid[i] >> 2) % CIV_LEGS.length, hairIdx = (e.uid[i] >> 1) % HAIR.length;
+        int legs = dead ? MapPainter.shade(body, 0.55f) : outfit == O_CIV ? CIV_LEGS[legsIdx] : MapPainter.shade(body, 0.62f);
+        int hair = HAIR[hairIdx];
+        boolean armed = !dead && (kind == Ents.COP || kind == Ents.SOLDIER || (kind == Ents.CIV && w.unitOf(i).weapon != null));
+        float bite = dead && e.target[i] >= 0 && sp < 8 ? Math.max(0, (float) Math.sin(time * 11 + i)) * r * 0.5f : 0;
+        float kick = armed && e.aimT[i] > 0 && e.target[i] >= 0 ? -r * 0.25f * Math.max(0, (float) Math.sin(time * 30 + i)) : 0;
+        boolean helmet = (e.flags[i] & Ents.F_HELMET) != 0;
+        boolean moving = stride > 0.05f * r;
+        if (sprites != null) {
+            // a sprite of this look and pose, drawn once and copied (the pose in steps: heading, stride, swing, lunge)
+            int rq = Math.round((float) (Math.log(r) / LOG_STEP));
+            float rs = (float) Math.exp(rq * LOG_STEP);
+            int ab = Math.round(a / (float) (2 * Math.PI) * ANGLES);
+            ab = ((ab % ANGLES) + ANGLES) % ANGLES;
+            // the pose in a few steps: still or striding, the swing at either end or the middle, a lunge or a kick or not
+            // (finer than that only shows when they're big on the screen)
+            boolean fineQ = rs >= 5.5f;
+            int strideQ = dead || !moving ? 0 : stride / r > 0.3f ? 2 : 1;
+            int phQ = fineQ && (dead || moving) ? Math.round(ph + 1) : 1;
+            int poseQ = !fineQ ? 0 : dead ? (bite > r * 0.25f ? 1 : 0) : armed ? (kick < -r * 0.12f ? 1 : 0) : 0;
+            boolean civBody = kind == Ents.CIV && !dead && w.unitOf(i).weapon == null && !colourBlind;
+            int typeIdx = dead ? w.ztypeOf(i).index : w.unitOf(i).index;
+            int side = (int) Math.ceil(rs * 5.2f + 2 * Math.max(1, 0.8f * dp) + 4);
+            int sprite = -1;
+            if (side <= SpriteAtlas.MAX && typeIdx < 256 && rq > -64 && rq < 190) {
+                long key = 1L | (long) (rq + 64) << 1 | (long) ab << 9 | (long) phQ << 15 | (long) strideQ << 18
+                        | (long) poseQ << 20 | (long) typeIdx << 22 | (long) kind << 30 | (dead ? 1L : 0) << 33 | (helmet && dead ? 1L : 0) << 34
+                        | (long) (civBody ? (e.uid[i] * 7) % CIV.length : 15) << 35 | (long) (outfit == O_CIV ? legsIdx : 7) << 39
+                        | (long) (outfit == O_CIV || outfit == O_SURVIVOR ? hairIdx : 7) << 42 | (colourBlind ? 1L : 0) << 45;
+                sprite = sprites.find(key);
+                if (sprite < 0) {
+                    sprite = sprites.add(key, side);
+                    if (sprite >= 0) {
+                        float qa = (float) (ab * 2 * Math.PI / ANGLES);
+                        Gfx sg = sprites.begin(sprite);
+                        figure(sg, 0, 0, rs, (float) Math.cos(qa), (float) Math.sin(qa), dead, armed, outfit, body, head, legs, hair, helmet,
+                                strideQ * rs * 0.55f / 2, phQ - 1, poseQ * rs * 0.4f, -poseQ * rs * 0.2f, strideQ > 0);
+                        sprites.end(sg);
+                    }
+                }
+            }
+            if (sprite >= 0) sprites.draw(g, sprite, sx, sy);
+            else figure(g, sx, sy, r, fx, fy, dead, armed, outfit, body, head, legs, hair, helmet, stride, ph, bite, kick, moving);
+        } else figure(g, sx, sy, r, fx, fy, dead, armed, outfit, body, head, legs, hair, helmet, stride, ph, bite, kick, moving);
         if (i == w.playerEnt) {
             g.color(0xFFFFE040);
             g.strokeCircle(sx, sy, r * 2.4f, 2 * dp);
@@ -1785,7 +1975,8 @@ public final class WorldView {
             float L = t.length * k * lf, W = t.width * k * wf;
             boolean detail = L >= 30;
             float lift = inAir ? v.alt[i] * 26 * k : 0;
-            if (inAir || detail) {
+            int sprite = inAir ? -1 : vehicleSprite(t, style, variant, col, L, W, head, wreck, night, v.siren[i] && !wreck, vdTur[i], vdTread[i] * k, detail);
+            if (sprite < 0 && (inAir || detail)) {
                 // the shadow: on the ground under it, or offset by an aircraft's height
                 g.save();
                 g.translate(sx + (inAir ? lift : L * 0.05f + 1), sy + (inAir ? lift * 1.3f : L * 0.08f + 1));
@@ -1803,11 +1994,14 @@ public final class WorldView {
                 // the police helicopter's searchlight on the ground
                 glow(g, glowWhite, sx + lift + hx * L * 0.6f, sy + lift * 1.3f + hy * L * 0.6f, L * 1.4f, 0.5f);
             }
-            g.save();
-            g.translate(sx, sy);
-            g.rotate(head);
-            art.draw(g, style, variant, col, t.stripe, L, W, wreck, v.siren[i] && !wreck, vdTur[i], vdTread[i] * k, detail);
-            g.restore();
+            if (sprite >= 0) sprites.draw(g, sprite, sx, sy);
+            else {
+                g.save();
+                g.translate(sx, sy);
+                g.rotate(head);
+                art.draw(g, style, variant, col, t.stripe, L, W, wreck, v.siren[i] && !wreck, vdTur[i], vdTread[i] * k, detail);
+                g.restore();
+            }
             if (lit && v.state[i] == Vehicles.V_DRIVE) {
                 // tail lights, brighter as it stands at a junction (the brakes)
                 float r = v.spd[i] > 5 ? 0.3f : 0.5f;
@@ -1832,6 +2026,65 @@ public final class WorldView {
                 glow(g, smoke, sx + windX * ph * 40 * k, sy - ph * 26 * k + windY * ph * 40 * k, (6 + ph * 20) * k, (1 - ph) * 0.5f);
             }
         }
+    }
+
+    private static final int V_ANGLES = 64;
+    // the paints and trims seen, each given a small number for the sprites' keys
+    private final int[] paints = new int[255];
+    private int paintN;
+
+    private int paintId(int c) {
+        for (int k = 0; k < paintN; k++) if (paints[k] == c) return k;
+        if (paintN == paints.length) return -1;
+        paints[paintN] = c;
+        return paintN++;
+    }
+
+    /**
+     * A ground vehicle as a sprite (its shadow, body, lamps and light bar, turret and tracks), at a heading in 64
+     * steps and a size in 4% steps, or -1 to draw it as shapes (no sprites, it moves by itself like a rotor, or it's
+     * too big for one). Any style VehicleArt draws is cached the same way, so new vehicles come in by themselves.
+     */
+    private int vehicleSprite(Content.VType t, int style, int variant, int col, float L, float W, float head, boolean wreck, boolean night,
+                              boolean lights, float turret, float tread, boolean detail) {
+        if (sprites == null || VehicleArt.animated(style) || style < 0 || style > 63 || t.index >= 512 || variant > 3) return -1;
+        int ci = paintId(col), si = paintId(t.stripe);
+        if (ci < 0 || si < 0) return -1;
+        int lq = Math.round((float) (Math.log(L) / LOG_STEP));
+        float Ls = (float) Math.exp(lq * LOG_STEP), Ws = W * Ls / L;
+        int side = (int) Math.ceil(1.6f * Math.max(Ls, Ws) + 2 * (Ls * 0.05f + 1) + 6);
+        if (side > SpriteAtlas.MAX || lq < -64 || lq > 190) return -1;
+        int hb = Math.round(head / (float) (2 * Math.PI) * V_ANGLES);
+        hb = ((hb % V_ANGLES) + V_ANGLES) % V_ANGLES;
+        int lightsQ = lights ? 1 + (((int) (time * 6)) & 1) + 2 * (((int) (time * 7)) & 1) : 0;
+        int turQ = 0;
+        if (VehicleArt.turreted(style)) {
+            turQ = Math.round(turret / (float) (2 * Math.PI) * 32);
+            turQ = ((turQ % 32) + 32) % 32;
+        }
+        int treadQ = 0;
+        float step = Math.max(2f, Ls * 0.06f);
+        if (style == VehicleArt.TANK) treadQ = Math.min(3, (int) ((((tread % step) + step) % step) / step * 4));
+        long key = 2L | (long) t.index << 3 | (long) variant << 12 | (long) ci << 14 | (long) si << 22 | (wreck ? 1L : 0) << 30
+                | (night ? 1L : 0) << 31 | (long) lightsQ << 32 | (long) turQ << 35 | (long) treadQ << 40 | (long) hb << 42
+                | (long) (lq + 64) << 48 | (detail ? 1L : 0) << 56 | (long) style << 57;
+        int s = sprites.find(key);
+        if (s >= 0) return s;
+        s = sprites.add(key, side);
+        if (s < 0) return -1;
+        float qh = (float) (hb * 2 * Math.PI / V_ANGLES);
+        Gfx sg = sprites.begin(s);
+        if (detail) {
+            sg.save();
+            sg.translate(Ls * 0.05f + 1, Ls * 0.08f + 1);
+            sg.rotate(qh);
+            art.shadow(sg, shadow, style, Ls, Ws);
+            sg.restore();
+        }
+        sg.rotate(qh);
+        art.draw(sg, style, variant, col, t.stripe, Ls, Ws, wreck, lights, (float) (turQ * 2 * Math.PI / 32), treadQ * step / 4, detail);
+        sprites.end(sg);
+        return s;
     }
 
     private void vehicleDots(Gfx g, Camera cam) {
@@ -3583,6 +3836,8 @@ public final class WorldView {
         /** National: the picture's first sector, and sectors a pixel (0.5 = two pixels a sector). */
         int sx0, sy0;
         float spp = 0.5f;
+        /** Built with nothing on it. */
+        boolean clear;
         static final int WIN = 160, COARSE = 4;
 
         SecMap(int kind) {
@@ -3700,7 +3955,11 @@ public final class WorldView {
             }
             blur();
             blur();
-            for (int i = 0; i < px.length; i++) px[i] = colour(v[i]);
+            clear = true;
+            for (int i = 0; i < px.length; i++) {
+                px[i] = colour(v[i]);
+                if (px[i] != 0) clear = false;
+            }
             img.setPixels(px, iw, ih);
             builtAt = time;
         }
@@ -3748,6 +4007,8 @@ public final class WorldView {
 
         void draw(Gfx g, Camera cam, float alpha) {
             if (time - builtAt > 0.5f || time < builtAt || stale(cam)) build(cam);
+            // (nothing on it, as when every place has its power: nothing to stretch over the screen)
+            if (clear) return;
             float cs = w.r.sect * Tile.SIZE, pxW = cs * spp;
             g.image(img, cam.toScreenX(sx0 * cs), cam.toScreenY(sy0 * cs), iw * pxW * cam.zoom, ih * pxW * cam.zoom, alpha);
         }

@@ -58,6 +58,7 @@ public final class StreetBench {
         for (int k = 0; k < 150; k++) { w.weather.state = Weather.RAIN; w.step(); }
         System.out.println("entities " + w.e.live + ", vehicles " + w.veh.top + ", fires " + w.fires.count() + ", night " + w.daylight() + ", weather " + w.weather.state);
         WorldView view = new WorldView(w, pf);
+        view.useSprites = !"shapes".equals(System.getProperty("zcs2.bench")); // -Dzcs2.bench=shapes: every shape drawn each frame
         BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
         DesktopGfx g = new DesktopGfx(img.createGraphics(), W, H);
         java.lang.management.ThreadMXBean mx = java.lang.management.ManagementFactory.getThreadMXBean();
@@ -88,6 +89,15 @@ public final class StreetBench {
             System.out.printf("zoom %.1f: median %.2f ms, p95 %.2f ms  (on screen: %d people drawn)%n", zoom, med, times[frames * 95 / 100], w.e.live);
             StringBuilder sb = new StringBuilder("   ");
             for (int p = 0; p < prof.length; p++) sb.append(String.format(" %s %.2f", WorldView.PROF_NAMES[p], prof[p] / 1e6 / frames));
+            System.out.println(sb);
+            System.out.println("    " + view.spriteStats());
+            sb = new StringBuilder("    modules:");
+            for (int m = 0; m < w.modules.size(); m++) {
+                long t1 = System.nanoTime();
+                for (int k = 0; k < 10; k++) w.modules.get(m).draw(g, cam, view);
+                float ms = (System.nanoTime() - t1) / 1e7f;
+                if (ms > 0.3f) sb.append(String.format(" %s %.2f", w.modules.get(m).getClass().getSimpleName(), ms));
+            }
             System.out.println(sb);
             if (out != null) {
                 new File(out).mkdirs();

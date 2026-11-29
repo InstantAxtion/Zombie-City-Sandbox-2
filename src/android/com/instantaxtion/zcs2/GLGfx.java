@@ -452,6 +452,26 @@ final class GLGfx implements Gfx {
         text(s, x, y, size, align, bold);
     }
 
+    public void imageRegion(GImage img, int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh) {
+        AndroidImage ai = (AndroidImage) img;
+        if (ai.needsUpload()) {
+            flush();
+            boundTex = -1;
+        }
+        int id = ai.texture();
+        if (id == 0) return;
+        tex(id);
+        room(6);
+        float iw = ai.width(), ih = ai.height();
+        float u0 = sx / iw, v0 = sy / ih, u1 = (sx + sw) / iw, v1 = (sy + sh) / ih;
+        vert(dx, dy, u0, v0, 1, 1, 1, 1);
+        vert(dx + dw, dy, u1, v0, 1, 1, 1, 1);
+        vert(dx + dw, dy + dh, u1, v1, 1, 1, 1, 1);
+        vert(dx, dy, u0, v0, 1, 1, 1, 1);
+        vert(dx + dw, dy + dh, u1, v1, 1, 1, 1, 1);
+        vert(dx, dy + dh, u0, v1, 1, 1, 1, 1);
+    }
+
     public void image(GImage img, float dx, float dy, float dw, float dh, float alpha) {
         if (alpha <= 0) return;
         AndroidImage ai = (AndroidImage) img;

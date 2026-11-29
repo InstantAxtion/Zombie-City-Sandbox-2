@@ -58,6 +58,22 @@ final class VehicleArt {
         return style >= HELI;
     }
 
+    /**
+     * Whether a style moves by itself from frame to frame (rotors spinning, a beacon on its own clock): those are
+     * drawn as shapes every frame. Every other style is drawn once into a sprite (WorldView.vehicleSprite) for each
+     * paint, heading step, size step, light-bar phase, turret step and track phase, and copied after that; the time
+     * the light bars flash by (6 and 7 a second) is part of the sprite's key. A new style that animates by time in
+     * any other way must be added here.
+     */
+    static boolean animated(int style) {
+        return aircraft(style);
+    }
+
+    /** Styles whose gun turns against the hull (the turret's angle is part of their sprite's key). */
+    static boolean turreted(int style) {
+        return style == HUMVEE || style == APC || style == TANK;
+    }
+
     // ------------------------------------------------------------------ helpers
 
     static int lighten(int c, float t) {

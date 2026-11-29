@@ -121,6 +121,12 @@ public final class DesktopGfx implements Gfx {
         g.drawImage(b, at, null);
     }
 
+    public void imageRegion(GImage img, int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh) {
+        BufferedImage b = ((Img) img).img;
+        int x0 = Math.round(dx), y0 = Math.round(dy), x1 = Math.round(dx + dw), y1 = Math.round(dy + dh);
+        g.drawImage(b, x0, y0, x1, y1, sx, sy, sx + sw, sy + sh, null);
+    }
+
     public void image(GImage img, float dx, float dy, float dw, float dh, float alpha) {
         if (alpha <= 0) return;
         java.awt.Composite old = g.getComposite();
