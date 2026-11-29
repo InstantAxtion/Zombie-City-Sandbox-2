@@ -36,10 +36,10 @@ All in one package, `com.instantaxtion.zcs2`. The core (`src/core`) never touche
 | Director | `Director`, `Replay`, `DirectorScreens`, `ClipExport`, `PngEncoder`, `GifEncoder` | The record of inputs, replays from a game's start, the timelapse, heatmaps; the replay list, timelapse and scenario editor screens; clips exported as PNG frames and a GIF |
 | Learning | `Tutorial` | The guided first game (coach marks over the real game) and the first-time tips |
 | Checking | `Audit`, `SaveIO` | Invariants and state hashes; saves |
-| Presentation | `Gfx`, `GImage`, `Platform`, `Camera`, `MapPainter`, `NationPainter`, `WorldView`, `Ui`, `Icons`, `Game`, `Settings`, `Texts` | Drawing at every zoom (the country picture, district and town pictures, street pictures), the interface, the screens |
+| Presentation | `Gfx`, `GImage`, `SpriteAtlas`, `Platform`, `Camera`, `MapPainter`, `NationPainter`, `WorldView`, `Ui`, `Icons`, `Game`, `Settings`, `Texts` | Drawing at every zoom (the country picture, district and town pictures, street pictures), the interface, the screens |
 | Sound | `Synth`, `Mixer`, `AudioDirector` | Every effect, bed and score stem, synthesised once; mixing with priorities and a limiter; what to play, where, and the captions, vibration and shake that go with it |
 | Android | `MainActivity`, `GameView`, `GLGameView`, `AndroidGfx`, `GLGfx`, `AndroidImage`, `AndroidPlatform` | The shell: Canvas by default, the GPU renderer if chosen |
-| Desktop | `DesktopMain`, `DesktopGfx`, `DesktopPlatform`, `Tests`, `Probe`, `Shot`, `UiShot` | Window, tests and tools |
+| Desktop | `DesktopMain`, `DesktopGfx`, `DesktopPlatform`, `Tests`, `Probe`, `Shot`, `UiShot`, `StreetBench` | Window, tests and tools |
 
 ## A step (1/20 s)
 
@@ -217,6 +217,23 @@ country" fits the map area between them; on a tall screen it fits the map's heig
 land on the screen (a coarse land mask scores each zoom), and the rest is a pan away. Sideways, the tools become a
 rail and the inspector a side sheet. A campaign's progress (`Roles.progress`, `progressText`) is a line under the
 top bar.
+
+At street zoom a fight is thousands of figures, cars, bodies and pools of blood, and on a phone's hardware canvas
+what costs is how many things are drawn, not how big. So each is drawn once into a sprite and copied after that
+(`SpriteAtlas`): small pictures packed into 512 px atlas pages (6-24 MB by the heap), found by a 64-bit key that
+holds everything the look depends on: for a person their kind, clothes, size in 4% steps, heading in 32 steps and
+pose in a few (still or striding, the swing, a lunge or a gun's kick); for a vehicle its type, style, livery, paint,
+size, heading in 64 steps, the light bar's phase, the turret's angle and the tracks' roll; bodies, blood and flames
+the same way. Any style `VehicleArt` draws is cached like this, so a new vehicle needs nothing more; one that
+moves by itself (a rotor) says so in `VehicleArt.animated` and is drawn as shapes. When the atlas is full the page
+used longest ago is emptied, never one used this frame (the rest are then drawn as shapes, so nothing thrashes).
+A sprite is copied at its own size on whole pixels: nothing scales, and a page's copies batch on the GPU. The
+rest of the frame is kept to what shows: glows off the screen aren't drawn, smoke stops at a few screens' worth
+(by the effects level; the frame-time watchdog lowers effects first), a frame's flames are capped and shared out
+among the fires in view, the lit windows and the rain go in one call each, the vignette is drawn only in the bands
+round the edges where it isn't clear, and the dark of places without power isn't drawn when there are none.
+`StreetBench` (desktop) times the frame and each phase of it in a busy night fight in the rain, and counts the
+drawing calls a phone's canvas would get.
 
 ## Saves version the format, not the rules
 

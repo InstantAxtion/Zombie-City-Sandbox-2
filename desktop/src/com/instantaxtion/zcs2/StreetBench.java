@@ -87,6 +87,7 @@ public final class StreetBench {
                     return tmx.getCurrentThreadCpuTime();
                 }
             };
+            long paint0 = view.map.paintNs + (view.np != null ? view.np.paintNs : 0);
             float[] times = new float[frames];
             for (int k = 0; k < frames; k++) {
                 w.weather.state = Weather.RAIN;
@@ -96,6 +97,12 @@ public final class StreetBench {
                 times[k] = (mx.getCurrentThreadCpuTime() - c0) / 1e6f;
             }
             view.prof = null;
+            long painted = view.map.paintNs + (view.np != null ? view.np.paintNs : 0) - paint0;
+            if (out != null) {
+                // the last frame timed, as it was drawn
+                new File(out).mkdirs();
+                ImageIO.write(img, "png", new File(out, "street_" + zoom + ".png"));
+            }
             java.util.Arrays.sort(times);
             float med = times[frames / 2];
             allMed += med;
@@ -103,7 +110,12 @@ public final class StreetBench {
             StringBuilder sb = new StringBuilder("   ");
             for (int p = 0; p < prof.length; p++) sb.append(String.format(" %s %.2f", WorldView.PROF_NAMES[p], prof[p] / 1e6 / frames));
             System.out.println(sb);
+            System.out.printf("    ground pictures painted: %.2f ms a frame%n", painted / 1e6 / frames);
             System.out.println("    " + view.spriteStats());
+            // what a phone's canvas would be asked to do: the drawing calls of a few frames
+            CountingGfx cg = new CountingGfx(g);
+            for (int k = 0; k < 5; k++) view.draw(cg, cam, 0.016f);
+            System.out.println("    " + cg.summary(5));
             sb = new StringBuilder("    modules:");
             for (int m = 0; m < w.modules.size(); m++) {
                 long t1 = System.nanoTime();
@@ -112,10 +124,6 @@ public final class StreetBench {
                 if (ms > 0.3f) sb.append(String.format(" %s %.2f", w.modules.get(m).getClass().getSimpleName(), ms));
             }
             System.out.println(sb);
-            if (out != null) {
-                new File(out).mkdirs();
-                ImageIO.write(img, "png", new File(out, "street_" + zoom + ".png"));
-            }
         }
         System.out.printf("sum of medians %.2f ms%n", allMed);
         w.shutdown();

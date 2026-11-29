@@ -2564,7 +2564,8 @@ public final class WorldView {
 
     /** Seconds (real) a callout stays up; the last of it fades. */
     static final float CALLOUT_LIFE = 4.5f;
-    private final String[] coText = new String[24];
+    private final String[] coText = new String[24], coShown = new String[24], coShownText = new String[24];
+    private final int[] coShownCount = new int[24];
     private final float[] coX = new float[24], coY = new float[24], coBorn = new float[24];
     private final int[] coKind = new int[24], coCount = new int[24];
     private long coSeen = -1;
@@ -2641,7 +2642,13 @@ public final class WorldView {
             float age = time - coBorn[k];
             float a = Math.max(0, Math.min(1, Math.min(age * 6, (CALLOUT_LIFE - age) / 1.2f)));
             float sx = cam.toScreenX(coX[k]), sy = cam.toScreenY(coY[k]) - (16 + 10 * Math.min(1, age / CALLOUT_LIFE)) * dp;
-            String t = coCount[k] > 1 ? coText[k] + " ×" + coCount[k] : coText[k];
+            // (the words with their count made again only when the count changes, not each frame)
+            if (coShown[k] == null || coShownCount[k] != coCount[k] || coShownText[k] != coText[k]) {
+                coShown[k] = coCount[k] > 1 ? coText[k] + " ×" + coCount[k] : coText[k];
+                coShownCount[k] = coCount[k];
+                coShownText[k] = coText[k];
+            }
+            String t = coShown[k];
             float ts = 11.5f * dp, tw = g.textWidth(t, ts, true), ph = 18 * dp;
             float x0 = sx - tw / 2 - 12 * dp, x1 = sx + tw / 2 + 8 * dp, y0 = sy - ph / 2, y1 = sy + ph / 2;
             if (x1 < 0 || x0 > cam.sw || y1 < 0 || y0 > cam.sh) continue;

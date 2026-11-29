@@ -834,32 +834,35 @@ public final class Fires extends Module {
         tongue(g, fx + tx * fr * 0.25f, fy + ty * fr * 0.25f, fr * 0.4f, len * 0.45f, tx, ty, 0xF4FFE89A);
     }
 
-    /** The flame's picture size: its base's radius in the sprite. */
-    private static final float FLAME_R = 14;
+    private static final double FLAME_STEP = Math.log(1.08);
 
     /**
-     * The same flame as a sprite (one for each of six lengths against its width), turned and scaled into place:
-     * false when it's too small to be worth it or the sprite can't be had, and it's drawn as shapes.
+     * The same flame as a sprite, drawn once for each size (in 8% steps), length against width (six steps) and way
+     * it leans (32), and copied after that at its own size: false when it's too small to be worth it or the sprite
+     * can't be had, and it's drawn as shapes.
      */
     private boolean flame(Gfx g, SpriteAtlas atlas, float fx, float fy, float fr, float len, float tx, float ty) {
         if (fr < 1.5f) return false;
         int q = Math.max(0, Math.min(5, Math.round((len / fr - 1.8f) / 0.32f)));
-        long key = 6L | (long) q << 3;
+        int rq = Math.round((float) (Math.log(fr) / FLAME_STEP));
+        int ab = Math.round((float) (Math.atan2(ty, tx) / (2 * Math.PI) * 32));
+        ab = ((ab % 32) + 32) % 32;
+        if (rq < 0 || rq > 255) return false;
+        long key = 6L | (long) q << 3 | (long) ab << 6 | (long) rq << 11;
         int s = atlas.find(key);
-        float ratio = 1.8f + q * 0.32f;
         if (s < 0) {
-            // only the flame's own box (its base's round end back to its tip), not a square round it
-            s = atlas.add(key, (int) Math.ceil(FLAME_R * (ratio + 1) + 4), (int) Math.ceil(FLAME_R * 2 + 4), FLAME_R + 2, FLAME_R + 2);
+            float r = (float) Math.exp(rq * FLAME_STEP), l = r * (1.8f + q * 0.32f);
+            float a = (float) (ab * 2 * Math.PI / 32), c = (float) Math.cos(a), sn = (float) Math.sin(a);
+            // only the box round the flame as it leans (its base's round end to its tip), not a square round it
+            float x0 = Math.min(-r * c, l * c) - r * Math.abs(sn), x1 = Math.max(-r * c, l * c) + r * Math.abs(sn);
+            float y0 = Math.min(-r * sn, l * sn) - r * Math.abs(c), y1 = Math.max(-r * sn, l * sn) + r * Math.abs(c);
+            s = atlas.add(key, (int) Math.ceil(x1 - x0 + 4), (int) Math.ceil(y1 - y0 + 4), -x0 + 2, -y0 + 2);
             if (s < 0) return false;
             Gfx sg = atlas.begin(s);
-            flame(sg, 0, 0, FLAME_R, FLAME_R * ratio, 1, 0);
+            flame(sg, 0, 0, r, l, c, sn);
             atlas.end(sg);
         }
-        g.save();
-        g.translate(fx, fy);
-        g.rotate((float) Math.atan2(ty, tx));
-        atlas.drawScaled(g, s, 0, 0, fr / FLAME_R);
-        g.restore();
+        atlas.draw(g, s, fx, fy);
         return true;
     }
 
