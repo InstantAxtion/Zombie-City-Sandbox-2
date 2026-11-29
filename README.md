@@ -262,7 +262,7 @@ the other way round): uninstall the old one first (Android's backup, if it is on
 phone screenshots at 1080 x 2400 (`screenshots/`), `short-description.txt` (80 characters), `full-description.txt`
 and `privacy-policy.md` (no data collected, no network: the app has no Internet permission). The icons and the
 feature graphic are drawn by `tools/IconGen.java` (`javac -d build/icongen tools/IconGen.java && java -cp
-build/icongen IconGen`), the screenshots are picked from `UiShot dir 1080 2400 2.75` (a phone in portrait) and its `survival` mode.
+build/icongen IconGen`), the screenshots are picked from `UiShot dir 1080 2400 2.75` (a phone in portrait: play, an aimed strike, a sheet, the city, the infection layer, the report, the radio log, the menu).
 
 **On the phone.** The app keeps itself full screen and dark from the first frame (a launch screen of the icon on
 the game's night colour; Android 12 and newer show the adaptive icon), out of a camera cutout, in any orientation
