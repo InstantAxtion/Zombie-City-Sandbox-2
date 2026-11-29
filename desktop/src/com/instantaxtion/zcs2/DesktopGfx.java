@@ -121,6 +121,12 @@ public final class DesktopGfx implements Gfx {
         g.drawImage(b, at, null);
     }
 
+    public void imageRegion(GImage img, int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh) {
+        BufferedImage b = ((Img) img).img;
+        int x0 = Math.round(dx), y0 = Math.round(dy), x1 = Math.round(dx + dw), y1 = Math.round(dy + dh);
+        g.drawImage(b, x0, y0, x1, y1, sx, sy, sx + sw, sy + sh, null);
+    }
+
     public void image(GImage img, float dx, float dy, float dw, float dh, float alpha) {
         if (alpha <= 0) return;
         java.awt.Composite old = g.getComposite();
@@ -168,7 +174,8 @@ public final class DesktopGfx implements Gfx {
         final BufferedImage img;
 
         public Img(int w, int h) {
-            img = new BufferedImage(Math.max(1, w), Math.max(1, h), BufferedImage.TYPE_INT_ARGB);
+            // premultiplied, as an Android bitmap is: Java2D draws these several times faster than plain ARGB
+            img = new BufferedImage(Math.max(1, w), Math.max(1, h), BufferedImage.TYPE_INT_ARGB_PRE);
         }
 
         public int width() { return img.getWidth(); }
@@ -182,7 +189,20 @@ public final class DesktopGfx implements Gfx {
             // straight into the raster, row by row (setRGB converts each pixel through the colour model)
             int[] dst = ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
             int iw = img.getWidth(), cw = Math.min(w, iw), ch = Math.min(h, img.getHeight());
-            for (int y = 0; y < ch; y++) System.arraycopy(argb, y * w, dst, y * iw, cw);
+            for (int y = 0; y < ch; y++) {
+                int o = y * iw;
+                System.arraycopy(argb, y * w, dst, o, cw);
+                for (int x = 0; x < cw; x++) {
+                    int c = dst[o + x], a = c >>> 24;
+                    if (a == 255) continue;
+                    if (a == 0) {
+                        dst[o + x] = 0;
+                        continue;
+                    }
+                    int r = ((c >> 16) & 255) * a + 127, gg = ((c >> 8) & 255) * a + 127, b = (c & 255) * a + 127;
+                    dst[o + x] = a << 24 | ((r + (r >> 8)) >> 8) << 16 | ((gg + (gg >> 8)) >> 8) << 8 | ((b + (b >> 8)) >> 8);
+                }
+            }
         }
 
         public void updatePixels(int[] argb, int offset, int stride, int x, int y, int w, int h) {

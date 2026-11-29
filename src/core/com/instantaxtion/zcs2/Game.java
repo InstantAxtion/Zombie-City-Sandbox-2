@@ -6795,6 +6795,7 @@ public final class Game {
         if (view != null) {
             view.map.trimCaches();
             if (view.np != null) view.np.trimCaches();
+            view.trimSprites();
         }
         if (w != null && w.r.cache != null) w.r.cache.clear();
         if (hard && settings.autoDetail && watch.level < 2) {

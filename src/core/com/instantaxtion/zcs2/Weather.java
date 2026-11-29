@@ -222,6 +222,9 @@ public final class Weather extends Module {
         return date() + "  " + Math.round(temperature()) + "°C " + NAMES[state];
     }
 
+    private float[] streaks = new float[0];
+    private int streakN;
+
     @Override
     public void draw(Gfx g, Camera cam, WorldView view) {
         int W = g.width(), H = g.height();
@@ -276,9 +279,17 @@ public final class Weather extends Module {
                 } else {
                     float x = (Rng.unit(77, i, 1) * W + t * 260 * dp * slant * sp) % W;
                     float y = (Rng.unit(77, i, 2) * H + t * 900 * dp * sp) % H;
-                    g.line(x, y, x - len * slant, y + len, Math.max(1, 0.8f * dp));
+                    // (all the streaks in one call to the canvas)
+                    if (streaks.length < n * 4) streaks = new float[n * 4];
+                    int k = streakN++ * 4;
+                    streaks[k] = x;
+                    streaks[k + 1] = y;
+                    streaks[k + 2] = x - len * slant;
+                    streaks[k + 3] = y + len;
                 }
             }
+            if (streakN > 0) g.lines(streaks, streakN, Math.max(1, 0.8f * dp));
+            streakN = 0;
         }
         if (state == STORM) {
             // lightning: a flash every few seconds, and the bolt
