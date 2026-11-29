@@ -126,6 +126,18 @@ public final class SurvivalBot {
                 else if (second) Actions.survival(w, Survival.CAR);
                 return;
             }
+            // getting nowhere in it (wedged in a street, or the way blocked): out, and on foot for a while
+            if (second) {
+                if (s.safeD >= 0 && s.safeD < bestD - 40) {
+                    bestD = s.safeD;
+                    gainT = w.tick;
+                } else if (w.tick - gainT > 20 * 90) {
+                    Actions.survival(w, Survival.CAR);
+                    noCarUntil = w.tick + 20 * 600;
+                    bestD = Float.MAX_VALUE;
+                    return;
+                }
+            }
             if (s.safeD >= 0) drive(v, s.safeX, s.safeY);
             return;
         }
@@ -145,10 +157,13 @@ public final class SurvivalBot {
         if (second && s.can(Survival.PICKUP)) Actions.survival(w, Survival.PICKUP);
         // (out of food and water with buildings to search close by: those first, the car after)
         boolean dry = s.items[Survival.I_FOOD] + s.items[Survival.I_WATER] < 1 && (s.food < 0.5f || s.water < 0.5f);
-        if (second && !NOCAR && s.can(Survival.CAR) && around < 4 && !(dry && unsearchedNear(px, py, 220) >= 0)) {
+        boolean noCar = NOCAR || w.tick < noCarUntil;
+        if (second && !noCar && s.can(Survival.CAR) && around < 4 && !(dry && unsearchedNear(px, py, 220) >= 0)) {
             int v = s.carNear(px, py);
             if (v >= 0) {
                 Actions.survival(w, Survival.CAR);
+                bestD = Float.MAX_VALUE;
+                gainT = w.tick;
                 return;
             }
         }
@@ -164,7 +179,7 @@ public final class SurvivalBot {
         // a car close by: get to it
         int v = s.carNear(px, py);
         if (v < 0) v = carWithin(px, py, 260);
-        if (v >= 0 && around < 3 && !NOCAR && !(dry && unsearchedNear(px, py, 220) >= 0)) {
+        if (v >= 0 && around < 3 && !noCar && !(dry && unsearchedNear(px, py, 220) >= 0)) {
             toward(w.veh.x[v], w.veh.y[v], 20);
             return;
         }
@@ -188,6 +203,9 @@ public final class SurvivalBot {
         else Actions.joy(w, 0, 0);
     }
 
+    /** Getting somewhere in a car: the nearest it has been to safety and when; no car again before noCarUntil. */
+    private float bestD = Float.MAX_VALUE;
+    private long gainT, noCarUntil = -1;
     private int[] route;
     private int routeAt, slowT, backT;
     private long routed = -1000;
