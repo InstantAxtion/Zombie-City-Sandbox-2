@@ -632,9 +632,26 @@ year and day, and its own odds of fog, rain, storms and snow; temperate is today
 land out of a wider sea; Archipelago makes the whole country islands. `NationGen.landmasses()` labels the land and
 narrow straits on the sector grid, and no road or railway search crosses from one landmass to another: what's left
 cut off is joined by ferry (`Nation.ferries`, terminals and piers on both shores), never by a road over open sea, so
-the dead's crossings (open where dry land or a live road crosses a sector's side) can't use them. `Ferries` (a module
-only on such maps) sails them on a timetable, carries the people of a town the dead reach and the hidden bitten
-among them, and stops when the President (or the player) says so or the dead reach a terminal.
+the dead's crossings (open where dry land or a live road crosses a sector's side) can't use them. Islands are a few
+lobes each (a body and headlands) with a warped shore (bays, capes); in Archipelago the cities stand one on each large
+island.
+
+Open water: `Sectors.land` labels the pieces of land the dead can walk (dry land and bridges) when a game begins, and
+nothing but a boat takes anyone from one to another: the hospital run, families moving, camps, domestic flights,
+horde targets, merges and corner-cutting, and the front of a watched horde all keep to their own land. On national
+maps a horde walks a breadth-first way over `connect` to its target (round a river to its bridge), and gives up a
+target across the sea. `Tests` "islands:" plays weeks fast on three seeds and fails if any piece of land gets the dead
+or the bitten except where a boat landed them (`Ferries.landed`), and checks a horde crosses a bridged river.
+
+Boats: each ferry has a way over the water (`Nation.ferryRoutes`, `Sea.route`: a search on the wet coarse cells kept
+off the shore, pulled straight and rounded, never over land). `Ferries` docks, queues people and cars at both
+terminals, loads for a dwell, sails on the timetable and unloads; once the dead reach a town at either end it sails
+packed, the hidden bitten aboard. At sea the bitten turn: a ferry the dead overrun drifts (then sinks, or runs aground
+and a few of the dead wash ashore) or comes in full of the dead. Orders (`Actions.ferry`): stop, run, commandeer to
+take an island off, reroute to another terminal, blockade (the coast guard's cutters turn back boats making for clean
+land). Small boats: every harbour on the sea (`Nation.marinas`) has fishing boats that go out by day and private ones;
+when the dead reach its town people take them for the nearest clean harbour on other land. `BoatPainter` draws it all
+at every zoom (hull, deck, wake, lights at night, ramps and queues); tap a ferry for its sheet.
 
 Landmarks are content.ini data (`[landmark]`): each takes a whole sector's block in a place and district it likes
 and is laid out as its kind (`NationGen.landmarkBlock`: site operations for its ground, national buildings for its

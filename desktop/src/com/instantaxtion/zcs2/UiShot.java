@@ -653,6 +653,54 @@ public final class UiShot {
         System.exit(0);
     }
 
+    /**
+     * A busy national game a few days in (formations arriving, drones, cordons, field hospitals): the biggest fight
+     * by day and by night, the capital from the city zoom, and a cordoned town edge. For before/after pictures of
+     * the map's clutter.
+     *   UiShot outDir w h density clutter [code]
+     */
+    static void clutterShots(String code) throws Exception {
+        tap("new");
+        frames(2);
+        if (!game.applyCode(code)) throw new IllegalStateException("code refused: " + code);
+        frames(2);
+        tap("start");
+        long t0 = System.currentTimeMillis();
+        while (game.screen() != Game.S_PLAY) {
+            frames(1);
+            Thread.sleep(50);
+            if (System.currentTimeMillis() - t0 > 300000) throw new IllegalStateException("never started");
+        }
+        World w = game.world();
+        // a couple of days on, as fast as it goes
+        game.speedIdx = game.maxSpeedIdx();
+        while (w.time < 2 * 24 * 3600 && System.currentTimeMillis() - t0 < 600000) frames(20);
+        game.speedIdx = 0;
+        System.out.println("clutter: " + w.clock() + ", " + w.totalZombies() + " dead, " + w.forces.formations.size() + " formations, " + w.aai.droneN + " drones, " + w.disp.posts.size() + " posts");
+        // the biggest fight: the incident with the most of the dead
+        Dispatch.Incident big = null;
+        for (Dispatch.Incident in : w.disp.incidents) if (in.open && (big == null || in.zombies > big.zombies)) big = in;
+        float fx = big != null ? big.x : Setup.outbreakX, fy = big != null ? big.y : Setup.outbreakY;
+        Region.Settlement cap = w.r.city();
+        w.time += (13 - w.hour() + 24) % 24 * 60;
+        look(0.45f, fx, fy);
+        shot("c1-fight-day");
+        look(0.06f, cap.cx * 16f, cap.cy * 16f);
+        shot("c3-city");
+        // a manned cordon post, if any
+        for (Dispatch.Post p : w.disp.posts)
+            if (p.squad >= 0) {
+                look(0.4f, p.x, p.y);
+                shot("c4-cordon");
+                break;
+            }
+        w.time += (22 - w.hour() + 24) % 24 * 60;
+        look(0.45f, fx, fy);
+        shot("c2-fight-night");
+        w.shutdown();
+        System.exit(0);
+    }
+
     /** Puts the camera at a zoom (0: the whole map) and draws until the pictures and chunks in view are in. */
     static void look(float z, float x, float y) throws Exception {
         game.cam.follow = -1;
@@ -758,6 +806,10 @@ public final class UiShot {
         }
         if (mode.equals("survival")) {
             survivalShots(extra != null ? extra : "ZC2-1536-0-5-survivor-survivor");
+            return;
+        }
+        if (mode.equals("clutter")) {
+            clutterShots(extra != null ? extra : "ZC2-28672-0-7-lab_leak");
             return;
         }
         if (mode.equals("national")) {

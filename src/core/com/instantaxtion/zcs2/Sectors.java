@@ -17,6 +17,12 @@ public final class Sectors {
     public final short[] settlement;
     public final byte[] grid, connect;
     public final boolean[] cam, alerted;
+    /**
+     * National maps: the piece of land each sector stands on, as the dead can walk it (dry land and bridges, as
+     * connect has them when the game begins; -1 open water). Nobody and nothing but a boat (or a plane) takes anyone
+     * from one piece to another. Today's maps: all 0.
+     */
+    public final int[] land;
     final float cs;
     /** Per-settlement lists, districts and which of them are awake (docs/SCALE_PLAN.md, P3). */
     public final SectorIndex idx;
@@ -44,6 +50,7 @@ public final class Sectors {
         connect = new byte[n];
         cam = new boolean[n];
         alerted = new boolean[n];
+        land = new int[n];
         java.util.Arrays.fill(firstZ, -1);
         // a sector belongs to the settlement whose residents live in it (most of them), not the one whose
         // circle happens to cover its middle: the towns' numbers then add up to their own people
@@ -58,6 +65,7 @@ public final class Sectors {
             System.arraycopy(na.secSettlement, 0, settlement, 0, n);
             for (int s = 0; s < n; s++) grid[s] = (byte) (settlement[s] < 0 ? -1 : r.settlements.get(settlement[s]).grid);
             connectivity();
+            lands();
             idx = new SectorIndex(w, this);
             return;
         }
@@ -92,6 +100,41 @@ public final class Sectors {
         }
         connectivity();
         idx = new SectorIndex(w, this);
+    }
+
+    /** Labels the pieces of land (land[]) from connect: sectors the dead can walk between share a label. */
+    private void lands() {
+        java.util.Arrays.fill(land, -1);
+        int[] q = new int[n];
+        int label = 0;
+        Nation na = w.r.nation;
+        for (int s = 0; s < n; s++) {
+            if (land[s] >= 0 || connect[s] == 0 && na.sum(Nation.SUM_WATER, s) >= 255) continue;
+            int h = 0, t = 0;
+            q[t++] = s;
+            land[s] = label;
+            while (h < t) {
+                int c = q[h++];
+                for (int d = 0; d < 8; d++) {
+                    if ((connect[c] & (1 << d)) == 0) continue;
+                    int m = neighbour(c, d);
+                    if (m >= 0 && land[m] < 0) {
+                        land[m] = label;
+                        q[t++] = m;
+                    }
+                }
+            }
+            label++;
+        }
+        lands = label;
+    }
+
+    /** How many pieces of land (1 on today's maps). */
+    public int lands = 1;
+
+    /** Whether people (or the bitten) can get from sector a to sector b without a boat: on the same piece of land. */
+    public boolean sameLand(int a, int b) {
+        return a < 0 || b < 0 || land[a] == land[b] || land[a] < 0 || land[b] < 0;
     }
 
     /** Something in sector s rose (counts, hot, panic): see SectorIndex.poke. */
@@ -378,7 +421,7 @@ public final class Sectors {
             // the infected go looking for help: the settlement's hospital fills with them
             if (inf[s] >= 4 && settlement[s] >= 0 && w.services.admitsBitten(settlement[s])) {
                 int hs = w.strat.hospitalSector(settlement[s]);
-                if (hs >= 0 && hs != s) {
+                if (hs >= 0 && hs != s && sameLand(s, hs)) {
                     int m = Math.min((int) inf[s], stoch(inf[s] * 0.02f * dt * (1 - w.media.hidden()), s * 7L + 4));
                     inf[s] -= m;
                     inf[hs] += m;
@@ -656,7 +699,7 @@ public final class Sectors {
                     int x = sx + dx;
                     if (x < 0 || x >= sw) continue;
                     int t = y * sw + x, d = dx * dx + dy * dy;
-                    if (home[t] > 0 && settlement[t] >= 0 && (d < bd || d == bd && t < best)) {
+                    if (home[t] > 0 && settlement[t] >= 0 && sameLand(s, t) && (d < bd || d == bd && t < best)) {
                         bd = d;
                         best = t;
                     }

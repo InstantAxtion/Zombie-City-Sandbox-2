@@ -84,22 +84,44 @@ final class DirectorScreens {
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
         float m = ui.dp(14);
+        // the list is read from storage now and then, not every frame (a file check per replay per frame was slow)
+        long now = System.currentTimeMillis();
+        if (rpIds == null || now - rpRead > 1500) {
+            java.util.ArrayList<String> ids = new java.util.ArrayList<String>(), titles = new java.util.ArrayList<String>();
+            for (String n : allReplays()) {
+                if (!g0.pf.exists(n)) continue;
+                String title = g0.pf.pref("replay.title." + n, "");
+                ids.add("rp:" + n);
+                titles.add(title.length() > 0 ? title : n + " (copied in)");
+            }
+            rpIds = ids.toArray(new String[0]);
+            rpTitles = titles.toArray(new String[0]);
+            rpRead = now;
+        }
+        float top = ui.dp(64);
+        if (rpIds.length == 0) {
+            ui.wrap("No replays yet. In a game, open the pause menu and choose Save replay: the whole outbreak, from its start, "
+                    + "is kept in a few kilobytes and plays back exactly.", m, top + ui.dp(20), W - m * 2, ui.dp(13), Ui.DIM, 6);
+            g0.setScrollMax(0);
+        } else {
+            g.save();
+            g.clip(0, ui.dp(54), W, H - ui.dp(54));
+            float y = top - g0.scroll;
+            for (int i = 0; i < rpIds.length; i++) {
+                if (y + ui.dp(66) > ui.dp(54) && y < H) ui.card(rpIds[i], m, y, W - m * 2, ui.dp(66), "Replay", rpTitles[i], false);
+                y += ui.dp(74);
+            }
+            g.restore();
+            g0.setScrollMax(top + rpIds.length * ui.dp(74) + ui.dp(20) - H);
+        }
+        g.color(0xFF0E1116);
+        g.fillRect(0, 0, W, ui.dp(54));
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
         ui.title("Replays", m + ui.dp(84), ui.dp(34));
-        float y = ui.dp(64);
-        String[] names = allReplays();
-        if (names.length == 0) {
-            ui.wrap("No replays yet. In a game, open the pause menu and choose Save replay: the whole outbreak, from its start, "
-                    + "is kept in a few kilobytes and plays back exactly.", m, y + ui.dp(20), W - m * 2, ui.dp(13), Ui.DIM, 6);
-            return;
-        }
-        for (String n : names) {
-            if (!g0.pf.exists(n)) continue;
-            String title = g0.pf.pref("replay.title." + n, "");
-            ui.card("rp:" + n, m, y, W - m * 2, ui.dp(66), "Replay", title.length() > 0 ? title : n + " (copied in)", false);
-            y += ui.dp(74);
-        }
     }
+
+    private String[] rpIds, rpTitles;
+    private long rpRead;
 
     // ------------------------------------------------------------------ the replay's controls
 
@@ -543,7 +565,7 @@ final class DirectorScreens {
             people = w.livingCivilians();
         }
         g.color(0xFFFF8080);
-        g.text((now ? "" : "about ") + WorldView.people(dead) + " dead", cx, y, ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
+        g.text((now ? "" : "about ") + WorldView.people(dead) + " zombies", cx, y, ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
         g.color(0xFFE8E0C8);
         g.text((now ? "" : "about ") + WorldView.people(people) + " people", cx + cw, y, ui.dp(Ui.M), Gfx.ALIGN_RIGHT, false);
         y += ui.dp(26);
@@ -603,7 +625,7 @@ final class DirectorScreens {
     private static final int[] HOLD_DAYS = {0, 1, 3, 7, 14, 30};
     private static final int[] KEEP_PCT = {25, 50, 75, 90};
     private static final int[] LOSSES = {0, 1000, 10000, 100000, 1000000};
-    private static final String[] WHEN_NAMES = {"At a time", "Dead in a town", "A town falls", "A facility lost"};
+    private static final String[] WHEN_NAMES = {"At a time", "Zombies in a town", "A town falls", "A facility lost"};
     private static final int[] WHEN_MIN = {30, 60, 180, 360, 720, 1440, 2880, 7200};
     private static final int[] WHEN_DEAD = {100, 1000, 10000, 50000};
     private static final String[] DO_NAMES = {"A horde", "An air strike", "Send a formation", "The weather", "A message"};
@@ -626,7 +648,7 @@ final class DirectorScreens {
     private boolean gClear;
     final java.util.List<String> edTrig = new java.util.ArrayList<String>();
     private int tWhen, tTime = 2, tDead = 1, tTown = -1, tFac = -1, tDo, tSize = 1, tWeather = 4;
-    private String tMsg = "Reports of the dead in the hills";
+    private String tMsg = "Reports zombies in the hills";
     private float tX = -1, tY = -1;
     private int pick = -1;
     float mapX, mapY, mapS;
@@ -672,7 +694,7 @@ final class DirectorScreens {
     private String[][] rows() {
         switch (edTab) {
             case 1: {
-                String what = plKind == 0 ? WorldView.people(ZOMBIES[plCount]) + " of the dead"
+                String what = plKind == 0 ? WorldView.people(ZOMBIES[plCount]) + " zombies"
                         : plKind == 1 ? (g0.content.squads.isEmpty() ? "-" : g0.content.squads.get(plSquad % g0.content.squads.size()).name)
                         : Defences.NAMES[plDef % Defences.KINDS];
                 return new String[][]{
@@ -693,11 +715,11 @@ final class DirectorScreens {
                         {"ed:gdays", "Win by surviving", HOLD_DAYS[gDays] == 0 ? "Off" : HOLD_DAYS[gDays] + (HOLD_DAYS[gDays] == 1 ? " day" : " days")},
                         {"ed:gtown", "Keep a town (tap the map)", gTown < 0 ? "Off" : townName(gTown)},
                         {"ed:gpct", "...with at least", KEEP_PCT[gPct] + "% of its people"},
-                        {"ed:gclear", "Win: kill all the dead", gClear ? "On" : "Off"},
+                        {"ed:gclear", "Win: kill all zombies", gClear ? "On" : "Off"},
                         {"ed:gloss", "Lose if more are lost than", LOSSES[gLoss] == 0 ? "Off" : WorldView.people(LOSSES[gLoss])}};
             case 4: {
                 String whenV = tWhen == 0 ? "after " + minutes(WHEN_MIN[tTime]) : tWhen == 1 ? "more than " + WorldView.people(WHEN_DEAD[tDead]) : tWhen == 2 ? townName(tTown) : facilityName(tFac);
-                String doV = tDo == 0 ? WorldView.people(DO_SIZE[tSize]) + " of the dead" : tDo == 3 ? Rules.CHOICES[Rules.WEATHER][tWeather] : tDo == 4 ? "\"" + tMsg + "\"" : tX < 0 ? "(tap the map)" : "there";
+                String doV = tDo == 0 ? WorldView.people(DO_SIZE[tSize]) + " zombies" : tDo == 3 ? Rules.CHOICES[Rules.WEATHER][tWeather] : tDo == 4 ? "\"" + tMsg + "\"" : tX < 0 ? "(tap the map)" : "there";
                 java.util.List<String[]> r = new java.util.ArrayList<String[]>();
                 r.add(new String[]{"ed:tw", "When", WHEN_NAMES[tWhen]});
                 r.add(new String[]{tWhen == 0 ? "ed:tt" : tWhen == 1 ? "ed:td" : tWhen == 2 ? "ed:ttown" : "ed:tfac", tWhen == 1 ? "...in " + townName(tTown) : tWhen >= 2 ? "Which (pick, then tap the map)" : "Time", whenV});
@@ -712,7 +734,7 @@ final class DirectorScreens {
                 java.util.List<Data.Origin> og = Data.origins();
                 return new String[][]{
                         {"ed:org", "Where it starts", edOrigin < 0 ? (edX < 0 ? "Somewhere random" : "Where you tapped") : og.get(edOrigin % og.size()).name},
-                        {"ed:z", "The dead at the start", WorldView.people(ZOMBIES[edZ])},
+                        {"ed:z", "Zombies at the start", WorldView.people(ZOMBIES[edZ])},
                         {"ed:h", "Hordes at the edges", HORDES[edH] == 0 ? "None" : HORDES[edH] + ""},
                         {"ed:hs", "Horde size", WorldView.people(HORDE_SIZE[edHS])},
                         {"ed:strain", "Strain", STRAIN_NAMES[edStrain]},
@@ -739,25 +761,51 @@ final class DirectorScreens {
         for (int k = 0; k < TABS.length; k++) ui.button("ed:tab:" + k, m + k * tw, y, tw - tg, tabH, TABS[k], k == edTab, tabTs);
         y += tabH + ui.dp(8);
         String[][] rows = rows();
-        float rh = ui.dp(land ? 34 : 38), bwid = Math.min(ui.dp(170), colW * 0.46f);
+        float rh = ui.dp(land ? 34 : 38), bwid = Math.min(ui.dp(170), colW * 0.46f), lh = ui.dp(26);
+        int nt = edTab == 4 ? edTrig.size() : 0;
+        float content = rows.length * rh + nt * lh;
+        // the tab's rows scroll in their own area when they don't fit (leaving the map below its room in portrait)
+        float room = land ? H - y - startH - ui.dp(24) : H - y - startH - ui.dp(42) - Math.max(ui.dp(140), (W - m * 2) * 0.45f);
+        float listH = Math.min(content, Math.max(rh * 3, room));
+        Scroller sc = g0.scroller("ed:tab:" + edTab);
+        sc.setMax(content - listH);
+        float listY = y;
+        g0.scrollArea(sc, 0, listY, m + colW + ui.dp(4), listH, false);
+        g.save();
+        g.clip(0, listY, m + colW + ui.dp(4), listH);
+        ui.clipHits(0, listY, m + colW + ui.dp(4), listH);
+        y = listY - sc.pos;
+        String picked = "ed:" + pickName();
         for (String[] r : rows) {
-            g.color(Ui.TEXT);
-            if (r[1].length() > 0)
-                g.text(Ui.fit(g, r[1], colW - bwid - ui.dp(10), ui.dp(12.5f), false), m, y + rh / 2 + ui.dp(5), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
-            boolean on = r[0].equals("ed:" + pickName());
-            ui.button(r[0], m + colW - bwid, y + ui.dp(3), bwid, rh - ui.dp(6), r[2], on, 12);
+            if (y + rh > listY && y < listY + listH) {
+                g.color(Ui.TEXT);
+                if (r[1].length() > 0)
+                    g.text(Ui.fit(g, r[1], colW - bwid - ui.dp(10), ui.dp(12.5f), false), m, y + rh / 2 + ui.dp(5), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
+                ui.button(r[0], m + colW - bwid, y + ui.dp(3), bwid, rh - ui.dp(6), r[2], r[0].equals(picked), 12);
+            }
             y += rh;
         }
-        if (edTab == 4 && !edTrig.isEmpty()) {
-            // the triggers made so far, each with a way to take it out
-            float lh = ui.dp(26);
-            for (int k = 0; k < edTrig.size(); k++) {
+        // the triggers made so far, each with a way to take it out
+        for (int k = 0; k < nt; k++) {
+            if (y + lh > listY && y < listY + listH) {
                 g.color(0xFFFFE08A);
                 g.text(Ui.fit(g, (k + 1) + ". " + triggerText(edTrig.get(k)), colW - ui.dp(44), ui.dp(Ui.S), false), m, y + lh / 2 + ui.dp(4), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
                 ui.button("ed:tdel:" + k, m + colW - ui.dp(36), y + ui.dp(2), ui.dp(36), lh - ui.dp(4), "x", false, 12);
-                y += lh;
             }
+            y += lh;
         }
+        g.restore();
+        ui.unclipHits();
+        // the tabs go on top again (a row scrolled up under them mustn't take their taps)
+        for (int k = 0; k < TABS.length; k++) ui.button("ed:tab:" + k, m + k * tw, ui.dp(52), tw - tg, tabH, TABS[k], k == edTab, tabTs);
+        if (content > listH) {
+            // a scroll bar, and nothing of a cut row can be tapped outside the list
+            float th = listH * listH / content, f = Math.max(0, Math.min(1, sc.pos / (content - listH)));
+            g.color(0x60FFFFFF);
+            g.fillRoundRect(m + colW + ui.dp(1), listY + (listH - th) * f, ui.dp(3), th, ui.dp(1.5f));
+            ui.block(0, listY + listH, m + colW + ui.dp(4), ui.dp(2));
+        }
+        y = listY + listH;
         String hint = hint();
         float ps;
         if (land) {
@@ -1044,7 +1092,7 @@ final class DirectorScreens {
         sc.goals = b.toString();
         sc.triggers.addAll(edTrig);
         int extra = edPoints.size() + edPlace.size();
-        sc.desc = WorldView.people(sc.zombies) + " of the dead" + (sc.hordes > 0 ? ", " + sc.hordes + (sc.hordes == 1 ? " horde of " : " hordes of ") + WorldView.people(sc.hordeSize) : "")
+        sc.desc = WorldView.people(sc.zombies) + " zombies" + (sc.hordes > 0 ? ", " + sc.hordes + (sc.hordes == 1 ? " horde of " : " hordes of ") + WorldView.people(sc.hordeSize) : "")
                 + (edPoints.isEmpty() ? "" : ", " + edPoints.size() + " more outbreak " + (edPoints.size() == 1 ? "point" : "points"))
                 + (edStrain > 0 ? ", " + STRAIN_NAMES[edStrain].toLowerCase() : "")
                 + ", " + SEASON_NAMES[edSeason].toLowerCase() + (goal.length() > 0 ? ". Goal: " + GOAL_NAMES[edGoal].toLowerCase() + " for " + sc.days + " days" : "")
@@ -1250,7 +1298,7 @@ final class DirectorScreens {
         }
         modOk = true;
         modMsg = "Imported \"" + name + "\": " + c.units.size() + " people, " + c.weapons.size() + " weapons, " + c.vtypes.size() + " vehicles, "
-                + c.ztypes.size() + " kinds of the dead, " + c.scenarios.size() + " scenarios. " + use(data);
+                + c.ztypes.size() + " kinds zombies, " + c.scenarios.size() + " scenarios. " + use(data);
         g0.toast("content.ini imported");
     }
 

@@ -102,6 +102,10 @@ public final class Nation {
      * none)}. The road graph has no edge across: hordes and cars don't cross, a ferry carries people on its schedule.
      */
     public final List<int[]> ferries = new ArrayList<int[]>();
+    /** Per ferry: its way over the water (px points from the end of pier 0 to the end of pier 1, Sea.route: curved, never over land). */
+    public final List<float[]> ferryRoutes = new ArrayList<float[]>();
+    /** Marinas and fishing harbours: {x, y (px, at the water), settlement, berths}. */
+    public final List<float[]> marinas = new ArrayList<float[]>();
 
     /** A named landmark (content.ini's [landmark]): its block (tiles), its main national building, or a bridge's edge. */
     public static final class Landmark {

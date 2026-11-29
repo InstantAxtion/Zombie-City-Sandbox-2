@@ -169,7 +169,7 @@ public final class Media extends Module {
                     int st = w.sec.settlement[s];
                     if (st < 0 || w.sec.inf[s] < 2) continue;
                     int hs = w.strat.hospitalSector(st);
-                    if (hs < 0 || hs == s) continue;
+                    if (hs < 0 || hs == s || !w.sec.sameLand(s, hs)) continue;
                     float m = (int) (w.sec.inf[s] * 0.3f * stick);
                     w.sec.inf[s] -= m;
                     w.sec.inf[w.sec.touch(hs)] += m;

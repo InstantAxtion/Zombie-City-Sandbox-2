@@ -14,7 +14,7 @@ public final class Actions {
             WATCH = 25, ADD_PLAYER = 26, SWITCH_PLAYER = 27, GENERAL = 28, PRECINCT_CORDON = 29, PRECINCT_EVAC = 30,
             DEFENCE = 31, BUILD = 32, VEH_ORDER = 33, DRIVE = 34, POSSESS = 35, STANCE = 36, SQ_ORDER = 37, MOUNT = 38,
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
-            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51;
+            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52;
 
     public static Object exec(World w, int kind, float[] f, int[] i, String s) {
         w.director.record(kind, f, i, s);
@@ -246,6 +246,18 @@ public final class Actions {
             case ENGINEER: return w.engineers.order(i[0], f[0], f[1]);
             case AIRPORT: w.services.setAirport(i[0] != 0, true); return null;
             case FERRIES: if (w.ferries != null) w.ferries.setClosed(i[0] != 0, true); return null;
+            case FERRY: {
+                Ferries fe = w.ferries;
+                if (fe == null) return null;
+                switch (i[1]) {
+                    case FERRY_STOP: fe.setClosed(i[0], true); return null;
+                    case FERRY_RUN: fe.release(i[0]); fe.setClosed(i[0], false); return null;
+                    case FERRY_COMMANDEER: fe.commandeer(i[0], i[2]); return null;
+                    case FERRY_REROUTE: return fe.reroute(i[0], i[2]);
+                    case FERRY_BLOCKADE: fe.setBlockade(i[2] != 0, true); return null;
+                    default: return null;
+                }
+            }
             case ADMIT: w.services.setAdmitBitten(i[0], i[1] != 0, true); return null;
             case CORRIDOR: return w.services.openCorridor(i[0], true);
             default:
@@ -324,6 +336,16 @@ public final class Actions {
     /** The President stops the ferries to and from the islands (or lets them run again). */
     public static void ferries(World w, boolean closed) {
         exec(w, FERRIES, null, new int[]{closed ? 1 : 0}, null);
+    }
+
+    public static final int FERRY_STOP = 0, FERRY_RUN = 1, FERRY_COMMANDEER = 2, FERRY_REROUTE = 3, FERRY_BLOCKADE = 4;
+
+    /**
+     * An order about ferry i: stop it, run it on the timetable again, commandeer it to evacuate its end arg, reroute
+     * its far end to ferry arg's terminal (-1: back), or (any i) put the coast guard's blockade on (arg 1) or off.
+     */
+    public static Object ferry(World w, int i, int op, int arg) {
+        return exec(w, FERRY, null, new int[]{i, op, arg}, null);
     }
 
     /** Whether a town's ambulances take the bitten to its hospital. */

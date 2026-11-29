@@ -1230,12 +1230,19 @@ public final class Forces extends Module {
                 // an arrow to where it's going
                 float tx = cam.toScreenX(f.gx), ty = cam.toScreenY(f.gy);
                 float dx = tx - x, dy = ty - y, dl = (float) Math.sqrt(dx * dx + dy * dy);
+                // close in (a city), only short and thin: a stub pointing the way, not a line across the screen
+                float most = cam.zoom > 0.15f ? 60 * dp : 160 * dp;
+                if (dl > most) {
+                    tx = x + dx / dl * most;
+                    ty = y + dy / dl * most;
+                    dl = most;
+                }
                 if (dl > s * 3) {
-                    float ux = dx / dl, uy = dy / dl, ah = 9 * dp;
-                    g.color(0x90000000);
-                    g.line(x + ux * s * 1.6f, y + uy * s * 1.6f, tx, ty, 4 * dp);
-                    g.color(0xE8FFFFFF);
-                    WorldView.dashedLine(g, x + ux * s * 1.6f, y + uy * s * 1.6f, tx - ux * ah, ty - uy * ah, 2 * dp, 6 * dp);
+                    float ux = dx / (float) Math.sqrt(dx * dx + dy * dy), uy = dy / (float) Math.sqrt(dx * dx + dy * dy), ah = 7 * dp;
+                    g.color(0x70000000);
+                    g.line(x + ux * s * 1.6f, y + uy * s * 1.6f, tx, ty, 2.6f * dp);
+                    g.color(0xD0FFFFFF);
+                    WorldView.dashedLine(g, x + ux * s * 1.6f, y + uy * s * 1.6f, tx - ux * ah, ty - uy * ah, 1.2f * dp, 5 * dp);
                     head[0] = tx;
                     head[1] = ty;
                     head[2] = tx - ux * ah - uy * ah * 0.55f;
@@ -1280,7 +1287,7 @@ public final class Forces extends Module {
                 g.strokeRect(x - hw - 4 * dp, y - hh - 4 * dp, hw * 2 + 8 * dp, hh * 2 + 8 * dp, 2 * dp);
             }
             if (cam.zoom > 0.05f && view.unitNames || f.player || view.selectedFormation == f) {
-                String lab = shortName(f) + "  " + f.strength();
+                String lab = shortName(f) + ": " + f.strength() + " troops";
                 float tw = g.textWidth(lab, 10 * dp, false), ly = y + hh + 17 * dp;
                 if (view.place(x - tw / 2, ly - 10 * dp, x + tw / 2, ly + 3 * dp) || view.selectedFormation == f)
                     view.label(g, lab, x, ly, 10, 0xFFF0F0F0, Gfx.ALIGN_CENTER, false);

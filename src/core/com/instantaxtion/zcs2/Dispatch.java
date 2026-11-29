@@ -18,6 +18,8 @@ public final class Dispatch {
 
     public static final class Post {
         public float x, y, fx, fy;
+        /** Along the road it stands on (a unit vector): its barrier goes square across it. */
+        public float rx = 1, ry;
         public int squad = -1, settlement;
     }
 
@@ -502,6 +504,14 @@ public final class Dispatch {
                 p.fx = dx / dl;
                 p.fy = dy / dl;
                 p.settlement = st;
+                if (g.adjStart != null && g.adjStart[n + 1] > g.adjStart[n]) {
+                    int e = g.adjEdge[g.adjStart[n]], o = g.ea[e] == n ? g.eb[e] : g.ea[e];
+                    float ex = g.nx[o] - p.x, ey = g.ny[o] - p.y, el = (float) Math.sqrt(ex * ex + ey * ey);
+                    if (el > 0.01f) {
+                        p.rx = ex / el;
+                        p.ry = ey / el;
+                    }
+                }
                 mine.add(p);
                 if (mine.size() >= 18) break;
             }

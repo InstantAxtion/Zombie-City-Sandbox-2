@@ -1121,10 +1121,76 @@ public final class MapPainter {
         }
     }
 
+    /**
+     * Street-level grain, baked into the chunk's pixels: asphalt speckle with darker repair patches and oil stains,
+     * pavement and plaza speckle, grass in tufts and clumps, sand and snow drifts. A hash per pixel, no drawing calls.
+     */
+    private void grain(int[] out, int tx0, int ty0, int p) {
+        int side = CHUNK * p;
+        for (int y = 0; y < CHUNK; y++)
+            for (int x = 0; x < CHUNK; x++) {
+                int tx = tx0 + x, ty = ty0 + y;
+                int t = t(tx, ty);
+                float amp, clump;
+                switch (t) {
+                    case Tile.ROAD: case Tile.HIGHWAY: case Tile.RUNWAY: amp = 0.09f; clump = 0.04f; break;
+                    case Tile.LOT: amp = 0.08f; clump = 0.05f; break;
+                    case Tile.PAVEMENT: case Tile.PLAZA: amp = 0.06f; clump = 0.02f; break;
+                    case Tile.GRASS: case Tile.PARK: case Tile.YARD: amp = 0.14f; clump = 0.08f; break;
+                    case Tile.SAND: amp = 0.07f; clump = 0.05f; break;
+                    case Tile.FARM: case Tile.FOREST: case Tile.CAMP: case Tile.BASE: amp = 0.07f; clump = 0.05f; break;
+                    default: continue;
+                }
+                int px0 = x * p, py0 = y * p;
+                // a broad, slow variation over two-tile blocks, then the speckle
+                float block = 1 + (Rng.unit(seed, tx >> 1, (ty >> 1) + 7777) - 0.5f) * clump;
+                for (int j = 0; j < p; j++) {
+                    int o = (py0 + j) * side + px0;
+                    int gy = ty * p + j;
+                    for (int i = 0; i < p; i++) {
+                        int gx = tx * p + i;
+                        int h = gx * 0x27d4eb2d ^ gy * 0x165667b1;
+                        h ^= h >>> 15;
+                        h *= 0x2c1b3c6d;
+                        h ^= h >>> 12;
+                        float n = ((h & 255) / 255f - 0.5f) * amp + block - 1;
+                        int c = out[o + i];
+                        float k = 1 + n;
+                        int r = (int) (((c >> 16) & 255) * k), g = (int) (((c >> 8) & 255) * k), b = (int) ((c & 255) * k);
+                        out[o + i] = (c & 0xFF000000) | (r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b);
+                    }
+                }
+                float lw = Math.max(1, p / 12f);
+                if (t == Tile.ROAD || t == Tile.HIGHWAY) {
+                    float u = Rng.unit(seed, tx * 13, ty * 7);
+                    if (u < 0.05f) {
+                        // a patch where the road was dug up and filled
+                        float w = p * (0.5f + u * 8), hh = p * (0.4f + Rng.unit(seed, tx, ty * 11) * 0.5f);
+                        rect(out, side, px0 + p * 0.1f, py0 + p * 0.2f, Math.min(w, p * 0.9f), hh, 0x10000000);
+                        rect(out, side, px0 + p * 0.1f, py0 + p * 0.2f, Math.min(w, p * 0.9f), lw * 0.5f, 0x10FFFFFF);
+                    } else if (u < 0.08f) {
+                        // a crack
+                        rect(out, side, px0 + p * 0.2f, py0 + p * (u * 10 - 0.3f), p * 0.45f, lw * 0.4f, 0x2A000000);
+                        rect(out, side, px0 + p * 0.62f, py0 + p * (u * 10 - 0.3f), p * 0.3f, lw * 0.4f, 0x20000000);
+                    } else if (u < 0.1f) disc(out, side, px0 + p * 0.5f, py0 + p * 0.5f, p * 0.2f, 0x16000000);
+                } else if (t == Tile.LOT && Rng.unit(seed, tx * 5, ty * 9) < 0.25f) {
+                    // oil stains in the bays
+                    disc(out, side, px0 + p * 0.5f, py0 + p * 0.55f, p * 0.18f, 0x30000000);
+                } else if ((t == Tile.GRASS || t == Tile.PARK || t == Tile.YARD) && p >= 16) {
+                    // tufts: a few darker and lighter blades
+                    for (int k = 0; k < 4; k++) {
+                        float ax = px0 + Rng.unit(seed, tx * 4 + k, ty) * (p - 2), ay = py0 + Rng.unit(seed, tx, ty * 4 + k) * (p - 2);
+                        rect(out, side, ax, ay, lw, lw * 2, (k & 1) == 0 ? 0x30001800 : 0x24FFFFE0);
+                    }
+                }
+            }
+    }
+
     /** The marks on the ground and the trees, over the ground in out. */
     void paintDetails(int[] out, int tx0, int ty0, int p, int lvl) {
         boolean mid = lvl >= 1, high = lvl >= 2;
         if (!mid) return;
+        if (high) grain(out, tx0, ty0, p);
         int side = CHUNK * p;
         float lw = Math.max(1, p / 12f);
         for (int y = 0; y < CHUNK; y++)

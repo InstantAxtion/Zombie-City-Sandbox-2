@@ -141,7 +141,100 @@ public final class Game {
     /** The last frame's drawing surface (the palette's rows wrap by their labels' widths). */
     private Gfx lastG;
     boolean hideUi;
+    /** The offset of the screen's list this frame (the main scroller's position, read once at the frame's start). */
     float scroll;
+
+    // ------------------------------------------------------------------ scrolling (one Scroller for every list)
+
+    /** The full-screen lists (settings, help, the report...) and the New Game cards share this one. */
+    final Scroller mainScroll = newScroller();
+    private final java.util.ArrayList<Scroller> scrollers = new java.util.ArrayList<Scroller>();
+    private final java.util.HashMap<String, Scroller> namedScroll = new java.util.HashMap<String, Scroller>();
+    // the scrolling areas drawn last frame: which scroller, where, which way (topmost last); a null scroller blocks
+    private Scroller[] areaS = new Scroller[32];
+    private float[] areaR = new float[32 * 4];
+    private boolean[] areaH = new boolean[32];
+    private int areaN;
+    // the gesture: the lists under the finger, the one it drags, and whether the touch caught a fling
+    private Scroller gestV, gestH, gestActive;
+    private boolean gestHoriz, gestCaught;
+    /** For tests: a clock (seconds) for touch samples instead of the real one; negative for the real one. */
+    double fakeClock = -1;
+    /** When the touch being handled happened (seconds), if the platform says; negative for now. */
+    public double touchAt = -1;
+
+    private Scroller newScroller() {
+        Scroller s = new Scroller();
+        if (scrollers == null) return s; // (mainScroll, made before the list)
+        scrollers.add(s);
+        return s;
+    }
+
+    /** The scroller kept under this name (a sheet, a strip, an editor tab), made the first time. */
+    Scroller scroller(String key) {
+        Scroller s = namedScroll.get(key);
+        if (s == null) {
+            s = newScroller();
+            s.density(ui.d);
+            namedScroll.put(key, s);
+        }
+        return s;
+    }
+
+    /** Says that this scroller scrolls this area this frame (drawn after what's beneath it). */
+    void scrollArea(Scroller s, float x, float y, float wdt, float h, boolean horizontal) {
+        if (areaN == areaS.length) {
+            areaS = java.util.Arrays.copyOf(areaS, areaN * 2);
+            areaR = java.util.Arrays.copyOf(areaR, areaN * 8);
+            areaH = java.util.Arrays.copyOf(areaH, areaN * 2);
+        }
+        areaS[areaN] = s;
+        areaH[areaN] = horizontal;
+        int k = areaN * 4;
+        areaR[k] = x;
+        areaR[k + 1] = y;
+        areaR[k + 2] = wdt;
+        areaR[k + 3] = h;
+        areaN++;
+    }
+
+    /** Nothing beneath this area scrolls (a sheet over a list). */
+    void scrollBlock(float x, float y, float wdt, float h) {
+        scrollArea(null, x, y, wdt, h, false);
+        scrollArea(null, x, y, wdt, h, true);
+    }
+
+    /** The topmost scroller of this direction under a point, from the last frame, or null. */
+    private Scroller scrollAt(float x, float y, boolean horizontal) {
+        for (int i = areaN - 1; i >= 0; i--) {
+            if (areaH[i] != horizontal) continue;
+            int k = i * 4;
+            if (x >= areaR[k] && y >= areaR[k + 1] && x < areaR[k] + areaR[k + 2] && y < areaR[k + 1] + areaR[k + 3]) return areaS[i];
+        }
+        return null;
+    }
+
+    /** A new screen's list starts at its top. */
+    void resetScroll() {
+        mainScroll.max = Math.max(mainScroll.max, 0);
+        mainScroll.set(0);
+        scroll = 0;
+    }
+
+    /** The full-screen list's length (screens drawn by DirectorScreens set it this way). */
+    void setScrollMax(float m) {
+        maxScroll = Math.max(0, m);
+    }
+
+    private double clock() {
+        return fakeClock >= 0 ? fakeClock : touchAt >= 0 ? touchAt : System.nanoTime() / 1e9;
+    }
+
+    /** For tests: is any list still moving by itself? */
+    boolean scrolling() {
+        for (Scroller s : scrollers) if (s.moving() || s.dragging()) return true;
+        return mainScroll.moving() || mainScroll.dragging();
+    }
     boolean saving; // the slots screen is for saving (else loading)
 
     // touch
@@ -159,6 +252,8 @@ public final class Game {
 
     // inspector
     int inspEnt = -1, inspVeh = -1, inspFac = -1, inspSettle = -1;
+    /** A ferry tapped (its sheet: Ferries.sheet), or -1. */
+    int inspFerry = -1;
     /** National maps: a building (Region's id or a chunk's encoded one) or a district (8x8 sectors) tapped, or -1. */
     int inspBuilding = -1, inspDistrict = -1;
     Squads.Squad inspSquad;
@@ -227,8 +322,8 @@ public final class Game {
     }
 
     float d() {
-        float[] scale = {0.85f, 1f, 1.2f};
-        return pf.density() * scale[Math.max(0, Math.min(2, settings.uiSize))];
+        float[] scale = {0.85f, 1f, 1.15f, 1.3f};
+        return pf.density() * scale[Math.max(0, Math.min(scale.length - 1, settings.uiSize))];
     }
 
     // ------------------------------------------------------------------ frame
@@ -316,7 +411,7 @@ public final class Game {
         if (crashedWorld) closeWorld();
         crashedWorld = false;
         screen = S_MENU;
-        scroll = 0;
+        resetScroll();
     }
 
     private void errorScreen(Gfx g) {
@@ -354,10 +449,18 @@ public final class Game {
         }
         ui.begin(g, d());
         modalY0 = modalY1 = -1;
+        // every list moves on by the frame time (flings and springs), then this frame's areas are laid out afresh
+        mainScroll.density(ui.d);
+        mainScroll.update(dt);
+        for (int i = 0, n = scrollers.size(); i < n; i++) scrollers.get(i).update(dt);
+        areaN = 0;
+        scroll = mainScroll.pos;
         if (error != null) {
             errorScreen(g);
             return;
         }
+        boolean fullList = isScrollScreen() && screen != S_NEW;
+        if (fullList) scrollArea(mainScroll, 0, ui.dp(54), g.width(), g.height() - ui.dp(54), false);
         switch (screen) {
             case S_MENU: menu(g); break;
             case S_NEW: newGame(g); break;
@@ -377,8 +480,10 @@ public final class Game {
             case S_HANDOFF: handoff(g); break;
             default:
         }
+        if (fullList) mainScroll.setMax(maxScroll);
         dir.clipOverlay(g);
         tut.frame(g, dt);
+        if (askQ != null) askBox(g);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
         // a note belongs to what it was about: a new tool or a new step of the tutorial ends it
         toastAge += dt;
@@ -397,6 +502,51 @@ public final class Game {
                 toastBox(g);
             }
         }
+    }
+
+    // ------------------------------------------------------------------ questions before destructive actions
+
+    /** An open question (null for none), its yes button's label and the action it confirms. */
+    String askQ, askYes, askAct;
+    private boolean asked;
+
+    /** Asks first for the actions that can't be taken back; true when it asked (the action waits for the answer). */
+    private boolean needsAsk(String id) {
+        String q = null, yes = null;
+        switch (id) {
+            case "play":
+                if (w != null && replay == null) {
+                    q = "Start a new game? The game you are playing now will end (it was saved automatically).";
+                    yes = "New game";
+                }
+                break;
+            case "cl:everyone": q = "Clear everyone off the streets? Zombies are removed and everyone else goes indoors."; yes = "Clear"; break;
+            case "cl:town": break;
+            default:
+        }
+        if (q == null) return false;
+        askQ = q;
+        askYes = yes;
+        askAct = id;
+        if (settings.vibrate) pf.vibrate(15);
+        return true;
+    }
+
+    private void askBox(Gfx g) {
+        int W = g.width(), H = g.height();
+        g.color(0xA0000000);
+        g.fillRect(0, 0, W, H);
+        ui.block(0, 0, W, H);
+        float m = ui.dp(16), pw = Math.min(W - m * 2, ui.dp(400));
+        float ts = ui.dp(15), tlines = Ui.wrapped(g, askQ, pw - m * 2, ts).lines.length;
+        float ph = m + tlines * ts * 1.3f + ui.dp(16) + ui.dp(48) + m;
+        float px = (W - pw) / 2, py = (H - ph) / 2;
+        ui.panel(px, py, pw, ph);
+        ui.wrap(askQ, px + m, py + m + ts, pw - m * 2, ts, Ui.TEXT, 8);
+        float bw = (pw - m * 3) / 2, by = py + ph - m - ui.dp(48);
+        ui.button("ask:no", px + m, by, bw, ui.dp(48), "Cancel", false, 15);
+        ui.bigButton("ask:yes", px + m * 2 + bw, by, bw, ui.dp(48), askYes, Ui.ACCENT);
+        modal(py, py + ph);
     }
 
     /** The panel of a menu drawn over the game this frame (its top and bottom), which a toast must not cover. */
@@ -479,7 +629,7 @@ public final class Game {
     private float toastAge;
 
     void toast(String s) {
-        msg = s;
+        msg = Names.readable(s);
         toastTool = null;
         toastAge = 0;
         // long enough to read
@@ -493,7 +643,7 @@ public final class Game {
 
     private void menu(Gfx g) {
         int W = g.width(), H = g.height();
-        menuT += 0.016f;
+        if (!settings.reduceMotion) menuT += 0.016f;
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, H);
         // streets, faintly, until a map is ready
@@ -550,7 +700,7 @@ public final class Game {
         float bw = Math.min((land ? W * 0.42f : W) - ui.dp(48), ui.dp(340)), bh = ui.dp(52), gap = ui.dp(10);
         float bx = land ? W * 0.75f - bw / 2 : W / 2f - bw / 2;
         boolean two = w != null || pf.exists("autosave.sav");
-        float smallH = ui.dp(44);
+        float smallH = ui.dp(48);
         float total = (two ? bh + gap : 0) + bh + gap + (smallH + gap) * 4;
         y = land ? (H - total) / 2 : H - total - ui.dp(36);
         if (w != null) {
@@ -560,14 +710,16 @@ public final class Game {
             ui.bigButton("continue", bx, y, bw, bh, "Continue", Ui.ON);
             y += bh + gap;
         }
-        ui.bigButton("new", bx, y, bw, bh, "New game", Ui.ACCENT);
+        // one tap to a game with good defaults; the full setup is behind Custom game
+        ui.bigButton("play", bx, y, bw, bh, two ? "New game" : "Play", Ui.ACCENT);
         y += bh + gap;
-        ui.button("tut:start", bx, y, bw, smallH, tut.menuLabel(), false, 13);
-        y += smallH + gap;
         float half = (bw - gap) / 2;
-        String[][] small = {{"load", "Load game"}, {"replays", "Replays"}, {"settings", "Settings"}, {"help", "How to play"}, {"notes", "What's new"}, {"quit", "Quit"}};
+        ui.button("new", bx, y, half, smallH, "Custom game", false, 14);
+        ui.button("tut:start", bx + half + gap, y, half, smallH, tut.menuLabel(), false, 14);
+        y += smallH + gap;
+        String[][] small = {{"load", "Load"}, {"replays", "Replays"}, {"settings", "Settings"}, {"help", "Help"}, {"notes", "What's new"}, {"quit", "Quit"}};
         for (int k = 0; k < small.length; k++)
-            ui.button(small[k][0], bx + (k % 2) * (half + gap), y + (k / 2) * (smallH + gap), half, smallH, small[k][1], false, 13);
+            ui.button(small[k][0], bx + (k % 2) * (half + gap), y + (k / 2) * (smallH + gap), half, smallH, small[k][1], false, 14);
         g.color(0x90FFFFFF);
         g.text("Version " + Texts.VERSION, W / 2f, H - ui.dp(14), ui.dp(Ui.S), Gfx.ALIGN_CENTER, false);
     }
@@ -699,7 +851,7 @@ public final class Game {
         float rightX = land ? W * 0.38f + m * 0.5f : m;
         float rightW = land ? W * 0.31f - m : W - m * 2;
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
-        ui.title("New game", m + ui.dp(84), ui.dp(35));
+        ui.title("Custom game", m + ui.dp(84), ui.dp(35));
         y = ui.dp(56);
         float cw = (colW - ui.dp(6) * (TABS.length - 1)) / TABS.length;
         float tabTs = ui.rowSize(TABS, cw, 13);
@@ -712,9 +864,12 @@ public final class Game {
         float total = 0;
         for (Content.Scenario s : list) total += ui.cardH(s.desc, colW) + ui.dp(6);
         maxScroll = Math.max(0, total - listH);
-        float off = Math.min(scroll, maxScroll);
+        mainScroll.setMax(maxScroll);
+        scrollArea(mainScroll, 0, y, land ? m + colW + ui.dp(8) : W, listH, false);
+        float off = mainScroll.pos;
         g.save();
         g.clip(0, y, land ? m + colW + ui.dp(8) : W, listH);
+        ui.clipHits(0, y, land ? m + colW + ui.dp(8) : W, listH);
         float cy = y - off;
         for (int i = 0; i < list.size(); i++) {
             Content.Scenario s = list.get(i);
@@ -723,6 +878,7 @@ public final class Game {
             cy += ch + ui.dp(6);
         }
         g.restore();
+        ui.unclipHits();
         // a card half scrolled out of the list mustn't take taps outside it: the tabs above go on top again, and
         // below the list nothing of it can be tapped
         for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
@@ -800,6 +956,7 @@ public final class Game {
         g.color(0xC0000000);
         g.fillRect(0, 0, W, H);
         ui.area("rules:close", 0, 0, W, H);
+        scrollBlock(0, 0, W, H);
         float m = ui.dp(12), rh = ui.dp(44), gap = ui.dp(6);
         int cols = H < ui.dp(560) ? 2 : 1;
         int rows = (Rules.KEYS + cols - 1) / cols;
@@ -850,11 +1007,23 @@ public final class Game {
         g.color(Ui.TEXT);
         g.text("Play as", x + ui.dp(16), y + ui.dp(32), ui.dp(Ui.XL - 2), Gfx.ALIGN_LEFT, true);
         ui.button("rolesheet:close", x + pw - ui.dp(44), y + ui.dp(10), ui.dp(34), ui.dp(34), "✕", false, 13);
-        float yy = y + ui.dp(50);
+        // the list scrolls inside the sheet when it is taller than the screen
+        float listY = y + ui.dp(50), listH = y + ph - listY - ui.dp(4);
+        Scroller sc2 = scroller("roles");
+        sc2.setMax(total - ui.dp(54) - listH + ui.dp(8));
+        scrollBlock(0, 0, W, H);
+        scrollArea(sc2, x, listY, pw, listH, false);
+        g.save();
+        g.clip(x, listY, pw, listH);
+        float yy = listY - sc2.pos;
         int cur = chosenRole();
         for (int r : rs) {
             float h = ui.dp(30) + Ui.lines(g, Roles.DESC[r], tw, ui.dp(12)) * ui.dp(12) * 1.3f + ui.dp(6);
-            if (yy + h > y + ph) break;
+            if (yy > listY + listH) break;
+            if (yy + h < listY) {
+                yy += h + ui.dp(4);
+                continue;
+            }
             boolean on = r == cur;
             g.color(on ? 0xFF24426E : ("rolepick:" + r).equals(ui.pressed) ? 0xFF2C3746 : 0xFF202832);
             g.fillRoundRect(x + ui.dp(8), yy, pw - ui.dp(16), h, ui.dp(8));
@@ -864,9 +1033,13 @@ public final class Game {
             g.color(Ui.TEXT);
             g.text(Roles.NAMES[r], x + ui.dp(56), yy + ui.dp(21), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, true);
             ui.wrap(Roles.DESC[r], x + ui.dp(56), yy + ui.dp(38), tw, ui.dp(12), Ui.DIM, 6);
-            ui.area("rolepick:" + r, x + ui.dp(8), yy, pw - ui.dp(16), h);
+            // a row cut by the list's edge takes taps only inside the list
+            float ay0 = Math.max(yy, listY), ay1 = Math.min(yy + h, listY + listH);
+            if (ay1 > ay0) ui.area("rolepick:" + r, x + ui.dp(8), ay0, pw - ui.dp(16), ay1 - ay0);
             yy += h + ui.dp(4);
         }
+        g.restore();
+        ui.button("rolesheet:close", x + pw - ui.dp(44), y + ui.dp(10), ui.dp(34), ui.dp(34), "✕", false, 13);
     }
 
     /** The preview of the chosen map in a square; returns false while it's still being drawn. */
@@ -1499,7 +1672,7 @@ public final class Game {
             }
             if (skipping && (w.playerEnt < 0 || w.ended || replay != null || deadNear(SKIP_SAFE * 0.8f))) {
                 skipping = false;
-                if (w.playerEnt >= 0 && !w.ended) toast("The dead are close: back to 1x");
+                if (w.playerEnt >= 0 && !w.ended) toast("Zombies are close: back to 1x");
                 speedIdx = 0;
             }
             // skipping ahead: everyone still in person, as fast as the device can step (what can't be done is dropped)
@@ -1568,7 +1741,7 @@ public final class Game {
         }
         hudKeepN = 0;
         // screen shake: only the picture moves (the camera the simulation sees is set above)
-        float shX = settings.shake ? audio.shakeX * ui.d / cam.zoom : 0, shY = settings.shake ? audio.shakeY * ui.d / cam.zoom : 0;
+        float shX = settings.shake && !settings.reduceMotion ? audio.shakeX * ui.d / cam.zoom : 0, shY = settings.shake && !settings.reduceMotion ? audio.shakeY * ui.d / cam.zoom : 0;
         cam.cx += shX;
         cam.cy += shY;
         view.draw(g, cam, dt);
@@ -1708,7 +1881,7 @@ public final class Game {
             g.fillRoundRect(x0, y + m * 0.5f, ui.dp(4), hh, ui.dp(2));
             g.color(MapPainter.alpha(0xFFFFEDE6, a));
             float ts = ui.dp(12.5f);
-            g.text(Ui.fit(g, hl.text, x1 - x0 - ui.dp(20), ts, true), x0 + ui.dp(12), y + m * 0.5f + hh / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
+            g.text(Ui.fit(g, Names.readable(hl.text), x1 - x0 - ui.dp(20), ts, true), x0 + ui.dp(12), y + m * 0.5f + hh / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
             ui.area("radio", x0, y + m * 0.5f, x1 - x0, hh);
             keepHud(x0, y + m * 0.5f, x1, y + m * 0.5f + hh);
             y += hh + m * 0.5f;
@@ -1820,6 +1993,45 @@ public final class Game {
     // the radio's slot, left and right
     private float stackX0, stackX1;
 
+    /**
+     * Where a card of up to this width and this height can sit at the top of the map without covering any of the
+     * HUD drawn this frame (the minimap, the numbers, the key's button...): {x, y, width}. It goes beside them if
+     * there is room for at least minW, else further down.
+     */
+    float[] clearSpot(float wantW, float minW, float h) {
+        float l0 = freeL + ui.dp(12), r0 = freeR - ui.dp(12), step = ui.dp(8);
+        for (float y = freeT + ui.dp(8); y + h < freeB - ui.dp(60); y += step) {
+            // the widest free stretch of this band, between the HUD's boxes that reach into it
+            float bestL = 0, bestW = -1;
+            float a = l0;
+            while (a < r0) {
+                float b = r0;
+                boolean inside = false;
+                for (int k = 0; k < hudKeepN; k++) {
+                    float x0 = hudKeep[k * 4] - ui.dp(6), y0 = hudKeep[k * 4 + 1], x1 = hudKeep[k * 4 + 2] + ui.dp(6), y1 = hudKeep[k * 4 + 3];
+                    if (y1 <= y || y0 >= y + h) continue;
+                    if (x0 <= a && x1 > a) {
+                        a = x1;
+                        inside = true;
+                        break;
+                    }
+                    if (x0 > a && x0 < b) b = x0;
+                }
+                if (inside) continue;
+                if (b - a > bestW) {
+                    bestW = b - a;
+                    bestL = a;
+                }
+                a = b;
+            }
+            if (bestW >= Math.min(wantW, minW)) {
+                float wdt = Math.min(wantW, bestW);
+                return new float[]{bestL + (bestW - wdt) / 2, y, wdt};
+            }
+        }
+        return new float[]{l0 + Math.max(0, (r0 - l0 - wantW) / 2), freeT + ui.dp(8), Math.min(wantW, r0 - l0)};
+    }
+
     private void keepHud(float x0, float y0, float x1, float y1) {
         if (hudKeepN >= 12) return;
         int k = hudKeepN++ * 4;
@@ -1912,21 +2124,59 @@ public final class Game {
         float clockW = Math.max(g.textWidth(w.clock(), ui.dp(Ui.L), true), lx - x);
         float statsX;
         if (landscape) {
-            ui.chip(x + clockW + ui.dp(10), (rowH - ui.dp(Ui.S) * 1.75f) / 2, Gov.LEVELS[lvl], Ui.S, MapPainter.alpha(lc, 0.25f), lc, true);
-            statsX = x + clockW + ui.dp(18) + g.textWidth(Gov.LEVELS[lvl], ui.dp(Ui.S), true) + ui.dp(12);
+            ui.chip(x + clockW + ui.dp(10), (rowH - ui.dp(Ui.S) * 1.75f) / 2, ALERT_PLAIN[lvl], Ui.S, MapPainter.alpha(lc, 0.25f), lc, true);
+            statsX = x + clockW + ui.dp(18) + g.textWidth(ALERT_PLAIN[lvl], ui.dp(Ui.S), true) + ui.dp(12);
             stats(g, statsX, rowH / 2, sx - ui.dp(10));
         } else {
             float room = sx - ui.dp(8) - lx;
             if (room > ui.dp(40)) {
                 // short of room, the short name rather than a cut one
-                String lv = Gov.LEVELS[lvl];
-                if (g.textWidth(lv, ui.dp(Ui.S), true) > room - ui.dp(12)) lv = new String[]{"Normal", "Advisory", "Emergency", "Martial law", "Mobilised"}[lvl];
+                String lv = ALERT_PLAIN[lvl];
                 lv = Ui.fit(g, lv, room - ui.dp(12), ui.dp(Ui.S), true);
                 ui.chip(lx, cy2 - ui.dp(Ui.S) * 1.25f, lv, Ui.S, MapPainter.alpha(lc, 0.25f), lc, true);
             }
             stats(g, m, ui.dp(58), W - m);
         }
+        // a tap on the time, the weather, the alert or the numbers explains them
+        ui.area("topinfo", x - ui.dp(4), 0, sx - x - ui.dp(4), rowH);
+        if (!landscape) ui.area("topinfo", 0, rowH, W, topH - rowH);
         goalLine(g, W);
+        if (topInfo) topInfoPanel(g, W);
+    }
+
+    /** The top bar's details are open. */
+    boolean topInfo;
+
+    private void topInfoPanel(Gfx g, int W) {
+        int[] nums = hudNumbers(w);
+        int lvl = w.gov.level;
+        String wn = Weather.NAMES[w.weather.state];
+        String weff = wn.toLowerCase().contains("fog") || wn.toLowerCase().contains("rain") || wn.toLowerCase().contains("snow") ? "harder to see far"
+                : w.weather.temperature() < 3 ? "the cold slows zombies" : w.weather.temperature() > 28 ? "the heat makes zombies rot" : "no effect";
+        String[][] rows = {
+                {"clock", w.clock(), "One hour passes every minute at 1x"},
+                {Icons.weather(w.weather.state), wn + " " + Math.round(w.weather.temperature()) + "°", "Weather: " + weff},
+                {"alert", "Alert: " + ALERT_PLAIN[lvl], "How worried the government is (" + (lvl + 1) + " of " + Gov.LEVELS.length + ")"},
+                {"people", WorldView.people(nums[0]), "People alive"},
+                {"dead", WorldView.people(nums[1]), "Zombies"},
+                {"police", fmt(nums[2]), "Police officers"},
+                {"army", fmt(nums[3]), "Soldiers"},
+                {"orders", replay != null ? "Replay" : Roles.NAMES[w.roles.role], "Who you play"}};
+        float m = ui.dp(12), pw = Math.min(W - ui.dp(16), ui.dp(420)), rh = ui.dp(40);
+        float ph = m * 2 + rows.length * rh + ui.dp(22);
+        float px = landscape ? railW + ui.dp(8) : (W - pw) / 2, py = topH + ui.dp(6);
+        ui.panel(px, py, pw, ph);
+        for (int k = 0; k < rows.length; k++) {
+            float ry = py + m + k * rh;
+            Icons.draw(g, rows[k][0], px + m + ui.dp(10), ry + rh / 2, ui.dp(18), Ui.TEXT);
+            g.color(Ui.TEXT);
+            g.text(rows[k][1], px + m + ui.dp(30), ry + ui.dp(17), ui.dp(Ui.L), Gfx.ALIGN_LEFT, true);
+            g.color(Ui.DIM);
+            g.text(Ui.fit(g, rows[k][2], pw - m * 2 - ui.dp(30), ui.dp(Ui.S), false), px + m + ui.dp(30), ry + ui.dp(34), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+        }
+        g.color(Ui.DIM);
+        g.text("Tap to close", px + pw / 2, py + ph - m, ui.dp(Ui.S), Gfx.ALIGN_CENTER, false);
+        ui.area("topinfo", px, py, pw, ph);
     }
 
     /** The numbers as chips with icons: people, the dead, police, army; then who you are. */
@@ -1974,19 +2224,19 @@ public final class Game {
         String cue = null;
         int bg = 0xD0101318;
         if (w.strategic) {
-            cue = "▶▶ Fast-forward " + speedLabel() + ": everyone counted, fights by the numbers";
+            cue = "▶▶ Fast-forward: " + speedWords();
             bg = 0xE0603010;
             // a warm edge round the map while time races
             g.color(0x50FF8A30);
             g.fillRect(freeL, freeT, freeR - freeL, ui.dp(3));
             g.fillRect(freeL, freeB - ui.dp(3), freeR - freeL, ui.dp(3));
         } else if (detailCueT > 0) {
-            cue = detail ? "Close in: everyone in view is simulated in person" : "Far out: what's out of sight is counted, not drawn";
+            cue = detail ? "Close up: you see everyone" : "Far out: people are shown as numbers";
         }
         if (cue == null) return bottom;
         float ts = ui.dp(Ui.S);
         // on a narrow screen the short form, rather than a cut one
-        if (w.strategic && g.textWidth(cue, ts, false) > stackX1 - stackX0 - ui.dp(16)) cue = "▶▶ Fast-forward " + speedLabel() + ": fights by the numbers";
+        if (w.strategic && g.textWidth(cue, ts, false) > stackX1 - stackX0 - ui.dp(16)) cue = "▶▶ " + speedWords();
         String c = Ui.fit(g, cue, stackX1 - stackX0 - ui.dp(16), ts, false);
         float tw = g.textWidth(c, ts, false) + ui.dp(16), th = ui.dp(24);
         float x = (stackX0 + stackX1 - tw) / 2, y = bottom - th - ui.dp(6);
@@ -2012,17 +2262,17 @@ public final class Game {
         if (h <= 0) h = 0;
         float yy = y + h;
         if (legendOpen) {
-            String[] marks = {"Pulsing ring: a 911 call", "Number in it: the dead there", "Blue bar: a police cordon", "Framed cross: a formation",
-                    "Red bleed: where the dead are", "Striped bar: a holdout", "Flag: where you sent them"};
+            String[] marks = {"Pulsing ring: a call for help", "Number: zombies there", "Blue bar: police line", "Box with a cross: army unit",
+                    "Red area: zombies", "Striped bar: people holding out", "Flag: where you sent them"};
             // who's who: the tokens people are drawn as from the middle zooms, two to a line
-            String[] who = {"The dead", "People", "Police", "Soldiers", "Perched", "Drone, view"};
+            String[] who = {"Zombies", "People", "Police", "Soldiers", "On a roof", "Drone"};
             boolean wide = wdt >= ui.dp(380);
             int wc = wide ? 3 : 2, mc = wide ? 2 : 1;
             float lh = ui.dp(16), wh = ui.dp(19), ph = ((who.length + wc - 1) / wc) * wh + ((marks.length + mc - 1) / mc) * lh + ui.dp(56);
             g.color(0xE0101318);
             g.fillRoundRect(x, yy + ui.dp(4), wdt, ph, ui.dp(8));
             g.color(0xFFFFFFFF);
-            g.text("Who's who", x + ui.dp(8), yy + ui.dp(20), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            g.text("Who is who", x + ui.dp(8), yy + ui.dp(20), ui.dp(12), Gfx.ALIGN_LEFT, true);
             float half = (wdt - ui.dp(8)) / wc;
             for (int k = 0; k < who.length; k++) {
                 float cx = x + ui.dp(16) + (k % wc) * half, cy = yy + ui.dp(33) + (k / wc) * wh;
@@ -2036,7 +2286,7 @@ public final class Game {
             }
             float my = yy + ui.dp(26) + ((who.length + wc - 1) / wc) * wh;
             g.color(0xFFFFFFFF);
-            g.text("The marks", x + ui.dp(8), my + ui.dp(14), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            g.text("Map marks", x + ui.dp(8), my + ui.dp(14), ui.dp(12), Gfx.ALIGN_LEFT, true);
             for (int k = 0; k < marks.length; k++) {
                 g.color(0xFFD0D0D0);
                 float colW = (wdt - ui.dp(8)) / mc;
@@ -2050,6 +2300,7 @@ public final class Game {
 
     private final float[] arrowTip = new float[6];
     private final Dispatch.Incident[] alertPick = new Dispatch.Incident[3];
+    private final float[] alertXY = new float[6];
 
     /** Arrows at the edge of the map pointing to the biggest fights out of view; tap one to go there. */
     private void alertArrows(Gfx g) {
@@ -2068,16 +2319,36 @@ public final class Game {
                 }
             }
         }
-        float cx = (freeL + freeR) / 2, cy = (freeT + freeB) / 2, pad = ui.dp(26);
+        // they ride the very edge of the map, above the radio's lines, and slide along it so none covers another
+        float r = ui.dp(13), pad = r + ui.dp(5);
+        float bot = Math.min(freeB, stackTop > freeT + ui.dp(120) ? stackTop - ui.dp(4) : freeB) - pad;
+        float left = freeL + pad, right = freeR - pad, top = freeT + pad;
+        float cx = (left + right) / 2, cy = (top + bot) / 2;
+        int placed = 0;
         for (int k = 0; k < alertPick.length; k++) {
             Dispatch.Incident in = alertPick[k];
             if (in == null) continue;
             float dx = cam.toScreenX(in.x) - cx, dy = cam.toScreenY(in.y) - cy;
-            float hw = (freeR - freeL) / 2 - pad, hh = (freeB - freeT) / 2 - pad - ui.dp(30);
+            float hw = (right - left) / 2, hh = (bot - top) / 2;
             float t = Math.min(hw / Math.max(1e-3f, Math.abs(dx)), hh / Math.max(1e-3f, Math.abs(dy)));
             float ax = cx + dx * t, ay = cy + dy * t;
             float l = (float) Math.sqrt(dx * dx + dy * dy), ux = dx / l, uy = dy / l;
-            float r = ui.dp(13);
+            boolean side = Math.abs(ax - left) < 1 || Math.abs(ax - right) < 1;
+            for (int tries = 0; tries < 12; tries++) {
+                boolean clash = false;
+                for (int q = 0; q < placed; q++) {
+                    float ox = alertXY[q * 2] - ax, oy = alertXY[q * 2 + 1] - ay;
+                    if (ox * ox + oy * oy < (2 * r + ui.dp(8)) * (2 * r + ui.dp(8))) clash = true;
+                }
+                if (!clash) break;
+                // along the edge it sits on, away from the middle
+                float step = 2 * r + ui.dp(10);
+                if (side) ay = Math.max(top, Math.min(bot, ay + (ay < cy ? step : -step) * (tries % 2 == 0 ? 1 : -1) * (tries / 2 + 1)));
+                else ax = Math.max(left, Math.min(right, ax + (ax < cx ? step : -step) * (tries % 2 == 0 ? 1 : -1) * (tries / 2 + 1)));
+            }
+            alertXY[placed * 2] = ax;
+            alertXY[placed * 2 + 1] = ay;
+            placed++;
             int col = in.army ? 0xFFE0A030 : 0xFFE84040;
             g.color(0xE0101318);
             g.fillCircle(ax, ay, r + ui.dp(2));
@@ -2137,7 +2408,7 @@ public final class Game {
             if (routine) routineShown = true;
             float a = (float) Math.max(0, Math.min(1, ((routine ? 12 : 30) - age) / 5)) * (routine ? 0.75f : 1);
             int col = it.kind == News.LOSS ? 0xFFFF8A7A : it.kind == News.COMMAND ? 0xFFFFD87A : it.kind == News.CALL ? 0xFF9EC4FF : 0xFFD8DCE0;
-            String t = Ui.fit(g, it.text, x1 - x0 - ui.dp(18), ts, false);
+            String t = Ui.fit(g, Names.readable(it.text), x1 - x0 - ui.dp(18), ts, false);
             float tw = g.textWidth(t, ts, false) + ui.dp(16);
             ry -= lh;
             g.color(MapPainter.alpha(0xFF0C0F14, a * 0.8f));
@@ -2205,7 +2476,7 @@ public final class Game {
             case Roles.SQUAD: return new String[]{"look", "orders", "build", "map"};
             case Roles.OFFICER:
             case Roles.SURVIVOR: return new String[]{"look", "fire", "kit", "map"};
-            default: return new String[]{"look", "dead", "police", "army", "build", "strike", "orders", "town", "erase", "map"};
+            default: return new String[]{"look", "dead", "police", "army", "build", "strike", "erase", "orders", "town", "map"};
         }
     }
 
@@ -2223,14 +2494,24 @@ public final class Game {
     /** What a tap does with the Towns tool. */
     String townMode = "info";
 
+    /** Which group a tool is in: 0 look, 1 act on the map, 2 command, 3 the map. */
+    static int toolGroup(String t) {
+        switch (t) {
+            case "look": case "fire": case "kit": return 0;
+            case "orders": case "town": return 2;
+            case "map": return 3;
+            default: return 1;
+        }
+    }
+
     private static String toolName(String t) {
         switch (t) {
             case "look": return "Look";
-            case "dead": return "Dead";
+            case "dead": return "Zombies";
             case "police": return "Police";
             case "army": return "Army";
             case "strike": return "Strike";
-            case "orders": return "Order";
+            case "orders": return "Orders";
             case "town": return "Town";
             case "erase": return "Clear";
             case "build": return "Build";
@@ -2252,16 +2533,16 @@ public final class Game {
     private String paletteCaption() {
         switch (tool) {
             case "kit": return w.surv.enabled ? kitCaption() : null;
-            case "dead": return brush >= 10000 ? "Drag to paint " + fmt(brush) + " of the dead (" + fmt(Tools.MASS_INDIVIDUALS) + " as people, the rest counted)" : "Drag on the map to paint the dead: pick a kind and how many";
+            case "dead": return brush >= 10000 ? "Drag to add " + fmt(brush) + " zombies" : "Pick a kind and how many, then drag on the map";
             case "build": return buildCaption();
-            case "police": return placeTemplate != null ? "Tap the map to place the squad and its vehicle" : placeVehicle != null ? "Tap a road to place the vehicle" : "Tap the map to place a squad";
-            case "army": return placeTemplate != null ? "Tap the map to place the squad and its vehicle" : placeVehicle != null ? "Tap a road to place the vehicle" : "Tap the map to place soldiers";
-            case "strike": return "Tap where to aim, then confirm";
-            case "town": return "Tap a town: " + (townMode.equals("info") ? "see how it's doing" : townMode.equals("evac") ? "evacuate it" : townMode.equals("quar") ? "quarantine it"
-                    : townMode.equals("corr") ? "escort the road out" : townMode.equals("amb") ? "bitten to hospital, or kept home?" : "send the army");
+            case "police": return placeTemplate != null ? "Tap the map to send this squad" : placeVehicle != null ? "Tap a road to place the vehicle" : "Pick who to send, then tap the map";
+            case "army": return placeTemplate != null ? "Tap the map to send this squad" : placeVehicle != null ? "Tap a road to place the vehicle" : "Pick who to send, then tap the map";
+            case "strike": return "Pick a strike, tap where to aim, then tap Fire";
+            case "town": return "Tap a town to " + (townMode.equals("info") ? "see how it's doing" : townMode.equals("evac") ? "evacuate it" : townMode.equals("quar") ? "close it off"
+                    : townMode.equals("corr") ? "guard the road out" : townMode.equals("amb") ? "choose: bitten to hospital or kept home" : "send the army");
             case "send": return "Pick who to send, then tap where they go";
-            case "map": return "Layers of the national map";
-            case "erase": return eraseMode.equals("town") ? "Tap a town: its counted dead are gone" : "Drag to clear the dead away, or clear everything of a kind";
+            case "map": return "Colour the map to see more";
+            case "erase": return eraseMode.equals("town") ? "Tap a town to remove its zombies" : "Drag to remove zombies, or pick what to clear";
             case "orders":
                 if (ordVeh >= 0 && w.veh.usable(ordVeh)) {
                     String vn = w.veh.type(ordVeh).name;
@@ -2272,9 +2553,9 @@ public final class Game {
                 if (inspFormation != null && inspFormation.alive)
                     return Forces.shortName(inspFormation) + " (" + inspFormation.strength() + "): " + (underGeneral(inspFormation) ? "the general has it; tap where to send it to take it back"
                             : fpMode == Orders.FP_ATTACK ? "tap where to attack" : fpMode == Orders.FP_DEFEND ? "tap where to defend" : fpMode == Orders.FP_SCREEN ? "tap where to screen" : "tap where to hold");
-                if (inspSquad != null && inspSquad.alive) return inspSquad.name + ": " + orderCaption();
-                if (generalToggle()) return w.forces.generalCommands ? "The general commands the army; tap a formation to take it back" : "Tap a formation or a squad, then where it goes";
-                return w.roles.commandsFormations() ? "Tap a formation or a squad, then where it goes" : "Tap one of your squads, then where it goes";
+                if (inspSquad != null && inspSquad.alive) return Names.readable(inspSquad.name) + ": " + orderCaption();
+                if (generalToggle()) return w.forces.generalCommands ? "The general leads the army. Tap a unit to take it back" : "Tap a unit, then where it should go";
+                return w.roles.commandsFormations() ? "Tap a unit, then where it should go" : "Tap your squad, then where it should go";
             default: return null;
         }
     }
@@ -2301,19 +2582,19 @@ public final class Game {
             case "build":
                 return buildPalette();
             case "strike":
-                return new String[][]{{"s:air", "Air strike" + (w.mil.strikesLeft >= 0 ? " (" + w.mil.strikesLeft + ")" : ""), "s:art", "Artillery", "s:bridge", "Blow a bridge"}};
+                return new String[][]{{"s:air", "Air strike" + (w.mil.strikesLeft >= 0 ? " (" + w.mil.strikesLeft + " left)" : ""), "s:art", "Artillery", "s:bridge", "Blow up bridge"}};
             case "town": {
                 if (w.roles.role == Roles.INCIDENT)
-                    return new String[][]{{"tm:info", "Look", "tm:evac", "Evacuate", "tm:army", "Ask for the army"}};
-                String[] row1 = {"tm:info", "Look", "tm:evac", "Evacuate", "tm:quar", "Quarantine", "tm:army", "Send army"};
+                    return new String[][]{{"tm:info", "Look", "tm:evac", "Evacuate", "tm:army", "Ask for army"}};
+                String[] row1 = {"tm:info", "Look", "tm:evac", "Evacuate", "tm:quar", "Close off", "tm:army", "Send army"};
                 // the nation's alert: up, down, and martial law and mobilisation each declared or lifted
                 int lv = w.gov.level;
                 String[] row2 = {"curfew", w.gov.curfew ? "Lift curfew" : "Curfew", lv >= Gov.LEVELS.length - 1 ? "x:alert" : "n:alert", "Raise alert",
                         lv <= 0 ? "x:lower" : "n:lower", "Lower alert"};
                 String[] row3 = {"n:martial", lv >= 3 ? "Lift martial law" : "Martial law", "n:mobilise", lv >= 4 ? "End mobilisation" : "Mobilise",
                         "n:airport", w.services.airportClosed ? "Open airport" : "Close airport"};
-                String[] row4 = w.ferries == null ? new String[]{"tm:corr", "Escorted corridor", "tm:amb", "Bitten to hospital?"}
-                        : new String[]{"tm:corr", "Escorted corridor", "tm:amb", "Bitten to hospital?", "n:ferries", w.ferries.allClosed() ? "Run ferries" : "Stop ferries"};
+                String[] row4 = w.ferries == null ? new String[]{"tm:corr", "Guard road out", "tm:amb", "Bitten: hospital?"}
+                        : new String[]{"tm:corr", "Guard road out", "tm:amb", "Bitten: hospital?", "n:ferries", w.ferries.allClosed() ? "Run ferries" : "Stop ferries"};
                 return new String[][]{row1, row2, row3, row4};
             }
             case "send": {
@@ -2331,12 +2612,12 @@ public final class Game {
                     row.add(t.name + " (" + have + ")");
                 }
                 // the precinct's own district: a police cordon on its edge, and getting its people out
-                String[] district = {"pc:cordon", w.roles.cordon ? "Lift cordon" : "Cordon district", "pc:evac", w.roles.districtEvac ? "Stop evacuating" : "Evacuate district"};
+                String[] district = {"pc:cordon", w.roles.cordon ? "Open district" : "Close district", "pc:evac", w.roles.districtEvac ? "Stop evacuating" : "Evacuate district"};
                 return new String[][]{row.toArray(new String[0]), district};
             }
             case "map": {
-                String[] row1 = {"m:jump", cam.zoom > cam.countryZoom() * 1.3f ? "Whole country" : "Back to where I was", "ov:0", "Plain", "ov:1", "Infection", "ov:2", "Utilities"};
-                String[] row2 = {"ov:3", "Supplies", "ov:4", "Trust", "ov:5", "Forces", "ov:6", "Deaths", "ov:7", "Peak"};
+                String[] row1 = {"m:jump", cam.zoom > cam.countryZoom() * 1.3f ? "Whole country" : "Zoom back in", "ov:0", "Plain", "ov:1", "Infection", "ov:2", "Power & water"};
+                String[] row2 = {"ov:3", "Supplies", "ov:4", "Trust", "ov:5", "Forces", "ov:6", "Deaths", "ov:7", "Worst"};
                 return new String[][]{row1, row2};
             }
             case "orders":
@@ -2344,29 +2625,29 @@ public final class Game {
                     boolean flies = w.veh.type(ordVeh).flies, driving = w.orders.drives(ordVeh);
                     if (w.services.transport(ordVeh))
                         return new String[][]{{"vo:5", "Air assault", "vo:6", "Lift out", "vo:1", "Go here", "vo:4", "Return"},
-                                {"vo:drive", driving ? "Let go of the wheel" : "Take the wheel", "vo:done", "Done"}};
+                                {"vo:drive", driving ? "Stop driving" : "Drive it", "vo:done", "Done"}};
                     return new String[][]{{"vo:1", "Go here", flies ? "vo:2" : "x:vo2", "Orbit", "vo:3", "Attack area", "vo:4", "Return"},
-                            {"vo:drive", driving ? "Let go of the wheel" : "Take the wheel", "vo:done", "Done"}};
+                            {"vo:drive", driving ? "Stop driving" : "Drive it", "vo:done", "Done"}};
                 }
                 if (inspFormation != null && inspFormation.alive)
                     return new String[][]{{"fp:0", "Move", "fp:1", "Attack", "fp:2", "Defend", "fp:4", "Screen", "fp:3", "Withdraw", "fp:5", "Dig in"},
-                            {underGeneral(inspFormation) ? "o:ftake" : "o:frelease", underGeneral(inspFormation) ? "Take command" : "Release to the general", "o:fdone", "Done"}};
+                            {underGeneral(inspFormation) ? "o:ftake" : "o:frelease", underGeneral(inspFormation) ? "Take back" : "Give to general", "o:fdone", "Done"}};
                 if (inspSquad != null && inspSquad.alive) {
                     Squads.Squad sq = inspSquad;
-                    String[] modes = {"om:move", "Move", "om:route", "Route", "om:fall", "Fall back", "om:cordon", "Cordon", "om:clear", "Clear area", "om:escort", "Escort"};
+                    String[] modes = {"om:move", "Move", "om:route", "Route", "om:fall", "Retreat", "om:cordon", "Block line", "om:clear", "Clear area", "om:escort", "Protect"};
                     boolean car = sq.vehicle >= 0 && w.veh.usable(sq.vehicle);
-                    String[] stance = {"st:0", "Normal", "st:1", "Hold fire", "st:2", "Aggressive",
+                    String[] stance = {"st:0", "Normal", "st:1", "Hold fire", "st:2", "Attack all",
                             car ? (sq.stayMounted ? "o:dismount" : "o:mount") : "x:mount", sq.stayMounted ? "Dismount" : "Mount up"};
                     String[] rest = orderMode.equals("route") && routePts.size() >= 2
-                            ? new String[]{"o:go", "Go (" + routePts.size() / 2 + " points)", "o:undo", "Undo", "o:release", "Release", "o:home", "Send home"}
-                            : new String[]{"o:release", "Release", "o:home", "Send home"};
+                            ? new String[]{"o:go", "Go (" + routePts.size() / 2 + " points)", "o:undo", "Undo", "o:release", "Let go", "o:home", "Send home"}
+                            : new String[]{"o:release", "Let go", "o:home", "Send home"};
                     return new String[][]{modes, stance, rest};
                 }
-                if (generalToggle()) return new String[][]{{"o:general", "Let the general command"}};
+                if (generalToggle()) return new String[][]{{"o:general", "Let the general lead"}};
                 return new String[][]{{}};
             case "erase":
-                return new String[][]{{"b:10", "Small", "b:50", "Medium", "b:250", "Large", "cl:town", "A town's dead"},
-                        {"cl:wrecks", "Wrecks", "cl:blood", "Blood and bodies", "cl:barricades", "Barricades", "cl:everyone", "Everyone"}};
+                return new String[][]{{"b:10", "Small", "b:50", "Medium", "b:250", "Large", "cl:town", "A town's zombies"},
+                        {"cl:wrecks", "Wrecks", "cl:blood", "Blood", "cl:barricades", "Barricades", "cl:everyone", "Everyone"}};
             default:
                 return null;
         }
@@ -2455,16 +2736,16 @@ public final class Game {
         if (b.startsWith("bu:")) return "Tap the map to put people on the street";
         if (b.startsWith("bv:")) return "Tap a road to place the vehicle";
         String k = b.substring(3);
-        if (k.equals("barricade") || k.equals("wall")) return "Drag to build a " + k + " the dead must smash through";
-        if (k.equals("eng_wall")) return "Tap a street: engineers drive out and wall it off (the dead can stop the work)";
+        if (k.equals("barricade") || k.equals("wall")) return "Drag to build a " + k + " zombies must smash through";
+        if (k.equals("eng_wall")) return "Tap a street: engineers drive out and wall it off (zombies can stop the work)";
         if (k.equals("eng_fob")) return "Tap where engineers should build a forward base (ammunition, fuel, a field hospital)";
         if (k.equals("eng_bridge")) return "Tap a bridge: engineers go out, mine it and blow it";
         if (k.equals("road")) return "Drag to lay a road";
         if (k.equals("clear")) return "Drag to clear rubble, trees and walls to open ground";
         if (k.equals("house")) return "Tap open ground to build a house";
-        if (k.equals("mg")) return "Tap to dig in a machine gun (it faces the nearest of the dead)";
+        if (k.equals("mg")) return "Tap to dig in a machine gun (it faces the nearest zombie)";
         if (k.equals("sandbags")) return "Tap to put down sandbags: cover for the armed behind them";
-        if (k.equals("wire")) return "Tap to lay razor wire: it slows and cuts the dead";
+        if (k.equals("wire")) return "Tap to lay razor wire: it slows and cuts zombies";
         if (k.equals("ammo")) return "Tap to drop an ammunition crate: restocks the armed near it";
         if (k.equals("medkit")) return "Tap to drop a medical kit: patches up the armed near it";
         if (k.equals("post")) return "Tap to set up a command post: steadier nerves round it";
@@ -2574,8 +2855,7 @@ public final class Game {
     /** The tools (a bar along the bottom, or a rail down the left side), and the current tool's options. */
     private void bottomBars(Gfx g) {
         int W = g.width(), H = g.height();
-        stripN = 0;
-        stripItem.clear();
+
         stripOfItem.clear();
         String[] ts = tools();
         if (landscape) {
@@ -2586,6 +2866,10 @@ public final class Game {
             ui.block(0, topH, railW, H - topH);
             float bh = Math.min(ui.dp(58), (H - topH - ui.dp(8)) / ts.length);
             for (int i = 0; i < ts.length; i++) toolButton(ts[i], ui.dp(4), topH + ui.dp(4) + i * bh, railW - ui.dp(8), bh - ui.dp(2));
+            // the groups (look; act; command; map) set apart by a faint line
+            g.color(0x40FFFFFF);
+            for (int i = 1; i < ts.length; i++)
+                if (toolGroup(ts[i]) != toolGroup(ts[i - 1])) g.fillRect(ui.dp(12), topH + ui.dp(4) + i * bh - ui.dp(1.5f), railW - ui.dp(24), Math.max(1, ui.dp(1)));
             if (inspectorOpen()) {
                 inspector(g, W - sheetW, topH, sheetW, H - topH);
                 return;
@@ -2606,6 +2890,10 @@ public final class Game {
         // ten tools on a narrow phone: no gap between them, so each name keeps its whole width
         float tg = ts.length >= 10 ? 0 : ui.dp(2);
         for (int i = 0; i < ts.length; i++) toolButton(ts[i], ui.dp(4) + i * bw + tg / 2, y + ui.dp(4), bw - tg, toolbarH - ui.dp(8));
+        // the groups (look; act; command; map) set apart by a faint line
+        g.color(0x40FFFFFF);
+        for (int i = 1; i < ts.length; i++)
+            if (toolGroup(ts[i]) != toolGroup(ts[i - 1])) g.fillRect(ui.dp(4) + i * bw - Math.max(1, ui.dp(0.5f)), y + ui.dp(14), Math.max(1, ui.dp(1)), toolbarH - ui.dp(28));
         if (inspectorOpen()) {
             inspector(g, 0, 0, W, y);
             return;
@@ -2635,19 +2923,14 @@ public final class Game {
         return c == null ? "" : c;
     }
 
-    // the strips drawn this frame: where they are, how far each can scroll, and where each option sits in its strip
-    private final java.util.HashMap<String, Float> stripOff = new java.util.HashMap<String, Float>();
+    // where each option sits in its strip (kept, not made anew each frame), and which strip it is in this frame
     private final java.util.HashMap<String, float[]> stripItem = new java.util.HashMap<String, float[]>();
     private final java.util.HashMap<String, String> stripOfItem = new java.util.HashMap<String, String>();
-    private final float[] stripR = new float[8 * 5];
-    private final String[] stripKey = new String[8];
-    private int stripN, stripDown = -1;
-    private boolean stripDrag;
 
     /**
      * One row of options as a strip: each as wide as its label wants. If they fit they fill the width (in proportion,
-     * like before); if not they keep their widths and the strip scrolls sideways under a finger, with a fade and an
-     * arrow at the edge that has more.
+     * like before); if not they keep their widths and the strip scrolls sideways under a finger (its own Scroller,
+     * with a fling and a rubber band), with a fade and an arrow at the edge that has more.
      */
     private void stripRow(Gfx g, String key, String[] row, float x, float y, float wdt, float h) {
         int n = row.length / 2;
@@ -2662,25 +2945,20 @@ public final class Game {
             return;
         }
         float max = want - wdt;
-        Float o = stripOff.get(key);
-        float off = Math.max(0, Math.min(max, o == null ? 0 : o));
-        stripOff.put(key, off);
-        if (stripN < stripKey.length) {
-            stripKey[stripN] = key;
-            int k = stripN * 5;
-            stripR[k] = x;
-            stripR[k + 1] = y - ui.dp(3);
-            stripR[k + 2] = wdt;
-            stripR[k + 3] = h + ui.dp(6);
-            stripR[k + 4] = max;
-            stripN++;
-        }
+        Scroller sc = scroller(key);
+        sc.setMax(max);
+        float off = sc.pos;
+        scrollArea(sc, x, y - ui.dp(3), wdt, h + ui.dp(6), true);
         g.save();
         g.clip(x, y - ui.dp(3), wdt, h + ui.dp(6));
         float bx = x - off;
         for (int i = 0; i < n; i++) {
             float bw = Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(16));
-            stripItem.put(row[i * 2], new float[]{bx + off - x, bw, wdt});
+            float[] it = stripItem.get(row[i * 2]);
+            if (it == null) stripItem.put(row[i * 2], it = new float[3]);
+            it[0] = bx + off - x;
+            it[1] = bw;
+            it[2] = wdt;
             stripOfItem.put(row[i * 2], key);
             // only what is on screen takes taps (one cut by the edge still does, inside the strip)
             if (bx + bw > x && bx < x + wdt) option(row[i * 2], row[i * 2 + 1], bx, y, bw, h);
@@ -2710,25 +2988,30 @@ public final class Game {
     }
 
     /** Scrolls the strip that holds this option so it is in view (scripted taps; a picked option kept in sight). */
+    /** The pause menu shows its less used items. */
+    boolean pauseMore;
+    private static final String PAUSE_MORE = ",radio,timelapse,savereplay,sharecode,players,shot,hideui,rules,";
+
     boolean reveal(String id) {
+        if (screen == S_PAUSE && PAUSE_MORE.contains("," + id + ",")) {
+            // an item behind More: open it, as a finger would
+            if (pauseMore) return false;
+            pauseMore = true;
+            return true;
+        }
+        if (screen == S_PAUSE && pauseMore && (",report,save,loadp,settings,tomenu,".contains("," + id + ","))) {
+            pauseMore = false;
+            return true;
+        }
         String key = stripOfItem.get(id);
         float[] it = stripItem.get(id);
         if (key == null || it == null) return false;
-        Float o = stripOff.get(key);
-        float off = o == null ? 0 : o;
+        Scroller sc = scroller(key);
+        float off = sc.pos;
         if (it[0] < off) off = it[0] - ui.dp(30);
         else if (it[0] + it[1] > off + it[2]) off = it[0] + it[1] - it[2] + ui.dp(30);
-        stripOff.put(key, Math.max(0, off));
+        sc.set(off);
         return true;
-    }
-
-    /** The strip under a point, from the last frame, or -1. */
-    private int stripAt(float x, float y) {
-        for (int i = 0; i < stripN; i++) {
-            int k = i * 5;
-            if (x >= stripR[k] && y >= stripR[k + 1] && x < stripR[k] + stripR[k + 2] && y < stripR[k + 1] + stripR[k + 3]) return i;
-        }
-        return -1;
     }
 
     private void toolButton(String t, float x, float y, float w2, float h) {
@@ -2868,6 +3151,8 @@ public final class Game {
     // ------------------------------------------------------------------ the inspector
 
     private float inspectorH;
+    /** The inspector sheet last showed this (a new one starts its text at the top). */
+    private String inspTitle;
 
     /** The replay's controls under the map (not while a sheet is open there). */
     boolean replayBarShown() {
@@ -2875,11 +3160,11 @@ public final class Game {
     }
 
     boolean inspectorOpen() {
-        return inspEnt >= 0 || inspVeh >= 0 || inspFac >= 0 || inspSettle >= 0 || inspBuilding >= 0 || inspDistrict >= 0 || ((inspSquad != null || inspFormation != null) && !tool.equals("orders"));
+        return inspEnt >= 0 || inspFerry >= 0 || inspVeh >= 0 || inspFac >= 0 || inspSettle >= 0 || inspBuilding >= 0 || inspDistrict >= 0 || ((inspSquad != null || inspFormation != null) && !tool.equals("orders"));
     }
 
     void closeInspector() {
-        inspEnt = inspVeh = inspFac = inspSettle = inspBuilding = inspDistrict = -1;
+        inspEnt = inspVeh = inspFac = inspSettle = inspBuilding = inspDistrict = inspFerry = -1;
         if (!tool.equals("orders")) {
             inspSquad = null;
             inspFormation = null;
@@ -2931,7 +3216,7 @@ public final class Game {
                 Content.ZType t = w.ztypeOf(i);
                 inspIcon = "dead";
                 inspIconCol = 0xFFFF7A6A;
-                sub = e.loc[i] == Ents.BODY ? "Put down" + (title.equals(t.name) ? "" : ", " + t.name) : title.equals(t.name) ? "One of the dead" : t.name;
+                sub = e.loc[i] == Ents.BODY ? "Put down" + (title.equals(t.name) ? "" : ", " + t.name) : title.equals(t.name) ? "A zombie" : t.name;
                 // a body has no health to show
                 if (e.loc[i] != Ents.BODY) bar("Health", hp, 0xFFB03030, (int) Math.max(0, e.hp[i]) + " of " + (int) e.maxHp[i]);
                 if ((e.flags[i] & Ents.F_HELMET) != 0) body.append("Wearing a helmet. ");
@@ -2957,7 +3242,7 @@ public final class Game {
                 if ((e.flags[i] & Ents.F_INFECTED) != 0) body.append("Bitten and infected. ");
                 if (e.squad[i] >= 0) {
                     Squads.Squad s = w.sq.get(e.squad[i]);
-                    body.append(s.name).append(" (").append(s.label).append("): ").append(Squads.ORDER_NAMES[s.order]).append(". ");
+                    body.append(Names.readable(s.name)).append(" (").append(s.label).append("): ").append(Squads.ORDER_NAMES[s.order]).append(". ");
                 }
                 if (e.kind[i] == Ents.CIV && i != w.playerEnt) {
                     String[] st = {"Out and about", "Fleeing", "Heading for shelter", "Evacuating", "Going home", ""};
@@ -2996,7 +3281,7 @@ public final class Game {
             Content.VType t = vs.type(v);
             inspIcon = t.faction.equals("police") ? "police" : t.faction.equals("army") ? "army" : "send";
             inspIconCol = t.faction.equals("police") ? 0xFF7FA8FF : t.faction.equals("army") ? WorldView.C_ARMY : 0xFFE3B21F;
-            title = t.name + " " + Names.callsign(t.faction.equals("police") ? Ents.COP : Ents.SOLDIER, vs.uid[v]);
+            title = Names.readable(t.name + " " + Names.callsign(t.faction.equals("police") ? Ents.COP : Ents.SOLDIER, vs.uid[v]));
             sub = Vehicles.STATE_NAMES[vs.state[v]] + (vs.siren[v] ? ", lights and siren" : "");
             float cond = Math.max(0, vs.hp[v]) / t.hp;
             bar("Condition", cond, healthCol(cond), (int) (cond * 100) + "%");
@@ -3005,7 +3290,7 @@ public final class Game {
             if (vs.kills[v] > 0) body.append(vs.kills[v]).append(vs.kills[v] == 1 ? " kill. " : " kills. ");
             if (vs.squad[v] >= 0) {
                 Squads.Squad s = w.sq.get(vs.squad[v]);
-                body.append(s.name).append(": ").append(Squads.ORDER_NAMES[s.order]).append(". ");
+                body.append(Names.readable(s.name)).append(": ").append(Squads.ORDER_NAMES[s.order]).append(". ");
             }
             if (w.roles.role == Roles.GOD && replay == null && vs.usable(v)) {
                 Orders.VOrder vo = w.orders.vorder(v);
@@ -3043,10 +3328,10 @@ public final class Game {
                 sub = (rc.townHow[s.id] == Records.T_FELL ? "Fallen, " : "Abandoned, ") + sub;
                 body.append(rc.townHow[s.id] == Records.T_FELL ? "Fell on " : "Abandoned on ").append(clockAt(rc.townAt[s.id]).replace("  ", " at "))
                         .append(": ").append(rc.townWhy[s.id]).append(". ");
-            } else if (rc.touched(s.id)) body.append("Holding (the dead at most ").append(WorldView.people(rc.townPeakZ[s.id])).append("). ");
+            } else if (rc.touched(s.id)) body.append("Holding (zombies at most ").append(WorldView.people(rc.townPeakZ[s.id])).append("). ");
             int still = w.stats.popBySettlement[s.id], dead = w.stats.zBySettlement[s.id];
             bar("People", still / (float) Math.max(1, s.residents), WorldView.C_CIV, WorldView.people(still) + " of " + WorldView.people(s.residents));
-            bar("The dead", dead <= 0 ? 0 : (float) Math.log10(1 + dead) / 6, 0xFFE04848, WorldView.people(dead));
+            bar("Zombies", dead <= 0 ? 0 : (float) Math.log10(1 + dead) / 6, 0xFFE04848, WorldView.people(dead));
             if (s.grid >= 0) body.append(w.strat.gridOn[s.grid] ? "Power on. " : "No power. ");
             body.append("The people are ").append(w.media.mood(s.id));
             if (w.society.militia[s.id] > 0) body.append(", ").append(w.society.militia[s.id]).append(" in militias");
@@ -3088,10 +3373,25 @@ public final class Game {
             inspIcon = "town";
             sub = "District, 2 km across";
             bar("People", c[0] / (float) Math.max(1, c[3]), WorldView.C_CIV, WorldView.people(c[0]) + " of " + WorldView.people(c[3]));
-            bar("The dead", c[1] <= 0 ? 0 : (float) Math.log10(1 + c[1]) / 6, 0xFFE04848, WorldView.people(c[1]));
+            bar("Zombies", c[1] <= 0 ? 0 : (float) Math.log10(1 + c[1]) / 6, 0xFFE04848, WorldView.people(c[1]));
             if (c[2] > 0) body.append(WorldView.people(c[2])).append(" bitten and not yet turned. ");
             if (c[4] > 0) body.append(c[4]).append(c[4] == 1 ? " fire burning. " : " fires burning. ");
             actions = new String[]{"i:close", "Close"};
+        } else if (inspFerry >= 0 && w.ferries != null) {
+            String[] ls = w.ferries.sheet(inspFerry);
+            title = ls[0];
+            sub = ls[1];
+            inspIcon = "look";
+            int fi = inspFerry;
+            bar("Passengers", (w.ferries.people[fi] + w.ferries.inf[fi] + w.ferries.dead[fi]) / (float) w.ferries.capacity(), WorldView.C_CIV,
+                    (w.ferries.people[fi] + w.ferries.inf[fi]) + " of " + w.ferries.capacity());
+            bar("Cars", w.ferries.cars[fi] / (float) w.ferries.carCapacity(), 0xFFB0B8C0, w.ferries.cars[fi] + " of " + w.ferries.carCapacity());
+            for (int k = 2; k < ls.length; k++) body.append(ls[k]).append(". ");
+            boolean decide = replay == null && (w.mode == World.MODE_SANDBOX || w.roles.decidesNation());
+            actions = !decide ? new String[]{"i:close", "Close"}
+                    : new String[]{w.ferries.closed[fi] ? "fy:run" : "fy:stop", w.ferries.closed[fi] ? "Run" : "Stop", w.ferries.order[fi] == Ferries.O_COMMANDEER ? "fy:run" : "fy:cmd",
+                    w.ferries.order[fi] == Ferries.O_COMMANDEER ? "Timetable" : "Evacuate island", "fy:route", w.ferries.reroute[fi] >= 0 ? "Usual route" : "Reroute",
+                    "fy:block", w.ferries.blockade ? "Lift blockade" : "Blockade", "i:close", "Close"};
         } else if (inspFormation != null) {
             Forces.Formation f = inspFormation;
             if (!f.alive) {
@@ -3111,7 +3411,7 @@ public final class Game {
             Content.VType tank = w.c.vtype("tank");
             if (tank != null && f.hq.vpool[tank.index] + f.tanksOut > 0) body.append(", ").append(f.hq.vpool[tank.index] + f.tanksOut).append(" tanks");
             if (f.t.guns > 0) body.append(", ").append(f.t.guns).append(" guns");
-            body.append(". ").append(fmt(f.kills)).append(" of the dead destroyed, ").append(f.losses).append(" lost.");
+            body.append(". ").append(fmt(f.kills)).append(" zombies destroyed, ").append(f.losses).append(" lost.");
             for (Records.Unit ru : w.stats.rec.units)
                 if (ru.id == f.id && ru.brokeAt >= 0)
                     body.append(" Broke on ").append(clockAt(ru.brokeAt).replace("  ", " at ")).append(": ").append(ru.why).append(".");
@@ -3126,7 +3426,7 @@ public final class Game {
                 inspSquad = null;
                 return;
             }
-            title = s.name + " (" + s.label + ")";
+            title = Names.readable(s.name) + " (" + s.label + ")";
             inspIcon = s.faction == Ents.COP ? "police" : "army";
             inspIconCol = s.faction == Ents.COP ? 0xFF7FA8FF : WorldView.C_ARMY;
             sub = Squads.ORDER_NAMES[s.order] + ", " + s.n + (s.faction == Ents.COP ? " officers" : " soldiers");
@@ -3186,8 +3486,24 @@ public final class Game {
             yy += traceH;
         }
         if (bl > 0) {
-            int maxLines = Math.max(1, (int) ((y + ph - ui.dp(acts > 0 ? 60 : 8) - yy) / ui.dp(16.5f)));
-            yy += ui.wrap(text, x + pad, yy + ui.dp(13), textW, ui.dp(12.5f), Ui.TEXT, maxLines) + ui.dp(6);
+            // the text scrolls in the room the sheet has for it, rather than being cut short
+            float bodyY = yy, bodyH = y + ph - ui.dp(acts > 0 ? 60 : 8) - yy, lh = ui.dp(12.5f) * 1.3f;
+            float textH = bl * lh + ui.dp(8);
+            Scroller sc = scroller("inspector");
+            if (!title.equals(inspTitle)) sc.set(0);
+            inspTitle = title;
+            sc.setMax(textH - bodyH);
+            if (textH > bodyH && bodyH > lh) {
+                scrollArea(sc, x, bodyY, pw, bodyH, false);
+                g.save();
+                g.clip(x, bodyY, pw, bodyH);
+                ui.wrap(text, x + pad, bodyY + ui.dp(13) - sc.pos, textW, ui.dp(12.5f), Ui.TEXT, bl);
+                g.restore();
+                float th = bodyH * bodyH / textH, f = Math.max(0, Math.min(1, sc.pos / (textH - bodyH)));
+                g.color(0x50FFFFFF);
+                g.fillRoundRect(x + pw - ui.dp(6), bodyY + (bodyH - th) * f, ui.dp(3), th, ui.dp(1.5f));
+                yy += bodyH;
+            } else yy += ui.wrap(text, x + pad, yy + ui.dp(13), textW, ui.dp(12.5f), Ui.TEXT, bl) + ui.dp(6);
         }
         // the actions (Close is the button in the corner)
         int n = 0;
@@ -3454,7 +3770,7 @@ public final class Game {
             case "swing": Actions.survival(w, Survival.MELEE, 1, 0); break;
             case "shoot":
                 if (s.target() < 0) {
-                    toast("Tap one of the dead to aim at it");
+                    toast("Tap a zombie to aim at it");
                     return;
                 }
                 ok = Actions.survival(w, Survival.SHOOT);
@@ -3535,10 +3851,12 @@ public final class Game {
         boolean land = W > H * 1.15f;
         float pw = Math.min(W - ui.dp(32), ui.dp(land ? 560 : 380));
         float bh = ui.dp(44), gap = ui.dp(8);
-        String[][] items = {{"report", "Report"}, {"radio", "Radio log"}, {"save", "Save"}, {"loadp", "Load"},
-                {"timelapse", "Timelapse"}, {"savereplay", "Save replay"}, {"sharecode", "Challenge code"}, {"players", "Players"},
-                {"settings", "Settings"}, {"shot", "Screenshot"}, {"hideui", "Hide buttons"}, {"tomenu", "Quit to the menu"}};
-        if (w.roles.role == Roles.GOD && replay == null) {
+        // the everyday ones; the rest behind More
+        String[][] items = pauseMore
+                ? new String[][]{{"radio", "Messages"}, {"timelapse", "Timelapse"}, {"savereplay", "Save replay"}, {"sharecode", "Share challenge"},
+                        {"players", "Players"}, {"shot", "Screenshot"}, {"hideui", "Hide buttons"}, {"help", "Help"}, {"pmore", "Less"}}
+                : new String[][]{{"report", "Report"}, {"save", "Save"}, {"loadp", "Load"}, {"settings", "Settings"}, {"pmore", "More..."}, {"tomenu", "Quit to menu"}};
+        if (pauseMore && w.roles.role == Roles.GOD && replay == null) {
             // God changes the rules as the game goes (each change recorded)
             String[][] more = new String[items.length + 1][];
             more[0] = new String[]{"rules", w.rules.isDefault() ? "Rules" : "Rules (changed)"};
@@ -3602,7 +3920,7 @@ public final class Game {
             boolean quit = items[k][0].equals("tomenu");
             // the last one alone on its line takes the whole line (no hole beside it)
             float bw = k == items.length - 1 && k % cols == 0 ? iw : cw;
-            ui.button(items[k][0], ix + (k % cols) * (cw + gap), yy + (k / cols) * (bh + gap), bw, bh, items[k][1], false, 13);
+            ui.button(items[k][0], ix + (k % cols) * (cw + gap), yy + (k / cols) * (bh + gap), bw, bh, items[k][1], false, 14);
             if (quit) {
                 g.color(0x60E0453A);
                 g.fillRect(ix + (k % cols) * (cw + gap) + ui.dp(6), yy + (k / cols) * (bh + gap) + bh - ui.dp(2), bw - ui.dp(12), ui.dp(2));
@@ -3618,38 +3936,40 @@ public final class Game {
         Settings s = settings;
         // sections of rows: switches for on/off, a value button for the rest
         String[][] rows = {
+                {"#", "Easy to see"},
+                {"set:ui", "Text and button size", Settings.SIZE_NAMES[s.uiSize]},
+                {"set:motion", "Reduce motion", "?" + s.reduceMotion},
+                {"set:cb", "Colour-blind colours", "?" + s.colourBlind},
+                {"set:captions", "Captions for sounds", "?" + s.captions},
                 {"#", "Sound"},
                 {"set:sound", "Sound effects", s.sound + "%"},
                 {"set:music", "Music", s.music + "%"},
                 {"set:vibrate", "Vibration", "?" + s.vibrate},
                 {"set:mono", "Mono sound", "?" + s.mono},
-                {"set:captions", "Captions for sounds", "?" + s.captions},
                 {"#", "The map"},
-                {"set:lean3d", "Buildings stand up (3D)", "?" + s.lean3d},
+                {"set:lean3d", "3D buildings", "?" + s.lean3d},
                 {"set:realistic", "Textured ground", "?" + s.realistic},
                 {"set:blood", "Blood", "?" + s.blood},
                 {"set:health", "Health bars", "?" + s.healthBars},
                 {"set:names", "Place names", "?" + s.names},
-                {"set:unitnames", "Unit name tags", "?" + s.unitNames},
-                {"set:cb", "Colour-blind palette", "?" + s.colourBlind},
+                {"set:unitnames", "Unit names", "?" + s.unitNames},
                 {"set:shake", "Screen shake", "?" + s.shake},
                 {"set:effects", "Effects", new String[]{"Low", "Normal", "High"}[s.effects]},
                 {"#", "On the screen"},
                 {"set:radio", "Radio messages", "?" + s.radio},
-                {"set:autoslow", "Slow down for big events", Settings.AUTOSLOW_NAMES[s.autoSlow]},
+                {"set:autoslow", "Slow down when big things happen", Settings.AUTOSLOW_NAMES[s.autoSlow]},
                 {"set:minimap", "Minimap", "?" + s.minimap},
-                {"set:ui", "Button size", new String[]{"Small", "Normal", "Large"}[s.uiSize]},
                 {"set:fps", "Frame rate", s.fpsCap == 30 ? "30 (saver)" : "60"},
-                {"set:autodetail", "Auto detail (slow phones)", "?" + s.autoDetail},
-                {"set:debug", "Frame rate (for testing)", "?" + s.debug},
-                {"#", "Learning"},
+                {"set:autodetail", "Lower detail on slow phones", "?" + s.autoDetail},
+                {"set:debug", "Show frame rate", "?" + s.debug},
+                {"#", "Help"},
                 {"tut:restart", "The tutorial", "Play it"},
                 {"set:tips", "First-time tips", "?" + s.tips},
-                {"#", "The simulation"},
-                {"set:max", "People in detail", WorldView.fmt(s.maxIndividuals)},
-                {"set:threads", "Threads", s.threads == 0 ? "Auto (" + s.simThreads() + ")" : "" + s.threads},
+                {"#", "Performance"},
+                {"set:max", "People shown up close", WorldView.fmt(s.maxIndividuals)},
+                {"set:threads", "CPU cores", s.threads == 0 ? "Auto (" + s.simThreads() + ")" : "" + s.threads},
                 {"set:gpu", "Renderer (next start)", s.gpu ? "GPU (test)" : "Canvas"},
-                {"#", "Mods"},
+                {"#", "Mods (advanced)"},
                 {"mod:import", "Import a content.ini", "Import"},
                 {"mod:share", "Share the content.ini in use", "Share"},
                 {"mod:builtin", "Content in use", customContent ? "Yours (reset)" : "Built-in"}};
@@ -3658,6 +3978,7 @@ public final class Game {
         float top = ui.dp(60), rh = ui.dp(46), sh = ui.dp(34);
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         float y = top - scroll, x = m;
         int col = 0;
         float colTop = y;
@@ -3675,6 +3996,11 @@ public final class Game {
                 y += sh;
                 continue;
             }
+            if (y + rh < ui.dp(54) || y > H) {
+                // off the screen: nothing drawn, nothing to tap
+                y += rh;
+                continue;
+            }
             g.color(0xFF18202A);
             g.fillRoundRect(x, y, colW, rh - ui.dp(4), ui.dp(8));
             g.color(Ui.TEXT);
@@ -3684,11 +4010,11 @@ public final class Game {
             y += rh;
         }
         y += ui.dp(6);
-        float ny = ui.wrap("More people in detail look better and cost more on a slow phone. The rest are still simulated, as counts.", m, y + ui.dp(16), W - m * 2, ui.dp(12), Ui.DIM, 3);
+        float ny = ui.wrap("More people up close looks better but is slower on old phones.", m, y + ui.dp(16), W - m * 2, ui.dp(12), Ui.DIM, 3);
         if (dir.modMsg != null) ny += ui.dp(8) + ui.wrap(dir.modMsg, m, y + ny + ui.dp(30), W - m * 2, ui.dp(12.5f), dir.modOk ? Ui.GOOD : 0xFFFF8A70, 8);
         g.restore();
+        ui.unclipHits();
         maxScroll = Math.max(0, y + ny + ui.dp(30) + scroll - H);
-        if (scroll > maxScroll) scroll = maxScroll;
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, ui.dp(54));
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
@@ -3741,26 +4067,79 @@ public final class Game {
         ui.button("pl:back", (W - bw) / 2, H * 0.55f + ui.dp(66), bw, ui.dp(40), "Not yet", false);
     }
 
+    // the text screen's layout, worked out once per text and width: each drawn line, its height down the page, and
+    // whether it is a heading (wrapping and measuring hundreds of lines every frame is what made it slow)
+    private String[] tsSrc;
+    private float tsW = -1;
+    private String[] tsLine = new String[0];
+    private float[] tsY = new float[0];
+    private boolean[] tsHead = new boolean[0];
+    private float tsEnd;
+
+    private void textLayout(Gfx g, String[] lines, float wdt) {
+        if (lines == tsSrc && wdt == tsW) return;
+        java.util.ArrayList<String> ls = new java.util.ArrayList<String>();
+        java.util.ArrayList<Float> ys = new java.util.ArrayList<Float>();
+        java.util.ArrayList<Boolean> hs = new java.util.ArrayList<Boolean>();
+        float y = 0, ts = ui.dp(13), lh = ts * 1.3f;
+        for (String l : lines) {
+            boolean head = l.equals(l.toUpperCase()) || l.matches("^\\d+\\.\\d+.*");
+            if (head) {
+                y += ui.dp(10);
+                ls.add(l);
+                ys.add(y);
+                hs.add(true);
+                y += ui.dp(10);
+            } else {
+                String[] wr = Ui.wrapped(g, l, wdt, ts).lines;
+                for (int i = 0; i < wr.length; i++) {
+                    ls.add(wr[i]);
+                    ys.add(y + ui.dp(8) + i * lh);
+                    hs.add(false);
+                }
+                y += (l.length() == 0 ? 0 : wr.length * lh) + ui.dp(6);
+            }
+            y += ui.dp(8);
+        }
+        int n = ls.size();
+        tsLine = ls.toArray(new String[n]);
+        tsY = new float[n];
+        tsHead = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            tsY[i] = ys.get(i);
+            tsHead[i] = hs.get(i);
+        }
+        tsEnd = y;
+        tsSrc = lines;
+        tsW = wdt;
+    }
+
     private void textScreen(Gfx g, String title, String[] lines) {
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
         float m = ui.dp(16);
+        textLayout(g, lines, W - m * 2);
         g.save();
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
-        float y = ui.dp(76) - scroll;
-        for (String l : lines) {
-            boolean head = l.equals(l.toUpperCase()) || l.matches("^\\d+\\.\\d+.*");
-            if (head) {
-                y += ui.dp(10);
+        float y0 = ui.dp(76) - scroll, ts = ui.dp(13), hs = ui.dp(14);
+        // only the lines on the screen are drawn
+        for (int i = 0; i < tsLine.length; i++) {
+            float y = y0 + tsY[i];
+            if (y < ui.dp(40)) continue;
+            if (y > H + ts) break;
+            if (tsHead[i]) {
                 g.color(Ui.ACCENT);
-                g.text(l, m, y, ui.dp(14), Gfx.ALIGN_LEFT, true);
-                y += ui.dp(10);
-            } else y += ui.wrap(l, m, y + ui.dp(8), W - m * 2, ui.dp(13), Ui.TEXT, 30) + ui.dp(6);
-            y += ui.dp(8);
+                g.text(tsLine[i], m, y, hs, Gfx.ALIGN_LEFT, true);
+            } else {
+                g.color(Ui.TEXT);
+                g.text(tsLine[i], m, y, ts, Gfx.ALIGN_LEFT, false);
+            }
         }
         g.restore();
-        maxScroll = Math.max(0, y + scroll - H + ui.dp(30));
+        ui.unclipHits();
+        maxScroll = Math.max(0, ui.dp(76) + tsEnd - H + ui.dp(30));
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, ui.dp(54));
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
@@ -3774,6 +4153,7 @@ public final class Game {
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, H);
         float m = ui.dp(12);
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
         float y = ui.dp(60) - scroll;
@@ -3782,7 +4162,7 @@ public final class Game {
         for (int i = log.size() - 1; i >= 0; i--) {
             News.Item it = log.get(i);
             // each message whole, wrapped over as many lines as it needs (up to four)
-            int nl = Math.min(4, Ui.lines(g, it.text, tw, ts));
+            int nl = Math.min(4, Ui.lines(g, Names.readable(it.text), tw, ts));
             float rh = ui.dp(30) + nl * ts * 1.3f + ui.dp(6);
             if (y > -rh && y < H) {
                 int col = it.kind == News.HEADLINE ? 0xFFFFC890 : it.kind == News.LOSS ? 0xFFFF8A7A : it.kind == News.COMMAND ? 0xFFFFD87A : it.kind == News.CALL ? 0xFF9EC4FF : Ui.TEXT;
@@ -3797,11 +4177,12 @@ public final class Game {
                 String kind = it.kind == News.HEADLINE ? "News" : it.kind == News.LOSS ? "Loss" : it.kind == News.COMMAND ? "Command" : it.kind == News.CALL ? "911" : "Units";
                 g.color(Ui.DIM);
                 g.text(clockAt(it.time) + "  ·  " + kind + (go ? "  ·  tap to go there" : ""), m + ui.dp(6), y + ui.dp(15), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
-                ui.wrap(it.text, m + ui.dp(6), y + ui.dp(32), tw, ts, col, 4);
+                ui.wrap(Names.readable(it.text), m + ui.dp(6), y + ui.dp(32), tw, ts, col, 4);
             }
             y += rh;
         }
         g.restore();
+        ui.unclipHits();
         maxScroll = Math.max(0, y + scroll - H + ui.dp(20));
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, ui.dp(54));
@@ -3833,6 +4214,7 @@ public final class Game {
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         float m = ui.dp(14);
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
@@ -3958,7 +4340,7 @@ public final class Game {
             maxPa = Math.max(maxPa, s.tPoliceAll[i]);
             maxRa = Math.max(maxRa, s.tArmyAll[i]);
         }
-        String[] keys = {"people (peak " + WorldView.people(maxA) + ")", "the dead (peak " + WorldView.people(Math.max(maxZ, s.peakZombies)) + ")",
+        String[] keys = {"people (peak " + WorldView.people(maxA) + ")", "zombies (peak " + WorldView.people(Math.max(maxZ, s.peakZombies)) + ")",
                 "police in all (peak " + fmt(maxPa) + ")", "soldiers in all (peak " + fmt(maxRa) + ")",
                 "police out (thin, peak " + fmt(maxPo) + ")", "soldiers out (thin, peak " + fmt(maxRo) + ")"};
         int[] kc = {0xFFE8E0C8, 0xFFE84848, 0xFF5A96FF, WorldView.C_ARMY, 0xB05A96FF, MapPainter.alpha(WorldView.C_ARMY, 0.7f)};
@@ -3979,11 +4361,11 @@ public final class Game {
         y += ui.dp(18);
         int tp = s.turningPoint();
         if (tp >= 0) {
-            y += ui.wrap("The turning point came on " + clockAt(s.tTime[tp]).replace("  ", " at ") + ", when the dead grew fastest.", m, y + ui.dp(10), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(8);
+            y += ui.wrap("The turning point came on " + clockAt(s.tTime[tp]).replace("  ", " at ") + ", when zombies grew fastest.", m, y + ui.dp(10), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(8);
         }
         String[][] nums = {
-                {"People killed", fmt(s.civDeaths)}, {"Infected", fmt(s.infectedTotal)}, {"Most of the dead at once", fmt(s.peakZombies)},
-                {"Dead destroyed", fmt(s.zombieKills)}, {"  by the police", fmt(s.killsBySide[1])}, {"  by the army", fmt(s.killsBySide[2])},
+                {"People killed", fmt(s.civDeaths)}, {"Infected", fmt(s.infectedTotal)}, {"Most zombies at once", fmt(s.peakZombies)},
+                {"Zombies killed", fmt(s.zombieKills)}, {"  by the police", fmt(s.killsBySide[1])}, {"  by the army", fmt(s.killsBySide[2])},
                 {"Officers lost", fmt(s.armedDeaths[Ents.COP])}, {"Soldiers lost", fmt(s.armedDeaths[Ents.SOLDIER])},
                 {"Police at the start (in all)", s.rec.startPoliceAll < 0 ? "-" : fmt(s.rec.startPoliceAll)},
                 {"Police now (out / in all)", fmt(s.policeOut()) + " / " + fmt(s.policeAll())},
@@ -4061,6 +4443,7 @@ public final class Game {
             y += ui.wrap(s.fallen.get(i), m, y + ui.dp(12), W - m * 2, ui.dp(11.5f), 0xFFB8C0CA, 3) + ui.dp(4);
         }
         g.restore();
+        ui.unclipHits();
         maxScroll = Math.max(0, y + scroll - H + ui.dp(40));
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, ui.dp(54));
@@ -4152,7 +4535,7 @@ public final class Game {
         row("Kills, army", fmt(s.killsBySide[Ents.SOLDIER]), 0xFFD8CC90);
         row("Kills, civilians", fmt(s.killsBySide[Ents.CIV]), 0xFFE8D8B8);
         row("Kills a minute", fmtRate(s.rec.killRate()), Ui.TEXT);
-        row("Most of the dead at once", WorldView.people(s.peakZombies), 0xFFFF8A7A);
+        row("Most zombies at once", WorldView.people(s.peakZombies), 0xFFFF8A7A);
         row("Police out / in all", fmt(s.policeOut()) + " / " + fmt(s.policeAll()), 0xFF8FB4FF);
         row("Soldiers out / in all", fmt(s.soldiersOut()) + " / " + fmt(s.soldiersAll()), 0xFFD8CC90);
         int open = 0;
@@ -4207,7 +4590,7 @@ public final class Game {
             g.fillCircle(pts[cnt * 2 - 2], pts[cnt * 2 - 1], ui.dp(2.2f));
         }
         g.color(0xFFFFD0C8);
-        g.textHalo("the dead " + WorldView.people(w.totalZombies()), sx + ui.dp(4), sy + ui.dp(11), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true, 0xE0101318, ui.dp(1.5f));
+        g.textHalo("zombies " + WorldView.people(w.totalZombies()), sx + ui.dp(4), sy + ui.dp(11), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true, 0xE0101318, ui.dp(1.5f));
         float yy = sy + sparkH + ui.dp(6);
         for (int k = 0; k < rowsN; k++) {
             if (k == rowsFixed && topsH > 0) {
@@ -4277,7 +4660,7 @@ public final class Game {
             }
         }
         if (last != null) {
-            String t = "Then: " + last[2] + " of the dead close, " + last[3] + " with them, " + last[4] + " rounds" + (last[5] >= 0 ? ", target " + last[5] / 16 + " m off" : ", no target");
+            String t = "Then: " + last[2] + " zombies close, " + last[3] + " with them, " + last[4] + " rounds" + (last[5] >= 0 ? ", target " + last[5] / 16 + " m off" : ", no target");
             g.color(0xFFB0B8C4);
             g.text(Ui.fit(g, t, wdt, ui.dp(Ui.S), false), x, y + ui.dp(32), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
         }
@@ -4312,7 +4695,7 @@ public final class Game {
             Records.Moment mo = k < ms.size() ? ms.get(k) : null;
             if (!tpSaid && (mo == null || mo.at > s.tTime[tp])) {
                 tpSaid = true;
-                y = momentLine(g, s.tTime[tp], "The turning point: the dead grew fastest", y, m, W, 0xFFFFFFFF);
+                y = momentLine(g, s.tTime[tp], "The turning point: zombies grew fastest", y, m, W, 0xFFFFFFFF);
             }
             if (mo != null) y = momentLine(g, mo.at, mo.text, y, m, W, Ui.TEXT);
         }
@@ -4365,7 +4748,7 @@ public final class Game {
         }
         for (Region.Settlement t : held) {
             if (shown++ >= 36) break;
-            y = townLine(g, t.name, "held", Ui.GOOD, "The dead at most " + WorldView.people(rc.townPeakZ[t.id]) + "; "
+            y = townLine(g, t.name, "held", Ui.GOOD, "Zombies at most " + WorldView.people(rc.townPeakZ[t.id]) + "; "
                     + WorldView.people(s.lostBySettlement[t.id]) + " lost" + (w.command.isAbandoned(t.id) ? "" : "") + ".", y, m, W);
         }
         return y;
@@ -4428,7 +4811,7 @@ public final class Game {
         }
         y += s + ui.dp(10);
         // the key
-        String[] keys = {"held", "fell", "abandoned", "formation", "formation broke", "the dead now"};
+        String[] keys = {"held", "fell", "abandoned", "formation", "formation broke", "zombies now"};
         int[] kc = {0xFF50D070, 0xFFFF4040, 0xFFFFB040, WorldView.C_ARMY, 0xFFFF7060, 0x90E02020};
         float kx = x, ts = ui.dp(Ui.S);
         for (int q = 0; q < keys.length; q++) {
@@ -4476,7 +4859,7 @@ public final class Game {
             if (shown++ >= 30) break;
             boolean quiet = u.how == 0 && u.kills == 0 && u.losses == 0;
             String status = u.how == 2 ? "destroyed " + clockAt(u.goneAt).replace("  ", " ") : u.how == 1 ? "broke " + clockAt(u.brokeAt).replace("  ", " ") : quiet ? "not engaged" : "held";
-            String cost = fmt(u.kills) + " of the dead destroyed, " + fmt(u.losses) + " of " + fmt(u.start) + " lost" + (u.how > 0 ? ". Why: " + u.why + "." : ".");
+            String cost = fmt(u.kills) + " zombies destroyed, " + fmt(u.losses) + " of " + fmt(u.start) + " lost" + (u.how > 0 ? ". Why: " + u.why + "." : ".");
             y = townLine(g, u.name, status, u.how > 0 ? Ui.ACCENT : quiet ? Ui.DIM : Ui.GOOD, cost, y, m, W);
         }
         return y;
@@ -4643,9 +5026,21 @@ public final class Game {
 
     // ------------------------------------------------------------------ buttons
 
-    private void onButton(String id) {
+    void onButton(String id) {
         pf.playSound("click", 0.4f, 0); // (the mixer applies the sound setting)
         if (id.length() == 0) return;
+        if (askQ != null) {
+            // a question is open: only its two answers do anything
+            String act = askAct;
+            if (id.equals("ask:yes")) {
+                askQ = null;
+                asked = true;
+                onButton(act);
+                asked = false;
+            } else if (id.equals("ask:no")) askQ = null;
+            return;
+        }
+        if (!asked && needsAsk(id)) return;
         if (id.startsWith("sv:")) {
             if (w != null && replay == null && w.surv.enabled) survButton(id);
             return;
@@ -4655,8 +5050,15 @@ public final class Game {
             return;
         }
         switch (id) {
-            case "new": screen = S_NEW; scroll = 0; return;
-            case "replays": back = screen; screen = S_REPLAYS; scroll = 0; return;
+            case "new": screen = S_NEW; resetScroll(); return;
+            case "play":
+                // quick start: the first sandbox, its own role, the map chosen last (or the default)
+                ngMode = 0;
+                ngScenario = 0;
+                ngRole = -1;
+                start();
+                return;
+            case "replays": back = screen; screen = S_REPLAYS; resetScroll(); return;
             case "editor": dir.openEditor(); return;
             case "role": {
                 int[] rs = rolesFor(chosenScenario());
@@ -4748,9 +5150,9 @@ public final class Game {
             case "load":
             case "loadp": saving = false; back = screen; screen = S_SLOTS; return;
             case "save": saving = true; back = S_PAUSE; screen = S_SLOTS; return;
-            case "settings": back = screen; screen = S_SETTINGS; return;
-            case "help": back = screen; screen = S_HELP; scroll = 0; return;
-            case "notes": back = screen; screen = S_NOTES; scroll = 0; return;
+            case "settings": back = screen; screen = S_SETTINGS; resetScroll(); return;
+            case "help": back = screen; screen = S_HELP; resetScroll(); return;
+            case "notes": back = screen; screen = S_NOTES; resetScroll(); return;
             case "quit": pf.exit(); return;
             case "back":
                 if (screen == S_SETTINGS) {
@@ -4758,7 +5160,7 @@ public final class Game {
                     applySettings();
                 }
                 screen = screen == S_NEW ? S_MENU : back == S_PLAY ? S_PAUSE : back;
-                scroll = 0;
+                resetScroll();
                 return;
             case "start": start(); return;
             case "preset": ngPreset = (ngPreset + 1) % Data.presetCount(); return;
@@ -4767,22 +5169,24 @@ public final class Game {
                 else do ngSize = (ngSize + 1) % Nation.SIZES.length; while (!sizeOffered(ngSize));
                 return;
             case "seed": ngSeed = (ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
-            case "pause": screen = S_PAUSE; return;
+            case "pause": screen = S_PAUSE; pauseMore = false; topInfo = false; return;
             case "playpause": paused = !paused; return;
+            case "topinfo": topInfo = !topInfo; return;
+            case "pmore": pauseMore = !pauseMore; return;
             case "speed": skipping = false; speedIdx = speedIdx >= maxSpeedIdx() ? 0 : speedIdx + 1; paused = false; achieved = 0; return;
             case "skip":
                 if (skipping) {
                     skipping = false;
                     speedIdx = 0;
-                } else if (deadNear(SKIP_SAFE)) toast("Not with the dead this close");
+                } else if (deadNear(SKIP_SAFE)) toast("Not with zombies this close");
                 else {
                     skipping = true;
                     paused = false;
                     achieved = 0;
                 }
                 return;
-            case "report": back = screen == S_PAUSE ? S_PAUSE : S_PLAY; screen = S_REPORT; scroll = 0; recordBest(); return;
-            case "radio": back = S_PAUSE; screen = S_RADIO; scroll = 0; return;
+            case "report": back = screen == S_PAUSE ? S_PAUSE : S_PLAY; screen = S_REPORT; resetScroll(); recordBest(); return;
+            case "radio": back = S_PAUSE; screen = S_RADIO; resetScroll(); return;
             case "shot": screenshot(); return;
             case "hideui": hideUi = true; screen = S_PLAY; return;
             case "showui": hideUi = false; return;
@@ -4796,7 +5200,7 @@ public final class Game {
             }
             case "curfew": Actions.curfew(w, !w.gov.curfew); return;
             case "n:alert":
-                if (w.gov.level >= Gov.LEVELS.length - 1) toast("Already at " + Gov.LEVELS[w.gov.level]);
+                if (w.gov.level >= Gov.LEVELS.length - 1) toast("Already at " + ALERT_PLAIN[w.gov.level]);
                 else Actions.level(w, w.gov.level + 1);
                 return;
             case "n:lower": if (w.gov.level > 0) Actions.level(w, w.gov.level - 1); return;
@@ -4825,7 +5229,7 @@ public final class Game {
                 }
                 return;
             case "alertx": alertShow = 0; return;
-            case "rolesheet": roleSheet = true; return;
+            case "rolesheet": roleSheet = true; scroller("roles").set(0); return;
             case "rolesheet:close": roleSheet = false; return;
             case "golive": cam.follow = -1; cam.flyTo(startX, startY, Math.max(cam.zoom, 0.6f)); return;
             case "o:release": Actions.release(w, inspSquad); inspSquad = null; return;
@@ -4860,7 +5264,7 @@ public final class Game {
                 Actions.route(w, inspSquad, pts);
                 routePts.clear();
                 orderMode = "move";
-                toast(inspSquad.name + " on the route");
+                toast(Names.readable(inspSquad.name) + " on the route");
                 return;
             }
             case "o:undo":
@@ -4951,10 +5355,21 @@ public final class Game {
             case "cl:wrecks": toast(fmt(Actions.clear(w, Tools.CLEAR_WRECKS, -1)) + " wrecks towed away"); return;
             case "cl:blood": Actions.clear(w, Tools.CLEAR_BLOOD, -1); toast("Blood and bodies cleared"); return;
             case "cl:barricades": toast(fmt(Actions.clear(w, Tools.CLEAR_BARRICADES, -1)) + " barricades, walls and defences taken down"); return;
-            case "cl:everyone": Actions.clear(w, Tools.CLEAR_EVERYONE, -1); toast("The streets are empty: the dead gone, the living indoors, the squads home"); return;
+            case "cl:everyone": Actions.clear(w, Tools.CLEAR_EVERYONE, -1); toast("Cleared: zombies removed, everyone else indoors"); return;
             case "i:quar": Actions.quarantine(w, inspSettle, !w.roles.quarantined(inspSettle)); return;
             case "i:army": Actions.requestArmy(w, inspSettle); return;
             case "i:close": closeInspector(); inspFormation = null; return;
+            case "fy:stop": case "fy:run": case "fy:cmd": case "fy:route": case "fy:block": {
+                Ferries fe = w.ferries;
+                int fi = inspFerry;
+                if (fe == null || fi < 0) return;
+                if (id.equals("fy:stop")) Actions.ferry(w, fi, Actions.FERRY_STOP, 0);
+                else if (id.equals("fy:run")) Actions.ferry(w, fi, Actions.FERRY_RUN, 0);
+                else if (id.equals("fy:cmd")) Actions.ferry(w, fi, Actions.FERRY_COMMANDEER, fe.islandEnd(fi));
+                else if (id.equals("fy:block")) Actions.ferry(w, fi, Actions.FERRY_BLOCKADE, fe.blockade ? 0 : 1);
+                else toast(Boolean.TRUE.equals(Actions.ferry(w, fi, Actions.FERRY_REROUTE, fe.reroute[fi] >= 0 ? -1 : fe.rerouteChoice(fi))) ? "Rerouted" : "No way over the water there");
+                return;
+            }
             case "i:fcommand": tool = "orders"; return;
             case "i:follow":
                 cam.follow = cam.follow == inspEnt ? -1 : inspEnt;
@@ -4985,7 +5400,7 @@ public final class Game {
             ngMode = Integer.parseInt(id.substring(5));
             ngScenario = 0;
             ngRole = -1;
-            scroll = 0;
+            resetScroll();
         } else if (id.startsWith("scen:")) {
             ngScenario = Integer.parseInt(id.substring(5));
             ngRole = -1;
@@ -5008,7 +5423,7 @@ public final class Game {
             if (inspSquad != null) {
                 int st = Integer.parseInt(id.substring(3));
                 Actions.stance(w, inspSquad, st);
-                toast(inspSquad.name + ": " + Squads.STANCE_NAMES[st].toLowerCase());
+                toast(Names.readable(inspSquad.name) + ": " + Squads.STANCE_NAMES[st].toLowerCase());
             }
         } else if (id.startsWith("fp:")) fpMode = Integer.parseInt(id.substring(3));
         else if (id.startsWith("vo:")) vehMode = Integer.parseInt(id.substring(3));
@@ -5027,7 +5442,7 @@ public final class Game {
                 // auto fire -> tap to aim (survival) -> hold fire -> auto fire
                 if (w.surv.enabled && w.strat.playerFire && !w.surv.manual) {
                     Actions.survival(w, Survival.AIM, 1, 0);
-                    toast("Tap one of the dead to aim, then Fire");
+                    toast("Tap a zombie to aim, then Fire");
                 } else if (w.surv.enabled && w.surv.manual) {
                     Actions.survival(w, Survival.AIM, 0, 0);
                     Actions.fire(w, false);
@@ -5133,7 +5548,8 @@ public final class Game {
                 if (s.gpu) pf.setPref("gpuFailed", "false"); // let it try again
                 toast("Takes effect when the game next starts");
                 break;
-            case "ui": s.uiSize = (s.uiSize + 1) % 3; break;
+            case "ui": s.uiSize = (s.uiSize + 1) % Settings.SIZE_NAMES.length; break;
+            case "motion": s.reduceMotion = !s.reduceMotion; break;
             case "threads": s.threads = (s.threads + 1) % 5; break;
             case "max": {
                 int idx = 0;
@@ -5305,8 +5721,15 @@ public final class Game {
                 String hit = ui.at(x, y);
                 toUi = hit != null;
                 ui.pressed = hit;
-                stripDown = screen == S_PLAY && !landscape ? stripAt(x, y) : -1;
-                stripDrag = false;
+                // the lists under the finger: a fling in one of them stops, and that touch is not a tap
+                double tNow = clock();
+                gestV = toUi || screen != S_PLAY ? scrollAt(x, y, false) : null;
+                gestH = toUi || screen != S_PLAY ? scrollAt(x, y, true) : null;
+                gestActive = null;
+                gestCaught = false;
+                if (gestV != null && gestV.down(y, tNow)) gestCaught = true;
+                if (gestH != null && gestH.down(x, tNow)) gestCaught = true;
+                if (gestCaught) ui.pressed = null;
                 if (screen == S_PLAY && w != null && stickOn() && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
                     joyPtr = id;
                     toUi = true;
@@ -5335,26 +5758,33 @@ public final class Game {
                 return;
             }
             if (Math.abs(x - downX) + Math.abs(y - downY) > ui.dp(10)) moved = true;
-            if (toUi) {
-                if (stripDown >= 0 && stripDown < stripN && (stripDrag || moved && Math.abs(x - downX) > Math.abs(y - downY))) {
-                    // a sideways drag on a strip of options scrolls it instead of pressing what it started on
-                    stripDrag = true;
-                    ui.pressed = null;
-                    String key = stripKey[stripDown];
-                    Float o = stripOff.get(key);
-                    stripOff.put(key, Math.max(0, Math.min(stripR[stripDown * 5 + 4], (o == null ? 0 : o) - (x - ox))));
+            if (pointers == 1 && (gestV != null || gestH != null)) {
+                double tNow = clock();
+                if (gestActive == null) {
+                    // past the touch slop the finger drags a list: sideways the strip under it, else the list
+                    float dx = x - downX, dy = y - downY, slop = ui.dp(SLOP);
+                    if (dx * dx + dy * dy > slop * slop) {
+                        boolean horiz = Math.abs(dx) > Math.abs(dy);
+                        Scroller pick = horiz ? gestH : gestV;
+                        if (pick != null && pick.max > 0) {
+                            gestActive = pick;
+                            gestHoriz = horiz;
+                            pick.beginDrag(horiz ? x : y, tNow);
+                            ui.pressed = null;
+                            moved = true;
+                        }
+                    }
+                }
+                if (gestActive != null) {
+                    gestActive.drag(gestHoriz ? x : y, tNow);
                     return;
                 }
-                if (isScrollScreen() && moved) {
-                    ui.pressed = null;
-                    scroll = Math.max(0, Math.min(maxScroll, scroll - (y - oy)));
-                }
+            }
+            if (toUi) {
+                if (isScrollScreen() && moved) ui.pressed = null;
                 return;
             }
-            if (screen != S_PLAY || w == null) {
-                if (isScrollScreen()) scroll = Math.max(0, Math.min(maxScroll, scroll - (y - oy)));
-                return;
-            }
+            if (screen != S_PLAY || w == null) return;
             if (replay != null && pathOn && replay.path.size() > 0 && moved) {
                 // the player takes the camera from the path (the Path button gives it back)
                 pathOn = false;
@@ -5389,8 +5819,24 @@ public final class Game {
                 for (int k = 0; k < 10; k++) if (down[k]) { downX = px[k]; downY = py[k]; }
                 return;
             }
-            if (pointers > 0) return;
+            if (pointers > 0) {
+                if (gestActive != null) {
+                    gestActive.cancel();
+                    gestActive = null;
+                }
+                return;
+            }
+            Scroller dragged = gestActive;
+            gestActive = null;
+            gestV = gestH = null;
             if (action == CANCEL) {
+                if (dragged != null) dragged.cancel();
+                ui.pressed = null;
+                return;
+            }
+            if (dragged != null) {
+                // the finger let go of a list: it flings on, or springs back from an end
+                dragged.up(clock());
                 ui.pressed = null;
                 return;
             }
@@ -5398,7 +5844,10 @@ public final class Game {
                 upX = x;
                 upY = y;
                 String hit = ui.at(x, y);
-                if (hit != null && hit.equals(ui.pressed) && !(moved && isScrollScreen())) onButton(hit);
+                if (hit != null && hit.equals(ui.pressed) && !gestCaught && !(moved && isScrollScreen())) {
+                    if (hit.length() > 0 && settings.vibrate) pf.vibrate(8);
+                    onButton(hit);
+                }
                 ui.pressed = null;
                 return;
             }
@@ -5414,6 +5863,8 @@ public final class Game {
 
     /** The platform saw the first finger go down (or a cancel): forget any pointer whose UP was lost. */
     public void resetTouches() {
+        if (gestActive != null) gestActive.cancel();
+        gestActive = gestV = gestH = null;
         for (int k = 0; k < down.length; k++) down[k] = false;
         pointers = 0;
         pinched = false;
@@ -5461,6 +5912,20 @@ public final class Game {
     }
 
     /** The speed button's label: the speed chosen, or what the device really reaches when it falls short. */
+    /** The alert levels in plain words (Gov.LEVELS are the government's own names). */
+    static final String[] ALERT_PLAIN = {"All calm", "Warning", "Emergency", "Martial law", "Army called up"};
+
+    /** How fast time goes, in words: "8x", or "11 hours a second", "1 day a second". */
+    String speedWords() {
+        int want = SPEEDS[speedIdx];
+        float perSec = skipping || (achieved > 0 && achieved < want * 0.8f) ? achieved : want; // game minutes a second
+        if (perSec < 60) return Math.round(Math.max(1, perSec)) + "x speed";
+        float h = perSec / 60f;
+        if (h >= 23.5f) return "1 day a second";
+        long hr = Math.round(h);
+        return hr + (hr == 1 ? " hour a second" : " hours a second");
+    }
+
     String speedLabel() {
         if (skipping) return achieved > 0 ? "~" + Math.round(achieved) + "x" : "Skip";
         String name = SPEED_NAMES[speedIdx];
@@ -5476,6 +5941,9 @@ public final class Game {
         int k = (int) Math.round(a / (Math.PI / 4));
         return names[((k % 8) + 8) % 8];
     }
+
+    /** The touch slop (dp): a finger that moves less than this is still a tap, not a scroll. */
+    static final float SLOP = 8;
 
     private boolean isScrollScreen() {
         return screen == S_REPORT || screen == S_RADIO || screen == S_HELP || screen == S_NOTES || screen == S_NEW || screen == S_REPLAYS || screen == S_SETTINGS;
@@ -5530,7 +5998,7 @@ public final class Game {
     /** Mouse wheel (desktop): positive = zoom in. */
     public void wheel(float notches, float x, float y) {
         if (screen == S_PLAY) cam.zoomAt((float) Math.pow(1.15, notches), x, y);
-        else if (isScrollScreen()) scroll = Math.max(0, Math.min(maxScroll, scroll - notches * ui.dp(40)));
+        else if (isScrollScreen()) mainScroll.set(mainScroll.pos - notches * ui.dp(40));
     }
 
     /** The phone's back button. Returns false to let the app close. */
@@ -5538,6 +6006,10 @@ public final class Game {
         if (error != null) {
             if (content == null) return false;
             clearError();
+            return true;
+        }
+        if (askQ != null) {
+            askQ = null;
             return true;
         }
         if (rulesSheet) {
@@ -5622,17 +6094,17 @@ public final class Game {
         if (brush >= 10000) {
             // tens of thousands: a few as people, the rest into the streets' counts
             if (!w.r.walkablePx(x, y)) {
-                toast("The dead can't stand there");
+                toast("Zombies can't stand there");
                 return;
             }
             int ind = Actions.mass(w, x, y, brush, zType);
-            toast(fmt(brush) + " of the dead: " + (ind < brush ? "only " + fmt(ind) + " placed as individuals, the rest counted in the streets" : "all placed"));
+            toast(fmt(brush) + " zombies: " + (ind < brush ? "only " + fmt(ind) + " placed as individuals, the rest counted in the streets" : "all placed"));
             view.brushColor = 0xC0E04040;
             return;
         }
         if (brush >= 2000) {
             if (!w.r.walkablePx(x, y)) {
-                toast("The dead can't stand there");
+                toast("Zombies can't stand there");
                 return;
             }
             if (cam.zoom < 0.3f) Actions.horde(w, x, y, brush);
@@ -5696,7 +6168,7 @@ public final class Game {
                     toast("Tap a town or a city");
                     return;
                 }
-                toast(fmt(Actions.clear(w, Tools.CLEAR_TOWN, st)) + " of the dead gone from " + w.r.settlements.get(st).name);
+                toast(fmt(Actions.clear(w, Tools.CLEAR_TOWN, st)) + " zombies gone from " + w.r.settlements.get(st).name);
                 return;
             }
             case "police":
@@ -5798,7 +6270,7 @@ public final class Game {
                     inspSquad = w.sq.get(w.roles.target);
                 if (inspSquad != null && inspSquad.alive) {
                     if (!w.roles.canOrder(inspSquad)) {
-                        toast(inspSquad.name + " isn't yours to command");
+                        toast(Names.readable(inspSquad.name) + " isn't yours to command");
                         inspSquad = null;
                         return;
                     }
@@ -5950,6 +6422,18 @@ public final class Game {
         closeInspector();
         float reach = Math.max(ui.dp(16) / cam.zoom, 8);
         Ents e = w.e;
+        // a checkpoint: its squad's sheet, and what the checkpoint is doing
+        if (cam.zoom > 0.08f) {
+            for (Dispatch.Post p : w.disp.posts) {
+                float dx = p.x - x, dy = p.y - y;
+                if (dx * dx + dy * dy > reach * reach * 0.8f || !view.manned(p)) continue;
+                Squads.Squad s = w.sq.get(p.squad);
+                inspSquad = s;
+                String town = p.settlement >= 0 && p.settlement < w.r.settlements.size() ? w.r.settlements.get(p.settlement).name : "the town";
+                toast("Checkpoint: " + s.n + " officers of " + s.name + " hold the cordon round " + town + ", turning back zombies and anyone bitten trying to leave");
+                return;
+            }
+        }
         int best = -1;
         float bd = reach * reach;
         if (cam.zoom > 0.25f) {
@@ -5984,6 +6468,14 @@ public final class Game {
         if (cv != null) {
             toast(w.logistics.describe(cv));
             return;
+        }
+        // a ferry, at any zoom: its sheet
+        if (w.ferries != null) {
+            int fi = w.ferries.nearest(x, y, ui.dp(18) / cam.zoom);
+            if (fi >= 0) {
+                inspFerry = fi;
+                return;
+            }
         }
         // a formation's symbol, at any zoom (before the base it may stand on)
         Forces.Formation fm = w.forces.formationAt(x, y, ui.dp(18) / cam.zoom);
@@ -6194,7 +6686,7 @@ public final class Game {
         inspSquad = null;
         inspFormation = null;
         msgT = 0;
-        scroll = 0;
+        resetScroll();
     }
 
     /** Is a strike being aimed (its Fire and Cancel showing)? */

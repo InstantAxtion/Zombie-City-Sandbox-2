@@ -170,6 +170,22 @@ final class Icons {
                 g.strokeCircle(x, y, h * 0.85f, lw);
                 g.text("?", x, y + h * 0.4f, h * 1.2f, Gfx.ALIGN_CENTER, true);
                 break;
+            case "clock": // a clock face
+                g.strokeCircle(x, y, h * 0.85f, lw);
+                g.line(x, y, x, y - h * 0.55f, lw);
+                g.line(x, y, x + h * 0.4f, y + h * 0.1f, lw);
+                break;
+            case "alert": // a warning triangle
+                g.line(x, y - h * 0.8f, x - h * 0.85f, y + h * 0.7f, lw);
+                g.line(x - h * 0.85f, y + h * 0.7f, x + h * 0.85f, y + h * 0.7f, lw);
+                g.line(x + h * 0.85f, y + h * 0.7f, x, y - h * 0.8f, lw);
+                g.text("!", x, y + h * 0.55f, h, Gfx.ALIGN_CENTER, true);
+                break;
+            case "more": // three dots
+                g.fillCircle(x - h * 0.6f, y, h * 0.16f);
+                g.fillCircle(x, y, h * 0.16f);
+                g.fillCircle(x + h * 0.6f, y, h * 0.16f);
+                break;
             default:
                 g.fillCircle(x, y, h * 0.4f);
         }

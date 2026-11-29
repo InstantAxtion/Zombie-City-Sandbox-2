@@ -4023,6 +4023,7 @@ public final class Tests {
         nationalTests();
         lifeTests();
         ServicesTests.define();
+        ScrollTests.define();
         GuideTests.define();
         ReleaseTests.define();
     }
@@ -4349,6 +4350,38 @@ public final class Tests {
     }
 
     private static void nationalTests() {
+        test("islands: no dead reach a piece of land without a bridge but by boat, over weeks fast, on several seeds", new T() {
+            public void run() {
+                StringBuilder sb = new StringBuilder();
+                int[][] runs = {{5, 1}, {5, 2}, {4, 3}};
+                for (int[] r : runs) {
+                    World w = Setup.newGame(content, 20480, r[0], r[1], content.scenario("retake"), 2, Roles.GOD, 60000);
+                    String res = IslandProbe.run(w, 12);
+                    check(res.startsWith("OK"), Data.presetName(r[0]) + " seed " + r[1] + ": " + res);
+                    sb.append(Data.presetName(r[0])).append(' ').append(r[1]).append(": ").append(res).append("; ");
+                    w.shutdown();
+                }
+                System.out.println("        " + sb);
+            }
+        });
+        test("islands: a horde crosses a river by its bridge to a town, and never crosses open sea", new T() {
+            public void run() {
+                StringBuilder sb = new StringBuilder();
+                for (long seed = 1; seed <= 2; seed++) {
+                    World w = Setup.newGame(content, 20480, RegionGen.VALLEY, seed, content.scenario("sandbox"), 2, Roles.GOD, 60000);
+                    float[] r = IslandProbe.hordeAcross(w, true, 48);
+                    check(r != null && r[0] > 0 && r[0] < 24 && r[1] == 0, "River Valley seed " + seed + ": the horde across the river " + (r == null ? "had no place" : "took " + r[0] + " h"));
+                    sb.append("river ").append(seed).append(": ").append(r == null ? "-" : r[0] + " h").append("; ");
+                    w.shutdown();
+                    w = Setup.newGame(content, 20480, 5, seed, content.scenario("sandbox"), 2, Roles.GOD, 60000);
+                    r = IslandProbe.hordeAcross(w, false, 48);
+                    check(r != null && r[0] < 0 && r[1] == 0, "Archipelago seed " + seed + ": the horde over the sea " + (r == null ? "had no place" : r[0] + " h, strayed " + r[1]));
+                    sb.append("sea ").append(seed).append(": ").append(r == null ? "-" : r[0] < 0 ? "never" : r[0] + " h").append("; ");
+                    w.shutdown();
+                }
+                System.out.println("        " + sb);
+            }
+        });
         test("national: a game on a nation starts from its residents, its chunks are the cache's", new T() {
             public void run() throws Exception {
                 strict(new T() {

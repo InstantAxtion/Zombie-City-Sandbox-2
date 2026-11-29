@@ -18,8 +18,8 @@ final class Tutorial {
 
     static final int WELCOME = 0, PAN = 1, ZOOM_OUT = 2, ZOOM_IN = 3, INSPECT = 4, PAINT = 5, POLICE = 6, ORDER = 7,
             STRIKE = 8, FAST = 9, SLOW = 10, LAYERS = 11, ROLES = 12, NUMBERS = 13, REPORT = 14, DONE = 15, STEPS = 16;
-    static final String[] TITLES = {"Welcome", "Move round", "Out to the whole country", "Back to the street", "Tap to look",
-            "Paint the dead", "Send in the police", "Order a squad", "An air strike", "Fast-forward", "It slows down for you",
+    static final String[] TITLES = {"Welcome", "Move around", "Zoom out", "Zoom in", "Tap to look",
+            "Paint zombies", "Send police", "Give an order", "Air strike", "Go faster", "It slows down for you",
             "Map layers", "Who you play", "The numbers", "The report", "You're ready"};
     /** The tour's map: a quick test map (a city of over a million and the towns round it), always the same one. */
     static final int MAP = 1536;
@@ -64,7 +64,7 @@ final class Tutorial {
     /** The menu's label for the tour. */
     String menuLabel() {
         int s = savedStep();
-        return s > 0 ? "Resume the tutorial (" + (s + 1) + " of " + STEPS + ")" : "Learn to play";
+        return s > 0 ? "Resume tutorial " + (s + 1) + "/" + STEPS : "Learn to play";
     }
 
     /** Starts the tour (from where it left off, or from the start), building its game in the background. */
@@ -199,30 +199,30 @@ final class Tutorial {
     String text() {
         String tool = g0.tool;
         switch (step) {
-            case WELCOME: return "A small country of your own to learn on: a city of over a million and the towns round it, going about its day. Each step shows you one thing and waits for you to do it. Skip moves on, Back goes back, and the cross stops (the menu picks it up again).";
-            case PAN: return "Drag the map with one finger to look round the city.";
-            case ZOOM_OUT: return "Pinch (or turn the mouse wheel) to zoom out until you see the whole country. Close in it's every person and car; further out, dots, and a red stain where the dead are.";
-            case ZOOM_IN: return "Now spread two fingers to zoom back in, close enough to see people in the street.";
-            case INSPECT: return !tool.equals("look") ? "Pick the Look tool, then tap anyone or anything." : "Tap anyone or anything (a person, a car, a building, a town) to see who or what it is.";
-            case PAINT: return !tool.equals("dead") ? "Pick the Dead tool." : "Choose a kind and how many above the tools, then drag across the map to paint the dead near people.";
-            case POLICE: return !tool.equals("police") ? "Pick the Police tool: every officer, vehicle and squad in the game." : "Tap the map near the dead to put a squad there.";
+            case WELCOME: return "A small practice country. Each step shows one thing and waits for you to try it. Skip moves on, the cross stops (you can come back from the menu).";
+            case PAN: return "Drag the map with one finger to move around.";
+            case ZOOM_OUT: return "Pinch to zoom out until you see the whole country. Red shows where zombies are.";
+            case ZOOM_IN: return "Spread two fingers to zoom back in until you see people.";
+            case INSPECT: return !tool.equals("look") ? "Pick the Look tool." : "Tap a person, car or building to see what it is.";
+            case PAINT: return !tool.equals("dead") ? "Pick the Zombies tool." : "Pick a kind and how many, then drag on the map near people.";
+            case POLICE: return !tool.equals("police") ? "Pick the Police tool." : "Tap the map near zombies to send a squad there.";
             case ORDER:
-                if (!squadOut()) return "First put a squad down with the Police tool.";
-                if (!tool.equals("orders")) return "Pick the Order tool.";
-                if (g0.inspSquad == null) return "Tap your squad (the blue symbol) to pick it.";
-                return "Now tap where they should go: a flag marks the spot. Above the tools: routes, cordons, falling back and stance.";
+                if (!squadOut()) return "First send a squad with the Police tool.";
+                if (!tool.equals("orders")) return "Pick the Orders tool.";
+                if (g0.inspSquad == null) return "Tap your squad (the blue sign) to pick it.";
+                return "Now tap where they should go. A flag marks the spot.";
             case STRIKE:
                 if (!tool.equals("strike")) return "Pick the Strike tool.";
-                if (!g0.aimShown()) return "Tap where it should land: a strike is aimed first.";
-                return "The ring shows where it lands and how wide. Fire to confirm, or Cancel to call it off.";
-            case FAST: return "Tap the speed button: 1x to 16x, then fast-forward at an hour, six hours and a day a second. Go up to 1h/s.";
-            case SLOW: return "Fast-forward folds everyone into numbers, and drops back to 1x by itself for big events (a horde near a town, a town lost, a new strain), with a banner to go and look. Settings: Slow down for big events.";
-            case LAYERS: return !tool.equals("map") ? "Pick the Map tool." : "Pick a layer: infection, utilities (power, water, phones), supplies, trust and fear, forces, deaths. The first button jumps to the whole country and back.";
-            case ROLES: return rolePicked >= 0 ? Roles.NAMES[rolePicked] + ": " + Roles.DESC[rolePicked] + " Choose it on the New Game screen."
-                    : "This tour plays God, with every tool. A game can put you anywhere, from the President down to one survivor. Tap a role to see what it does.";
-            case NUMBERS: return "The chart button opens the numbers: kills on each side, kills a minute, the most of the dead at once, open calls, help from outside and the best fighters.";
-            case REPORT: return g0.screen == Game.S_PAUSE ? "Now tap Report." : "The menu button pauses the game. Open it, then Report: the story of the outbreak so far.";
-            default: return "That's the basics. The report has the timeline, the turning point, where people were lost and the fallen. How to play explains the rest, and Settings and Help bring this tour back.";
+                if (!g0.aimShown()) return "Tap where it should land.";
+                return "The ring shows where it will hit. Tap Fire, or Cancel.";
+            case FAST: return "Tap the speed button (top right) until it says 1h/s: one hour every second.";
+            case SLOW: return "When something big happens, the game slows down by itself so you can look.";
+            case LAYERS: return !tool.equals("map") ? "Pick the Map tool." : "Pick a layer, like Infection or Power, to colour the map. The first button zooms out to the whole country and back.";
+            case ROLES: return rolePicked >= 0 ? Roles.NAMES[rolePicked] + ": " + Roles.DESC[rolePicked] + " Pick it in Custom game."
+                    : "Here you play God, with every tool. In other games you can be anyone, from the President to one survivor. Tap a role to learn more.";
+            case NUMBERS: return "The chart button shows the numbers: who is winning, and how fast.";
+            case REPORT: return g0.screen == Game.S_PAUSE ? "Now tap Report." : "The menu button (top left) pauses the game. Open it, then tap Report to read what happened.";
+            default: return "That's it! Tap ? on the map any time for help. You can play this again from the menu.";
         }
     }
 
@@ -325,7 +325,7 @@ final class Tutorial {
                 return;
             case "tut:back": go(step - 1); return;
             case "tut:leave": end(false); return;
-            case "tut:new": end(true); g0.screen = Game.S_NEW; g0.scroll = 0; return;
+            case "tut:new": end(true); g0.screen = Game.S_NEW; g0.resetScroll(); return;
             default:
         }
     }
@@ -359,7 +359,7 @@ final class Tutorial {
         float tw = cw - m * 2;
         String txt = text();
         float ts = ui.dp(13);
-        int lines = Math.min(6, Ui.lines(g, txt, tw, ts));
+        int allLines = Ui.lines(g, txt, tw, ts), lines = Math.min(6, allLines);
         boolean roles = step == ROLES;
         float rolesH = roles ? ui.dp(80) : 0;
         float ch = ui.dp(58) + lines * ts * 1.3f + rolesH + ui.dp(54);
@@ -394,7 +394,17 @@ final class Tutorial {
             g.text("✓ Done", cx + cw - m, cy + ui.dp(42), ui.dp(Ui.M), Gfx.ALIGN_RIGHT, true);
         }
         float y = cy + ui.dp(58);
-        ui.wrap(txt, cx + m, y + ts * 0.2f, tw, ts, 0xFFD8DEE6, 6);
+        if (allLines > lines) {
+            // a long step scrolls inside its card instead of being cut short
+            float bh0 = lines * ts * 1.3f;
+            Scroller sc = g0.scroller("tut:" + step);
+            sc.setMax((allLines - lines) * ts * 1.3f + ts * 0.4f);
+            g0.scrollArea(sc, cx, y - ts * 0.9f, cw, bh0 + ts * 0.3f, false);
+            g.save();
+            g.clip(cx, y - ts * 0.9f, cw, bh0 + ts * 0.3f);
+            ui.wrap(txt, cx + m, y + ts * 0.2f - sc.pos, tw, ts, 0xFFD8DEE6, allLines);
+            g.restore();
+        } else ui.wrap(txt, cx + m, y + ts * 0.2f, tw, ts, 0xFFD8DEE6, 6);
         y += lines * ts * 1.3f + ui.dp(6);
         if (roles) {
             float bw = (tw - ui.dp(6) * 3) / 4, bh = ui.dp(32);
@@ -476,8 +486,8 @@ final class Tutorial {
         if (g0.w != null || g0.pf.pref("tut.offered", null) != null || g0.pf.exists("autosave.sav")) return;
         Ui ui = g0.ui;
         int W = g.width(), H = g.height();
-        float[] nb = ui.rect("new");
-        float cw = Math.min(W - ui.dp(48), ui.dp(340)), ch = ui.dp(124);
+        float[] nb = ui.rect("play");
+        float cw = Math.min(W - ui.dp(48), ui.dp(340)), ch = ui.dp(134);
         float cx = nb != null ? nb[0] + nb[2] / 2 - cw / 2 : (W - cw) / 2;
         float cy = nb != null ? nb[1] - ch - ui.dp(18) : H * 0.4f;
         ui.panel(cx, cy, cw, ch);
@@ -487,7 +497,7 @@ final class Tutorial {
         g.color(Ui.TEXT);
         g.text("New here?", cx + m, cy + ui.dp(26), ui.dp(Ui.L + 1), Gfx.ALIGN_LEFT, true);
         ui.wrap("A short guided game shows you the controls, a step at a time.", cx + m, cy + ui.dp(46), cw - m * 2, ui.dp(Ui.M), Ui.DIM, 2);
-        float bw = (cw - m * 2 - ui.dp(8)) / 2, bh = ui.dp(38), by = cy + ch - bh - ui.dp(12);
+        float bw = (cw - m * 2 - ui.dp(8)) / 2, bh = ui.dp(48), by = cy + ch - bh - ui.dp(12);
         ui.button("tut:offer:no", cx + m, by, bw, bh, "Not now", false, 13);
         ui.bigButton("tut:start", cx + m + bw + ui.dp(8), by, bw, bh, "Learn to play", Ui.ACCENT);
     }
@@ -509,20 +519,20 @@ final class Tutorial {
 
     static String tipFor(String tool) {
         switch (tool) {
-            case "look": return "Tap anyone or anything to see who or what it is. Drag to move, pinch to zoom.";
-            case "dead": return "Drag on the map to paint the dead; pick a kind and how many above the tools.";
-            case "police": return "Tap the map to put police there: officers, vehicles, or whole squads with their cars.";
-            case "army": return "Tap the map to put soldiers there; squads come with their vehicles.";
-            case "build": return "Tap or drag to build: barricades, walls, sandbags, wire, gun nests, crates.";
-            case "strike": return "Tap where to aim, then Fire to confirm (or Cancel).";
-            case "orders": return "Tap a squad or formation, then where it should go. Routes, cordons and stance are above.";
-            case "town": return "Tap a town to see how it's doing, or to evacuate, quarantine or send the army.";
-            case "erase": return "Drag to clear the dead away, or clear wrecks, blood, barricades or a town's dead.";
-            case "map": return "The national map's layers. The first button jumps out to the whole country and back.";
+            case "look": return "Tap anything to see what it is. Drag to move, pinch to zoom.";
+            case "dead": return "Pick a kind and how many, then drag on the map.";
+            case "police": return "Pick who to send, then tap the map.";
+            case "army": return "Pick who to send, then tap the map.";
+            case "build": return "Pick what to build, then tap or drag on the map.";
+            case "strike": return "Tap where to aim, then tap Fire.";
+            case "orders": return "Tap your squad, then tap where it should go.";
+            case "town": return "Pick what to do, then tap a town.";
+            case "erase": return "Drag to remove zombies, or pick what to clear.";
+            case "map": return "Colour the map by infection, power and more.";
             case "send": return "Pick who to send from the station, then tap where they go.";
-            case "kit": return "What you carry: tap to use it, take a weapon in hand, or tell your people what to do.";
-            case "fire": return "Auto fire, tap to aim, or hold fire to slip past quietly.";
-            case "replay": return "Tap the track to go anywhere; +Key and Path direct the camera; Clip exports it as pictures.";
+            case "kit": return "Your things: tap one to use it.";
+            case "fire": return "Shoot by itself, tap to aim, or hold fire to sneak.";
+            case "replay": return "Tap the bar to jump in time. Clip saves a part as pictures.";
             default: return null;
         }
     }
@@ -548,17 +558,22 @@ final class Tutorial {
         Ui ui = g0.ui;
         float a = Math.min(1, Math.min(tipT / 0.4f, 1));
         float ts = ui.dp(Ui.M);
-        float maxW = Math.min(g0.freeR - g0.freeL - ui.dp(24), ui.dp(460));
+        // clear of the minimap, the numbers and the key: beside them if there's room, else below them; up to three
+        // lines when the card is narrow (and a tap anywhere on it puts it away)
+        float full = g.textWidth(tipText, ts, false) + ui.dp(64);
+        float want = Math.min(Math.min(g0.freeR - g0.freeL - ui.dp(24), ui.dp(460)), full);
+        float[] spot = g0.clearSpot(want, ui.dp(220), ui.dp(16) + 3 * ts * 1.3f);
+        float maxW = spot[2];
         String line = Ui.fit(g, tipText, maxW - ui.dp(64), ts, false);
         int lines = 1;
-        if (g.textWidth(tipText, ts, false) > maxW - ui.dp(64)) lines = Math.min(2, Ui.lines(g, tipText, maxW - ui.dp(64), ts));
-        float bw = lines > 1 ? maxW : g.textWidth(line, ts, false) + ui.dp(64), bh = ui.dp(16) + lines * ts * 1.3f;
-        float x = (g0.freeL + g0.freeR - bw) / 2, y = g0.freeT + ui.dp(8);
+        if (g.textWidth(tipText, ts, false) > maxW - ui.dp(64)) lines = Math.min(3, Ui.lines(g, tipText, maxW - ui.dp(64), ts));
+        float bw = lines > 1 ? maxW : Math.min(maxW, g.textWidth(line, ts, false) + ui.dp(64)), bh = ui.dp(16) + lines * ts * 1.3f;
+        float x = spot[0] + (maxW - bw) / 2, y = spot[1];
         g.color(((int) (a * 235) << 24) | 0x1C2633);
         g.fillRoundRect(x, y, bw, bh, ui.dp(10));
         g.color(((int) (a * 255) << 24) | (RING & 0xFFFFFF));
         g.text("TIP", x + ui.dp(10), y + ui.dp(8) + ts, ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
-        if (lines > 1) ui.wrap(tipText, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, bw - ui.dp(54), ts, Ui.TEXT, 2);
+        if (lines > 1) ui.wrap(tipText, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, bw - ui.dp(54), ts, Ui.TEXT, 3);
         else {
             g.color(((int) (a * 255) << 24) | (Ui.TEXT & 0xFFFFFF));
             g.text(line, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, ts, Gfx.ALIGN_LEFT, false);
