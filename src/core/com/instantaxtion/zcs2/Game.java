@@ -1658,7 +1658,21 @@ public final class Game {
         }
     }
 
+    /** A loaded game says where things stand once it's on the screen. */
+    private boolean wantSummary;
+
+    /** What's happening, in three short lines: the time and alert, the numbers, the latest big event. */
+    String situation() {
+        int[] n = hudNumbers(w);
+        String last = alerts.items.isEmpty() ? null : alerts.items.get(0).text;
+        if (last == null && w.news.headline != null) last = w.news.headline.text;
+        return w.clock() + ", alert " + ALERT_PLAIN[w.gov.level].toLowerCase() + ". "
+                + WorldView.people(n[0]) + " people alive, " + WorldView.people(n[1]) + " zombies. "
+                + (last != null ? "Latest: " + last : "All quiet so far.");
+    }
+
     private void loadFrom(final String name) {
+        wantSummary = true;
         waitForSave();
         closeWorld();
         loadingFrom = screen == S_LOADING ? S_MENU : screen;
@@ -1789,6 +1803,8 @@ public final class Game {
             screen = S_PLAY;
             paused = false;
             speedIdx = replay != null || tut.active ? 0 : lastSpeed();
+            if (wantSummary && replay == null && !w.ended) toast(situation());
+            wantSummary = false;
             tool = replay != null ? "look" : defaultTool();
             ended = w.ended;
             closeInspector();
@@ -5458,6 +5474,7 @@ public final class Game {
                 menuCam = false;
                 if (w != null) screen = S_PLAY;
                 paused = w != null && w.ended;
+                if (w != null && !w.ended && replay == null) toast(situation());
                 return;
             case "continue": loadFrom("autosave.sav"); return;
             case "loadcancel": if (screen == S_LOADING) cancelLoading(); return;

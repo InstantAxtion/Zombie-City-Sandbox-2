@@ -124,6 +124,28 @@ public final class UiShot {
         game.touch(Game.UP, 0, c[0] + 10, c[1] + 10);
         frames(2);
         shot("07-inspect");
+        // the quality-of-life pieces: alerts, places, the speed list, the top bar's details
+        tap("drawer:alerts");
+        frames(2);
+        shot("q01-alerts");
+        tap("dr:close");
+        frames(1);
+        tap("drawer:places");
+        frames(2);
+        shot("q02-places");
+        tap("dr:close");
+        frames(1);
+        tap("speed");
+        frames(2);
+        shot("q03-speed-dropdown");
+        tapPick(2);
+        if (game.ui.find("topinfo") != null) {
+            tap("topinfo");
+            frames(2);
+            shot("q06-top-info");
+            tap("topinfo");
+            frames(1);
+        }
         // zoom out to the city and the region
         for (int k = 0; k < 14; k++) { game.wheel(-1, W / 2f, H / 2f); frames(1); }
         frames(30);
@@ -151,6 +173,16 @@ public final class UiShot {
         tap("settings");
         frames(2);
         shot("13-settings");
+        tap("set:presets");
+        frames(2);
+        shot("q04-settings-presets");
+        game.onButton("pk:close");
+        frames(1);
+        tap("set:ui");
+        frames(2);
+        shot("q05-settings-text-size");
+        game.onButton("pk:close");
+        frames(1);
         tap("back");
         frames(1);
         tap("tomenu");
