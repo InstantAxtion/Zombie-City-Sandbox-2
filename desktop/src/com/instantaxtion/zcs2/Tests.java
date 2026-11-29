@@ -1501,7 +1501,7 @@ public final class Tests {
                 for (Content.Unit u : content.units)
                     check(u.kind == Content.CIV || u.weapon != null, u.id + " is armed with nothing");
                 for (Content.VType v : content.vtypes) check(v.speed > 0 && v.hp > 0, v.id);
-                for (Content.Scenario s : content.scenarios) check(s.mode.matches("sandbox|commander|survivor|base"), s.id + " mode");
+                for (Content.Scenario s : content.scenarios) check(s.mode.matches("sandbox|commander|survivor|base|ops"), s.id + " mode");
                 boolean threw = false;
                 try {
                     Content.load(new ByteArrayInputStream("[spaceship x]\nspeed = 1\n".getBytes("UTF-8")));
