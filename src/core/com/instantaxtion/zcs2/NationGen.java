@@ -310,7 +310,7 @@ public final class NationGen {
                     else if (preset == RegionGen.COAST && islandCount > 0) {
                         // a wider sea for the islands to stand in
                         float d = side == 0 ? fx : side == 1 ? 1 - fx : side == 2 ? fy : 1 - fy;
-                        h -= Math.max(0, 0.36f - d) * 0.9f;
+                        h -= Math.max(0, 0.46f - d) * 0.9f;
                     }
                     if (isl.length > 0) h = Math.max(h, islandHeight(cx, cy, base));
                     if (biome == Data.B_SWAMP) h = 0.04f + (h - 0.04f) * 0.55f; // low and flat
@@ -346,40 +346,65 @@ public final class NationGen {
         System.arraycopy(out, 0, c, 0, c.length);
     }
 
-    /** Where the islands stand: in the sea off a coast (Islands), or everywhere (Archipelago, one of them the main one). */
+    /**
+     * Where the islands stand: in the sea off a coast (Islands), or everywhere (Archipelago: a main island, several
+     * large ones and smaller ones round them). Each island is a few overlapping lobes (a main body, headlands and
+     * peninsulas), so no two look alike, and islandHeight bends its shore into bays and capes.
+     */
     private void placeIslands() {
-        int k = archipelago ? 9 + W / 9000 : islandCount;
+        int k = archipelago ? 10 + W / 9000 : islandCount;
         if (k <= 0 || preset != RegionGen.COAST && !archipelago) return;
         isl = new float[k * 3];
         Rng r = new Rng(seed * 977 + 31);
+        List<float[]> lb = new ArrayList<float[]>();
         for (int i = 0; i < k; i++) {
             float x, y, rad;
             if (archipelago) {
-                // the main island, a few large ones, then smaller ones round them
-                rad = (i == 0 ? r.range(0.2f, 0.24f) : i < 4 ? r.range(0.07f, 0.11f) : r.range(0.025f, 0.05f)) * CW;
+                // the main island, four large ones, then smaller ones round them
+                rad = (i == 0 ? r.range(0.16f, 0.19f) : i < 5 ? r.range(0.085f, 0.115f) : r.range(0.028f, 0.05f)) * CW;
                 for (int t = 0; ; t++) {
-                    x = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(0.08f, 0.92f) * CW;
-                    y = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(0.08f, 0.92f) * CW;
-                    if (i == 0 || t > 60 || clearOf(x, y, rad, i)) break;
+                    float m = Math.min(0.42f, rad / CW + 0.06f);
+                    x = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(m, 1 - m) * CW;
+                    y = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(m, 1 - m) * CW;
+                    if (i == 0 || t > 80 || clearOf(x, y, rad, i)) break;
                 }
             } else {
-                // in the band of sea along the coast, clear of the mainland
-                rad = (i < 3 ? r.range(0.05f, 0.07f) : r.range(0.028f, 0.045f)) * CW; // (big enough to see from the whole country)
-                float along = r.range(0.1f, 0.9f), out;
+                // in the band of sea along the coast, clear of the mainland: three large islands, then small ones
+                rad = (i < 3 ? r.range(0.065f, 0.085f) : r.range(0.026f, 0.042f)) * CW;
+                float along, out;
                 for (int t = 0; ; t++) {
-                    out = r.range(0.07f, 0.24f);
-                    along = r.range(0.1f, 0.9f);
+                    float lo = rad / CW + 0.03f, hi = Math.max(lo, 0.25f - rad / CW * 1.15f);
+                    out = r.range(lo, hi);
+                    along = r.range(0.12f, 0.88f);
                     float[] p = coastPoint(along, out);
                     x = p[0];
                     y = p[1];
-                    if (t > 60 || clearOf(x, y, rad, i)) break;
+                    if (t > 80 || clearOf(x, y, rad, i)) break;
                 }
             }
             isl[i * 3] = x;
             isl[i * 3 + 1] = y;
             isl[i * 3 + 2] = rad;
+            // the lobes: the main body, long or round, and headlands off it
+            float ang = r.range(0, 6.2832f), el = r.range(1.0f, 1.9f);
+            lb.add(new float[]{x, y, rad * 0.95f * (float) Math.sqrt(el), rad * 0.95f / (float) Math.sqrt(el), (float) Math.cos(ang), (float) Math.sin(ang)});
+            int more = rad > 0.06f * CW ? r.range(3, 6) : r.range(1, 3);
+            for (int m = 0; m < more; m++) {
+                float a2 = r.range(0, 6.2832f), off = rad * r.range(0.45f, 0.95f), lr = rad * r.range(0.28f, 0.55f), e2 = r.range(1.0f, 2.6f);
+                float a3 = a2 + r.range(-0.6f, 0.6f);
+                lb.add(new float[]{x + (float) Math.cos(a2) * off, y + (float) Math.sin(a2) * off, lr * (float) Math.sqrt(e2), lr / (float) Math.sqrt(e2),
+                        (float) Math.cos(a3), (float) Math.sin(a3)});
+            }
         }
+        lobes = lb.toArray(new float[lb.size()][]);
+        nIsle = new Noise(seed + 977);
+        warp = 0.045f * CW;
     }
+
+    /** The islands' lobes: {x, y, long radius, short radius, cos, sin} in coarse cells. */
+    private float[][] lobes = new float[0][];
+    private Noise nIsle;
+    private float warp;
 
     /** A point (coarse cells) 'out' of the way from the sea's edge of the map, 'along' it. */
     private float[] coastPoint(float along, float out) {
@@ -399,17 +424,23 @@ public final class NationGen {
         return true;
     }
 
-    /** The height an island raises at coarse cell (cx, cy): a dome with a shore made ragged by the terrain's own noise. */
+    /**
+     * The height the islands raise at coarse cell (cx, cy): domes over their lobes, the shore pushed in and out by a
+     * smooth warp (bays, capes, sounds between headlands) and made ragged by the terrain's own noise.
+     */
     private float islandHeight(float cx, float cy, float base) {
+        float f = 1f / (0.11f * CW);
+        float wx = cx + (nIsle.value(cx * f, cy * f) + 0.5f * nIsle.value(cx * f * 2.3f + 31, cy * f * 2.3f - 7)) * warp;
+        float wy = cy + (nIsle.value(cx * f + 57, cy * f + 13) + 0.5f * nIsle.value(cx * f * 2.3f - 19, cy * f * 2.3f + 41)) * warp;
         float h = -1;
-        for (int j = 0; j < isl.length; j += 3) {
-            float dx = cx - isl[j], dy = cy - isl[j + 1], rad = isl[j + 2];
-            float d2 = dx * dx + dy * dy, lim = rad * 1.5f;
-            if (d2 > lim * lim) continue;
-            float t = 1 - (float) Math.sqrt(d2) / rad + base * 0.9f;
+        for (float[] l : lobes) {
+            float dx = wx - l[0], dy = wy - l[1], lim = l[2] * 1.6f;
+            if (dx > lim || dx < -lim || dy > lim || dy < -lim) continue;
+            float u = (dx * l[4] + dy * l[5]) / l[2], v = (-dx * l[5] + dy * l[4]) / l[3];
+            float t = 1 - (float) Math.sqrt(u * u + v * v) + base * 0.9f;
             if (t <= -0.4f) continue;
-            float v = t > 0 ? 0.08f + Math.min(1, t) * 0.5f + base * 0.3f : t * 0.4f;
-            h = Math.max(h, v);
+            float hv = t > 0 ? 0.08f + Math.min(1, t) * 0.5f + base * 0.3f : t * 0.4f;
+            h = Math.max(h, hv);
         }
         return h;
     }
@@ -683,9 +714,35 @@ public final class NationGen {
         Arrays.sort(pops);
         for (int i = cities - 1; i >= 0; i--) {
             int r = radiusFor(pops[i], 3800);
+            // (a country of islands: the big cities on the large islands, one each, before anywhere else)
+            int j = cities - i;
+            if (archipelago && j < 5 && j * 3 < isl.length && placeCityOn(pops[i], (int) (r * 1.1f), j, (int) (9 * Nation.KM)) != null) continue;
             if (placeCity(pops[i], (int) (r * 1.1f), 0.07f, 0.93f, (int) (9 * Nation.KM)) == null)
                 placeCity(pops[i], (int) (r * 1.1f), 0.05f, 0.95f, (int) (5 * Nation.KM));
         }
+    }
+
+    /** A city on island j (Archipelago), the best of the places on it with land all round. */
+    private Region.Settlement placeCityOn(int pop, int rc, int j, int gap) {
+        float ix = isl[j * 3] * Nation.CELL, iy = isl[j * 3 + 1] * Nation.CELL, ir = isl[j * 3 + 2] * Nation.CELL;
+        int bestX = -1, bestY = -1;
+        float best = -9;
+        for (int i = 0; i < 200; i++) {
+            float a = rng.range(0, 6.2832f), d = ir * (float) Math.sqrt(rng.nextFloat()) * 0.9f;
+            int x = (int) (ix + Math.cos(a) * d), y = (int) (iy + Math.sin(a) * d);
+            if (x < rc + 400 || y < rc + 400 || x > W - rc - 400 || y > W - rc - 400) continue;
+            if (!farFromOthers(x, y, rc, gap)) continue;
+            float lf = landFrac(x, y, rc);
+            if (lf < 0.62f) continue;
+            float score = lf + Math.min(0.25f, waterNear(x, y, (int) (rc * 1.2f))) * 1.2f + rng.nextFloat() * 0.15f;
+            if (score > best) {
+                best = score;
+                bestX = x;
+                bestY = y;
+            }
+        }
+        if (bestX < 0) return null;
+        return addSettlement(Region.S_CITY, bestX, bestY, rc, pop);
     }
 
     private Region.Settlement placeCity(int pop, int rc, float x0, float x1, int gap) {
@@ -849,10 +906,18 @@ public final class NationGen {
 
     /** Every island big enough has a town: one at its middle if the towns placed so far left it empty. */
     private void islandTowns() {
-        for (int j = 0; j < isl.length; j += 3) {
-            float rad = isl[j + 2] * Nation.CELL;
+        // every island's middle, then every large headland's: a town on each that has none near
+        float[] pts = new float[isl.length + lobes.length * 3];
+        System.arraycopy(isl, 0, pts, 0, isl.length);
+        for (int k = 0; k < lobes.length; k++) {
+            pts[isl.length + k * 3] = lobes[k][0];
+            pts[isl.length + k * 3 + 1] = lobes[k][1];
+            pts[isl.length + k * 3 + 2] = (float) Math.sqrt(lobes[k][2] * lobes[k][3]) * 1.3f;
+        }
+        for (int j = 0; j < pts.length; j += 3) {
+            float rad = pts[j + 2] * Nation.CELL;
             if (rad < 0.025f * W) continue;
-            int x = (int) (isl[j] * Nation.CELL), y = (int) (isl[j + 1] * Nation.CELL);
+            int x = (int) (pts[j] * Nation.CELL), y = (int) (pts[j + 1] * Nation.CELL);
             if (x < 400 || y < 400 || x > W - 400 || y > W - 400 || Nation.wet(n.coverAt(x, y))) continue;
             boolean has = false;
             for (Region.Settlement s : n.settlements) {

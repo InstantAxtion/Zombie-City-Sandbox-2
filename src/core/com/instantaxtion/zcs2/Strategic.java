@@ -19,6 +19,9 @@ public final class Strategic {
         /** Seconds before it sets off at all (a later wave). */
         public float waitT;
         public boolean alive = true;
+        /** National maps: the way to target, sector by sector over the land and bridges (worked out again when the target changes; not saved). */
+        int[] path;
+        int pathTarget = -1, pi;
     }
 
     public static final class Column {
@@ -422,7 +425,17 @@ public final class Strategic {
             // (preferring easy ground: valleys, roads, rivers' banks; avoiding forest and mountains)
             int bd = -1;
             float here = dist(sec.cx(s), sec.cy(s), h.tx, h.ty), bscore = Float.MAX_VALUE;
-            for (int d = 0; d < 8; d++) {
+            if (w.r.nation != null && s != h.target) {
+                // a national map: by the way the land goes, round a river to its bridge, not straight at the water
+                bd = nextStep(h, s);
+                if (bd == -2) {
+                    // nowhere it can walk to from here (across open water): something reachable next time
+                    h.target = -1;
+                    h.keepT = 0;
+                    continue;
+                }
+            }
+            for (int d = 0; d < 8 && (w.r.nation == null || bd < 0); d++) {
                 if ((sec.connect[s] & (1 << d)) == 0) continue;
                 int t = sec.neighbour(s, d);
                 float dd = dist(sec.cx(t), sec.cy(t), h.tx, h.ty);
@@ -466,6 +479,62 @@ public final class Strategic {
             }
         }
         for (int k = hordes.size() - 1; k >= 0; k--) if (!hordes.get(k).alive) hordes.remove(k);
+    }
+
+    /**
+     * The next sector on horde h's way from s to its target over walkable borders (Sectors.connect: dry land and
+     * bridges), searched breadth-first in a box round both (up to 64 sectors past them); -2 if none.
+     */
+    private int nextStep(Horde h, int s) {
+        Sectors sec = w.sec;
+        if (h.path != null && h.pathTarget == h.target) {
+            for (int k = h.pi - 1; k < h.path.length - 1 && k < h.pi + 3; k++)
+                if (k >= 0 && h.path[k] == s) {
+                    h.pi = k + 1;
+                    return h.path[k + 1];
+                }
+        }
+        h.path = null;
+        h.pathTarget = h.target;
+        h.pi = 0;
+        int t = h.target;
+        if (!sec.sameLand(s, t)) return -2;
+        int m = 64, sx = s % sec.sw, sy = s / sec.sw, tx = t % sec.sw, ty = t / sec.sw;
+        int x0 = Math.max(0, Math.min(sx, tx) - m), x1 = Math.min(sec.sw - 1, Math.max(sx, tx) + m);
+        int y0 = Math.max(0, Math.min(sy, ty) - m), y1 = Math.min(sec.sh - 1, Math.max(sy, ty) + m);
+        int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+        int[] from = new int[bw * bh];
+        java.util.Arrays.fill(from, -1);
+        int[] q = new int[bw * bh];
+        int qh = 0, qt = 0;
+        int start = (sy - y0) * bw + sx - x0, goal = (ty - y0) * bw + tx - x0;
+        from[start] = start;
+        q[qt++] = start;
+        while (qh < qt && from[goal] < 0) {
+            int c = q[qh++], cs2 = (c / bw + y0) * sec.sw + c % bw + x0;
+            for (int d = 0; d < 8; d++) {
+                if ((sec.connect[cs2] & (1 << d)) == 0) continue;
+                int n2 = sec.neighbour(cs2, d);
+                int nx = n2 % sec.sw - x0, ny = n2 / sec.sw - y0;
+                if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+                int b = ny * bw + nx;
+                if (from[b] >= 0) continue;
+                from[b] = c;
+                q[qt++] = b;
+            }
+        }
+        if (from[goal] < 0) return -2;
+        int len = 1;
+        for (int c = goal; c != start; c = from[c]) len++;
+        int[] p = new int[len];
+        int k = len - 1;
+        for (int c = goal; ; c = from[c]) {
+            p[k--] = (c / bw + y0) * sec.sw + c % bw + x0;
+            if (c == start) break;
+        }
+        h.path = p;
+        h.pi = 1;
+        return len > 1 ? p[1] : -1;
     }
 
     /** A blast catches part of any horde under it. */
