@@ -3641,6 +3641,41 @@ public final class Tests {
                 }
             }
         });
+        test("save: a long national God sandbox (36864, more than 512 towns, stakes, 6 days fast-forwarded) saves every day and loads", new T() {
+            public void run() throws Exception {
+                // (a phone's game: day 6, 717k dead, "Couldn't save: length=512; index=512". Media kept a rumour
+                // time for 512 towns and wrote one for every town; national maps have more.)
+                int biggest = 0;
+                for (long seed : new long[]{3, 8}) { // (the biggest country: 514 towns at these seeds)
+                    World w = Setup.newGame(content, 36864, RegionGen.COAST, seed, content.scenario("sandbox"), 2, Roles.GOD, 60000);
+                    int towns = w.r.settlements.size();
+                    biggest = Math.max(biggest, towns);
+                    Actions.stakes(w, 1);
+                    Region.Settlement c = w.r.city();
+                    camOver(w, c.cx * 16f, c.cy * 16f);
+                    play(w, 1, false);
+                    for (int k = 0; k < 6; k++) {
+                        Region.Settlement t = w.r.settlements.get((int) ((k * 997L + seed) % towns));
+                        Tools.paintZombies(w, t.cx * 16f, t.cy * 16f, 3000, 400, -1);
+                    }
+                    Actions.exec(w, Actions.STRATEGIC, null, new int[]{1}, null);
+                    byte[] last = null;
+                    for (int day = 1; day <= 6; day++) {
+                        double until = w.time + 1440;
+                        while (w.time < until && !w.ended) w.step();
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        SaveIO.save(w, bo);
+                        last = bo.toByteArray();
+                    }
+                    System.out.println("    seed " + seed + ": " + towns + " settlements, " + w.clock() + ", " + w.totalZombies() + " dead, save " + last.length / 1024 + " KB");
+                    World l = SaveIO.load(content, new ByteArrayInputStream(last), 2);
+                    check(Audit.hash(l) == Audit.hash(w), "seed " + seed + ": different straight after loading");
+                    l.shutdown();
+                    w.shutdown();
+                }
+                check(biggest > 512, "only " + biggest + " settlements: the test needs a map with more than 512");
+            }
+        });
         test("gaps: a town numbered past 64 still gets a perimeter", new T() {
             public void run() {
                 World w = Setup.newGame(content, 2304, RegionGen.COAST, 1000, content.scenario("sandbox"), 1);

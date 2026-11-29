@@ -27,6 +27,7 @@ public final class Media extends Module {
         int n = w.r.settlements.size();
         social = new float[n];
         belief = new float[n];
+        lastRumour = new float[n];
         java.util.Arrays.fill(lastRumour, -1e9f);
     }
 
@@ -118,8 +119,11 @@ public final class Media extends Module {
         }
     }
 
-    /** When each town last had a rumour going round (one at a time, not every few hours). */
-    private final float[] lastRumour = new float[512];
+    /**
+     * When each town last had a rumour going round (one at a time, not every few hours). One per settlement: it was
+     * a fixed 512 once, and a national map with more towns than that couldn't be saved.
+     */
+    private final float[] lastRumour;
     private float lastFigure;
 
     private float cmdRep(int st) {
@@ -242,6 +246,10 @@ public final class Media extends Module {
         reportT = in.readFloat();
         lastReported = in.readInt();
         lastFigure = in.readFloat();
-        for (int i = 0; i < social.length; i++) lastRumour[i] = in.readFloat();
+        // (as many as were written: one per settlement of the map it was saved on)
+        for (int i = 0; i < n; i++) {
+            float t = in.readFloat();
+            if (i < lastRumour.length) lastRumour[i] = t;
+        }
     }
 }

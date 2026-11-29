@@ -7432,6 +7432,7 @@ public final class Game {
      */
     static String saveFailed(Exception e) {
         String m = String.valueOf(e.getMessage());
+        if (!(e instanceof java.io.IOException)) m = e.getClass().getSimpleName() + ": " + m; // (a bug: say what it was)
         if (m.contains("ENOSPC") || m.toLowerCase(java.util.Locale.ROOT).contains("no space"))
             return "Couldn't save: the phone's storage is full. Free some space; your last save is kept.";
         return "Couldn't save: " + m;
@@ -7504,7 +7505,7 @@ public final class Game {
             snap = SaveIO.snapshot(w);
             info = saveInfo();
         } catch (Exception e) {
-            toast("Couldn't save: " + e.getMessage());
+            autosaveFailed(e);
             return;
         }
         lastAutosaveMs = (System.nanoTime() - t0) / 1e6f;
@@ -7520,6 +7521,7 @@ public final class Game {
                     Saves.writeThumb(pf, "autosave", thumbPx);
                     post(new Runnable() {
                         public void run() {
+                            autosaveBad = false;
                             Saves.rotatePrefs(pf);
                             Saves.stamp(pf, "autosave", info, when);
                             pf.setPref("follow.autosave", follow);
@@ -7528,7 +7530,7 @@ public final class Game {
                 } catch (final Exception e) {
                     post(new Runnable() {
                         public void run() {
-                            toast(saveFailed(e));
+                            autosaveFailed(e);
                         }
                     });
                 }
@@ -7537,6 +7539,15 @@ public final class Game {
         t.setPriority(Thread.MIN_PRIORITY);
         saver = t;
         t.start();
+    }
+
+    /** Whether the last autosave failed: its message is shown once, not again every autosave until one works. */
+    boolean autosaveBad;
+
+    private void autosaveFailed(Exception e) {
+        if (autosaveBad) return;
+        autosaveBad = true;
+        toast(saveFailed(e) + (saveFailed(e).contains("last save is kept") ? "" : ". Autosave is failing; your last save is kept."));
     }
 
     private void screenshot() {
