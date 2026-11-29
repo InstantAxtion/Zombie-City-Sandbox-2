@@ -66,6 +66,11 @@ public final class Setup {
             scenario(w, sc);
             extras(w, sc);
         }
+        if (Ops.isOps(sc) && Ops.def(sc.id) != null) {
+            // a scenario of our own: its target, extras, clock and pacing (Ops)
+            w.enableOps();
+            w.ops.setupScenario(Ops.def(sc.id));
+        }
         if (base) {
             // hold the base: the place, its defenders and supplies, the first wave's plan (Base)
             w.enableBase();

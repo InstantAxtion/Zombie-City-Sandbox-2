@@ -85,6 +85,8 @@ public final class World {
     public final Services services;
     /** What decisions cost and lead to (Stakes): a module only once a game is started with it (Actions.STAKES). */
     public final Stakes stakes;
+    /** Scenarios of our own, challenge modifiers, medals and side missions (Ops): a module only in games that ask for them. */
+    public final Ops ops;
     /** Systems plugged in (updated, saved and drawn in this order). */
     public final List<Module> modules = new ArrayList<Module>();
     /** Strategic fast-forward: everything as numbers, ten game seconds a step. */
@@ -219,6 +221,7 @@ public final class World {
         surv = new Survival(this);
         stakes = new Stakes(this);
         base = new Base(this);
+        ops = new Ops(this);
         combat = new Combat(this);
         par = new Parallel(threads);
     }
@@ -416,7 +419,10 @@ public final class World {
 
     public void step() {
         // an ended game waits on its report (God's campaigns too), unless the player chose to keep watching
-        if (ended && !watching && (mode != MODE_SANDBOX || scenario != null && scenario.goal != null && scenario.goal.length() > 0)) return;
+        if (ended && !watching && (mode != MODE_SANDBOX || scenario != null && scenario.goal != null && scenario.goal.length() > 0)) {
+            if (ops.enabled && ops.def != null && !ops.finished) ops.finish(won, null, null); // (ended by another part: the stars are settled)
+            return;
+        }
         if (strategic) {
             strategicStep();
             return;
@@ -683,6 +689,12 @@ public final class World {
     public void enableBase() {
         if (!modules.contains(base)) modules.add(base);
         base.enabled = true;
+    }
+
+    /** Ops joins the modules (last). Once; a save with its part calls it too. */
+    public void enableOps() {
+        if (!modules.contains(ops)) modules.add(ops);
+        ops.enabled = true;
     }
 
     /** The person the player plays is alive: on the street, in a vehicle or hiding in a building. */

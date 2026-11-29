@@ -33,7 +33,7 @@ public final class Tools {
 
     /** A horde on the strategic map (for painting at region scale). */
     public static void paintHorde(World w, float x, float y, int count) {
-        w.strat.addHorde(x, y, count);
+        w.strat.addHorde(x, y, w.ops.has(Ops.M_DOUBLE) ? count * 2 : count); // (double hordes: Ops)
     }
 
     /** Places a squad of the given unit at (x, y), holding there. */

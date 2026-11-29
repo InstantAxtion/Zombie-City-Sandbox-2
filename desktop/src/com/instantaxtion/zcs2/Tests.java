@@ -96,7 +96,7 @@ public final class Tests {
         }
     }
 
-    private static final java.awt.image.BufferedImage SCREEN = new java.awt.image.BufferedImage(540, 1170, java.awt.image.BufferedImage.TYPE_INT_RGB);
+    static final java.awt.image.BufferedImage SCREEN = new java.awt.image.BufferedImage(540, 1170, java.awt.image.BufferedImage.TYPE_INT_RGB);
 
     static void frames(Game g, int n) {
         for (int k = 0; k < n; k++) g.frame(new DesktopGfx(SCREEN.createGraphics(), 540, 1170), 1 / 30f);
@@ -4448,6 +4448,7 @@ public final class Tests {
         ServicesTests.define();
         VehicleTests.define();
         BaseTests.define();
+        OpsTests.define();
         UiTests.define();
         ScrollTests.define();
         GuideTests.define();

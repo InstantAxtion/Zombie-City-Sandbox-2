@@ -7,7 +7,9 @@ shows the same list; the dates are those of the commits that set each version.
 
 ## 1.7 (2026-11-29)
 
-More punch.
+Biggest update yet.
+
+- 12 scenarios with stars, challenge modifiers, medals, a Records screen and sandbox side missions.
 
 - Impacts, falling zombies, explosions with shockwaves and debris, airstrike contrails, smoke columns and embers.
 - Heavier explosion and gunfire sound; a pop when you place things; banners when a town is retaken or a horde is wiped.

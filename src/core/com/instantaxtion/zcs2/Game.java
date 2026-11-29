@@ -12,7 +12,7 @@ import java.util.List;
 public final class Game {
     static final int S_MENU = 0, S_NEW = 1, S_LOADING = 2, S_PLAY = 3, S_PAUSE = 4, S_SETTINGS = 5, S_REPORT = 6,
             S_RADIO = 7, S_HELP = 8, S_NOTES = 9, S_SLOTS = 10, S_EDITOR = 11, S_TIMELAPSE = 12, S_REPLAYS = 13,
-            S_PLAYERS = 14, S_HANDOFF = 15;
+            S_PLAYERS = 14, S_HANDOFF = 15, S_OPS = 16;
     /** Game seconds per real second. From 60 up it's strategic fast-forward: an hour, six hours, a day a second. */
     static final int[] SPEEDS = {1, 2, 4, 8, 16, 60, 360, 1440};
     static final String[] SPEED_NAMES = {"1x", "2x", "4x", "8x", "16x", "1h/s", "6h/s", "1d/s"};
@@ -23,6 +23,8 @@ public final class Game {
     final Camera cam = new Camera();
     /** Hold the base: its choices, HUD, palettes, tips and report (BaseScreens). */
     final BaseScreens baseUi = new BaseScreens(this);
+    /** Scenarios, challenges, medals and records, side missions (Ops). */
+    final OpsScreens opsUi = new OpsScreens(this);
     /** What's heard (and the captions, vibration and screen shake that go with it): reads the world, never changes it. */
     final AudioDirector audio;
     Content content;
@@ -502,6 +504,7 @@ public final class Game {
             case S_REPLAYS: dir.replays(g); break;
             case S_PLAYERS: play(g, 0); players(g); modal(0, g.height()); break;
             case S_HANDOFF: handoff(g); break;
+            case S_OPS: opsUi.screen(g); break;
             default:
         }
         if (fullList) mainScroll.setMax(maxScroll);
@@ -829,7 +832,7 @@ public final class Game {
     /** The top of the notes stacked up from the map's foot, last frame. */
     private float stackTop = -1;
 
-    private void modal(float y0, float y1) {
+    void modal(float y0, float y1) {
         modalY0 = modalY0 < 0 ? y0 : Math.min(modalY0, y0);
         modalY1 = Math.max(modalY1, y1);
     }
@@ -1001,7 +1004,7 @@ public final class Game {
         float bx = land ? W * 0.75f - bw / 2 : W / 2f - bw / 2;
         boolean two = w != null || pf.exists("autosave.sav");
         float smallH = ui.dp(48);
-        float total = (two ? bh + gap : 0) + bh + gap + (smallH + gap) * 4;
+        float total = (two ? bh + gap : 0) + bh + gap + (smallH + gap) * 5;
         y = land ? (H - total) / 2 : H - total - ui.dp(36);
         if (w != null) {
             ui.bigButton("resume", bx, y, bw, bh, "Back to the game", Ui.ON);
@@ -1016,6 +1019,10 @@ public final class Game {
         float half = (bw - gap) / 2;
         ui.button("new", bx, y, half, smallH, "Custom game", false, 14);
         ui.button("tut:start", bx + half + gap, y, half, smallH, tut.menuLabel(), false, 14);
+        y += smallH + gap;
+        // hand-made scenarios with a goal and stars, and the personal records (Ops)
+        ui.button("ops:menu", bx, y, half, smallH, "Scenarios ▾", false, 14);
+        ui.button("ops:records", bx + half + gap, y, half, smallH, "Records", false, 14);
         y += smallH + gap;
         String[][] small = {{"load", "Load"}, {"replays", "Replays"}, {"settings", "Settings"}, {"help", "Help"}, {"notes", "What's new"}, {"quit", "Quit"}};
         for (int k = 0; k < small.length; k++)
@@ -1378,6 +1385,8 @@ public final class Game {
                 y += rh;
                 y += ui.wrap("The rules set the dead's speed and infection, the forces' strength, the weather and the time of day.", x, y + ui.dp(12), colW, ui.dp(Ui.M), Ui.DIM, 4) + ui.dp(14);
                 ui.button("editor", x, y, colW, ui.dp(40), "Make your own scenario", false, 13);
+                y += ui.dp(48);
+                ui.button("ops:mods", x, y, colW, ui.dp(40), opsUi.modsLabel(), opsUi.mods != 0, 13);
                 break;
             }
             default: {
@@ -1683,10 +1692,13 @@ public final class Game {
 
     private void start() {
         final List<Content.Scenario> list = scenariosFor(ngMode);
-        final Content.Scenario sc = baseUi.scenarioFor(list.isEmpty() ? null : list.get(Math.min(ngScenario, list.size() - 1)));
+        startWith(baseUi.scenarioFor(list.isEmpty() ? null : list.get(Math.min(ngScenario, list.size() - 1))), chosenRole());
+    }
+
+    /** Starts a game of this scenario played as this role, on the map chosen on the Custom game screen. */
+    void startWith(final Content.Scenario sc, final int role) {
         final int size = ngMapSize(), preset = ngPreset;
         final long seed = ngSeed;
-        final int role = chosenRole();
         final long k = key();
         // the preview already built this map (or is building it): use it rather than building it again
         final Thread pt = previewThread;
@@ -1716,7 +1728,8 @@ public final class Game {
                     // the rules sheet's choices, as recorded inputs (a replay plays by the same rules)
                     for (int r = 0; r < Rules.KEYS; r++) Actions.rule(nw, r, ngRules[r]);
                     // stakes: what decisions cost and lead to (a recorded input, so a replay plays with them too)
-                    if (ngStakes() > 0 && (sc == null || !"base".equals(sc.mode))) Actions.stakes(nw, ngStakes() - 1); // (a base has its own difficulty)
+                    if (ngStakes() > 0 && (sc == null || !"base".equals(sc.mode) && !Ops.isOps(sc))) Actions.stakes(nw, ngStakes() - 1); // (a base has its own difficulty)
+                    opsUi.atStart(nw, sc); // challenge modifiers and side missions, as recorded inputs
                     loadingText = "Putting everyone in place...";
                     startX = Setup.originX;
                     startY = Setup.originY;
@@ -2423,6 +2436,8 @@ public final class Game {
         }
         y = alertBanner(g, y);
         if (baseUi.on() && !w.ended) y = baseUi.hud(g, y);
+        opsUi.drain();
+        if (opsUi.on() && !w.ended) y = opsUi.hud(g, y);
         // the map's key, under the bar on the left; the minimap on the right
         float ky = y + m;
         legendB = -1;
@@ -2629,7 +2644,7 @@ public final class Game {
         keepHud(x0, y0, x1, y1);
     }
 
-    private void keepHud(float x0, float y0, float x1, float y1) {
+    void keepHud(float x0, float y0, float x1, float y1) {
         if (hudKeepN >= 12) return;
         int k = hudKeepN++ * 4;
         hudKeep[k] = x0;
@@ -4262,6 +4277,10 @@ public final class Game {
     // ------------------------------------------------------------------ the end
 
     private void endPanel(Gfx g) {
+        if (w.ops.enabled && w.ops.def != null && replay == null) {
+            opsUi.endPanel(g); // a scenario of our own: the stars, the medals, the celebration
+            return;
+        }
         if (w.stakes.on) {
             stakesEnd(g);
             return;
@@ -5222,7 +5241,7 @@ public final class Game {
         ui.title(title, m + ui.dp(84), ui.dp(34));
     }
 
-    private float maxScroll;
+    float maxScroll;
 
     private void radio(Gfx g) {
         int W = g.width(), H = g.height();
@@ -6696,6 +6715,10 @@ public final class Game {
             tut.onButton(id);
             return;
         }
+        if (id.startsWith("ops:")) {
+            opsUi.onButton(id);
+            return;
+        }
         if (id.startsWith("dec:")) {
             Stakes.Card c = w == null ? null : w.stakes.card;
             if (c != null && replay == null) {
@@ -7982,7 +8005,7 @@ public final class Game {
     static final float SLOP = 8;
 
     private boolean isScrollScreen() {
-        return screen == S_REPORT || screen == S_RADIO || screen == S_HELP || screen == S_NOTES || screen == S_NEW || screen == S_REPLAYS || screen == S_SETTINGS || screen == S_SLOTS;
+        return screen == S_OPS || screen == S_REPORT || screen == S_RADIO || screen == S_HELP || screen == S_NOTES || screen == S_NEW || screen == S_REPLAYS || screen == S_SETTINGS || screen == S_SLOTS;
     }
 
     private void joy(float x, float y) {

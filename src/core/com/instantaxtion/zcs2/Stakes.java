@@ -356,7 +356,7 @@ public final class Stakes extends Module {
 
     private void hour() {
         float m = RES[diff];
-        float econ = economy;
+        float econ = economy * w.ops.income(); // (budget cuts)
         money += 2.2f * m * econ;
         ammo += 4 * m * econ;
         fuel += 5 * m * econ;
