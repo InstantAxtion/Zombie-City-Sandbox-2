@@ -2204,6 +2204,7 @@ public final class Game {
         view.selectedFormation = inspFormation;
         view.inspectEnt = inspEnt;
         view.inspectVehicle = inspVeh;
+        view.inspectSettle = inspSettle;
         if (!hideUi) {
             view.labelArea(freeL, freeT, freeR, freeB);
             for (int k = 0; k < hudKeepN; k++) view.keepOut(hudKeep[k * 4], hudKeep[k * 4 + 1], hudKeep[k * 4 + 2], hudKeep[k * 4 + 3]);

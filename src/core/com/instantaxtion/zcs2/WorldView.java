@@ -24,6 +24,8 @@ public final class WorldView {
     public static final int OV_NONE = 0, OV_INFECTION = 1, OV_UTIL = 2, OV_SUPPLY = 3, OV_TRUST = 4, OV_FORCES = 5, OV_DEATHS = 6, OV_PEAK = 7;
     public static final String[] OV_NAMES = {"Plain", "Infection", "Utilities", "Supplies", "Trust and fear", "Forces and fronts", "Deaths", "Peak infection"};
     public int inspectEnt = -1, inspectVehicle = -1;
+    /** The town whose sheet is open (its corridor is drawn), or -1. */
+    public int inspectSettle = -1;
     public float brushX = -1, brushY, brushR, brushT;
     public int brushColor;
     /** An aimed strike waiting for confirmation (world x, y and radius), or x < 0. */
@@ -2760,8 +2762,8 @@ public final class WorldView {
                 } else break;
             }
         // a few at once: the most important; of the losses ("Man down") only the two biggest
-        int shown = 0, losses = 0;
-        for (int o = 0; o < n && shown < 4; o++) {
+        int shown = 0, losses = 0, cap = z < 0.03f ? 2 : z < 0.12f ? 3 : 4;
+        for (int o = 0; o < n && shown < cap; o++) {
             int k = coOrder[o];
             if (coKind[k] == Records.C_LOSS && losses >= 2) continue;
             float age = time - coBorn[k];
@@ -2776,7 +2778,14 @@ public final class WorldView {
             String t = coShown[k];
             float ts = 11.5f * dp, tw = g.textWidth(t, ts, true), ph = 18 * dp;
             float x0 = sx - tw / 2 - 12 * dp, x1 = sx + tw / 2 + 8 * dp, y0 = sy - ph / 2, y1 = sy + ph / 2;
-            if (x1 < 0 || x0 > cam.sw || y1 < 0 || y0 > cam.sh) continue;
+            if (sx < 0 || sx > cam.sw || sy + ph < 0 || sy > cam.sh) continue;
+            // kept whole on the screen: the pill slides in from an edge (the tick still points at the place)
+            float m = 4 * dp, shift = x0 < m ? m - x0 : x1 > cam.sw - m ? cam.sw - m - x1 : 0, vs = y0 < m ? m - y0 : y1 + 5 * dp > cam.sh - m ? cam.sh - m - y1 - 5 * dp : 0;
+            x0 += shift;
+            x1 += shift;
+            y0 += vs;
+            y1 += vs;
+            sy += vs;
             if (!place(x0, y0, x1, y1 + 5 * dp)) continue;
             shown++;
             if (coKind[k] == Records.C_LOSS) losses++;
@@ -2787,7 +2796,7 @@ public final class WorldView {
             g.fillRoundRect(x0 + 4 * dp, y0 + 4 * dp, 3 * dp, ph - 8 * dp, 1.5f * dp);
             // a tick down to the place
             g.line(sx, y1, sx, y1 + 5 * dp, 1.4f * dp);
-            labelAlways(g, t, sx - 2 * dp, sy + ts * 0.36f, 11.5f, MapPainter.alpha(0xFFFFFFFF, a), Gfx.ALIGN_CENTER, true);
+            labelAlways(g, t, (x0 + x1) / 2 + 2 * dp, sy + ts * 0.36f, 11.5f, MapPainter.alpha(0xFFFFFFFF, a), Gfx.ALIGN_CENTER, true);
         }
     }
 
