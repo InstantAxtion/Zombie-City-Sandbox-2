@@ -68,8 +68,8 @@ public final class Stakes extends Module {
     public int fallenAtDay;
 
     // ------------------------------------------------------------------ cards
-    public static final int T_FIRST = 0, T_EVAC = 1, T_QUAR = 2, T_BRIDGE = 3, T_RESERVE = 4, T_MARTIAL = 5, T_BOMB = 6;
-    private static final int TYPES = 7;
+    public static final int T_FIRST = 0, T_EVAC = 1, T_QUAR = 2, T_BRIDGE = 3, T_RESERVE = 4, T_MARTIAL = 5, T_BOMB = 6, T_HOSPITAL = 7, T_CURFEW = 8;
+    private static final int TYPES = 9;
 
     public static final class Card {
         public int id, type, place = -1, place2 = -1, arg = -1;
@@ -126,6 +126,17 @@ public final class Stakes extends Module {
     public String fbText = "";
     public float startTrust = 70;
 
+    // ------------------------------------------------------------------ pacing: the crisis comes in waves
+    /** The next wave (0: a flare-up in another town, 1: a horde forms, 2: the final wave on the capital; 3: all came). */
+    public int wave;
+    public final double[] waveAt = new double[3];
+    public static final String[] WAVE_NAMES = {"A second outbreak", "A horde forms", "The final wave"};
+    /** Choices that change what's coming (C_*), as bits. */
+    public int choices;
+    static final int C_QUIET = 1, C_WARNED = 2, C_CURFEW = 4, C_TREAT = 8, C_ALLIN = 16;
+    private boolean wasContained;
+    private int lastResignDay;
+
     public Stakes(World w) {
         super(w);
     }
@@ -165,6 +176,10 @@ public final class Stakes extends Module {
         startTrust = w.gov.trust;
         trustAtDay = w.gov.trust;
         dayReported = w.day();
+        float pace = diff == EASY ? 1.25f : diff == NORMAL ? 1f : 0.75f;
+        waveAt[0] = 600 * pace;
+        waveAt[1] = 1680 * pace;
+        waveAt[2] = 2880 * pace;
         makeGoals();
         if (!w.modules.contains(this)) w.modules.add(this);
     }
@@ -321,10 +336,19 @@ public final class Stakes extends Module {
             if (grade < 0) grade();
             return;
         }
+        if (wave < 3 && w.time >= waveAt[wave]) wave();
+        boolean contained = w.roles.containedAt >= 0;
+        if (contained && !wasContained && wave < 3) {
+            money += 10;
+            trust(4);
+            feedback(FB_GOOD, "Outbreak contained, for now");
+            w.news.headline("The outbreak is contained, for now. Officials warn it may not be over.", -1, -1);
+        }
+        wasContained = contained;
         goals();
         laters();
         trustConsequences(dt);
-        if (card == null) cards();
+        if (card == null && w.roles.role <= Roles.PRECINCT) cards();
         else if (t - card.at > 180) decide(card.id, card.opts.length - 1, true);
         mission();
         if (w.day() > dayReported) dayReport();
@@ -364,7 +388,7 @@ public final class Stakes extends Module {
                     feedback(FB_GOOD, s.name + " retaken");
                     trust(s.kind == Region.S_CITY ? 6 : 3);
                 } else fallen++;
-            } else if (sh >= 0.5f) {
+            } else if (sh >= 0.5f && w.time > 60 && (st >= w.stats.zBySettlement.length || w.stats.zBySettlement[st] >= 100)) {
                 status[k] = FALLEN;
                 fallen++;
                 trail.add(st);
@@ -459,7 +483,7 @@ public final class Stakes extends Module {
             nextRiotCheck = w.time + 60 * (diff == HARD ? 3 : diff == NORMAL ? 4 : 6);
             int h = (int) (w.time / 60);
             if (tr < 35 && hash(w.seed, h, 7) % 3 != 0 && !w.gov.martialLaw()) {
-                int st = biggestHeld();
+                int st = heldTown((int) hash(w.seed, h, 5));
                 if (st >= 0) {
                     Region.Settlement s = w.r.settlements.get(st);
                     riots++;
@@ -469,7 +493,8 @@ public final class Stakes extends Module {
                     feedback(FB_BAD, "Riots in " + s.name);
                 }
             }
-            if (tr < 25 && hash(w.seed, h, 11) % 2 == 0 && resignations < 6) {
+            if (tr < 25 && hash(w.seed, h, 11) % 2 == 0 && resignations < 6 && w.day() > lastResignDay) {
+                lastResignDay = w.day();
                 resignations++;
                 money = Math.max(0, money - 5);
                 if (reserves > 0) reserves--;
@@ -489,6 +514,20 @@ public final class Stakes extends Module {
         }
     }
 
+    /** A held town picked by a hash, the bigger the likelier (riots break out where people are). */
+    private int heldTown(int h) {
+        long sum = 0;
+        for (int k = 0; k < towns.length; k++) if (status[k] != FALLEN && status[k] != BOMBED) sum += w.r.settlements.get(towns[k]).residents;
+        if (sum <= 0) return -1;
+        long pick = (h & 0x7FFFFFFF) % sum;
+        for (int k = 0; k < towns.length; k++) {
+            if (status[k] == FALLEN || status[k] == BOMBED) continue;
+            pick -= w.r.settlements.get(towns[k]).residents;
+            if (pick < 0) return towns[k];
+        }
+        return -1;
+    }
+
     private int biggestHeld() {
         int best = -1, bp = -1;
         for (int k = 0; k < towns.length; k++) {
@@ -506,7 +545,8 @@ public final class Stakes extends Module {
 
     private void mission() {
         if (!mission || w.ended || w.watching) return;
-        boolean ownGoal = w.roles.goal() != null;
+        String og = w.roles.goal();
+        boolean ownGoal = og != null && og.length() > 0;
         if (ownGoal) {
             // a campaign has its goal; the stakes add the fail state of the capital falling for the leaders
             int ro = w.roles.role;
@@ -514,7 +554,7 @@ public final class Stakes extends Module {
                 end(false, "The capital has fallen", w.r.city().name + " is in the hands of the zombies. The government has fled and you with it.");
             return;
         }
-        if (w.roles.containedAt >= 0) {
+        if (w.roles.containedAt > waveAt[2] && wave >= 3) {
             end(true, "Outbreak contained", "Every zombie is down and no one bitten is left to turn. " + News.num(lost) + " people were lost.");
             return;
         }
@@ -530,6 +570,81 @@ public final class Stakes extends Module {
             if (fallenNow <= FALL_LIMIT[diff] / 2) end(true, "You held the country", "After " + MISSION_DAYS[diff] + " days zombies still walk, but most towns stand. " + News.num(lost) + " people were lost.");
             else end(false, "Out of time", "After " + MISSION_DAYS[diff] + " days the outbreak still grows and " + fallenNow + " towns have fallen.");
         }
+    }
+
+    /** The crisis in waves: bigger after bad choices (and on Hard), smaller after good ones (and on Easy). */
+    private void wave() {
+        int k = wave++;
+        float m = diff == EASY ? 0.6f : diff == NORMAL ? 1f : 1.6f;
+        if ((choices & C_QUIET) != 0) m *= 1.5f;
+        if ((choices & C_CURFEW) != 0) m *= 0.75f;
+        if ((choices & C_TREAT) != 0) m *= 1.2f;
+        if ((choices & C_ALLIN) != 0) m *= 0.8f;
+        Region.Settlement cap = w.r.city();
+        if (k == 0) {
+            // an infected traveller: another town, away from the first
+            int st = pickTown((int) hash(w.seed, 17, 0), false);
+            if (st < 0) return;
+            Region.Settlement s = w.r.settlements.get(st);
+            int n = Math.round(350 * m);
+            horde(s, s, 0.15f, n);
+            w.news.headline("A second outbreak: zombies in " + s.name + ", far from the first" + ((choices & C_QUIET) != 0 ? ". Nobody there had been warned." : ""), s.cx * 16f, s.cy * 16f);
+            feedback(FB_BAD, "A second outbreak in " + s.name);
+        } else if (k == 1) {
+            int st = pickTown((int) hash(w.seed, 23, 1), true);
+            if (st < 0) return;
+            Region.Settlement s = w.r.settlements.get(st);
+            int n = Math.round(3500 * m);
+            horde(s, cap, -0.25f, n);
+            w.news.headline("A horde of " + News.num(n) + " zombies has formed near " + s.name, s.cx * 16f, s.cy * 16f);
+            feedback(FB_BAD, "A horde forms near " + s.name);
+        } else {
+            int n = Math.round(9000 * m);
+            int a = pickTown((int) hash(w.seed, 29, 2), true), b = pickTown((int) hash(w.seed, 31, 3), true);
+            if (a >= 0) horde(w.r.settlements.get(a), cap, 0.3f, n / 2);
+            if (b >= 0) horde(w.r.settlements.get(b), cap, 0.3f, n - n / 2);
+            w.news.headline("The final wave: " + News.num(n) + " zombies are marching on " + cap.name, cap.cx * 16f, cap.cy * 16f);
+            feedback(FB_BAD, "The final wave marches on " + cap.name);
+        }
+    }
+
+    /** A horde of n: from town s, part of the way (f) towards t (negative: away from it), on open ground. */
+    private void horde(Region.Settlement s, Region.Settlement t, float f, int n) {
+        float x = s.cx * 16f + (t.cx - s.cx) * 16f * f, y = s.cy * 16f + (t.cy - s.cy) * 16f * f;
+        if (s == t) x += s.radius * 16f * 0.5f;
+        x = Math.max(64, Math.min(w.r.px() - 64, x));
+        y = Math.max(64, Math.min(w.r.px() - 64, y));
+        float[] p = w.r.openGroundNear(x, y, true);
+        if (p != null) {
+            x = p[0];
+            y = p[1];
+        }
+        free = true;
+        try {
+            Actions.scripted(w, Actions.HORDE, new float[]{x, y}, new int[]{n}, null);
+        } finally {
+            free = false;
+        }
+    }
+
+    /** A town not fallen and not the capital, picked by a hash; far: of the half furthest from the capital. */
+    private int pickTown(int h, boolean far) {
+        Region.Settlement cap = w.r.city();
+        List<Integer> c = new ArrayList<Integer>();
+        float maxD = 0;
+        for (int st : towns) {
+            Region.Settlement s = w.r.settlements.get(st);
+            maxD = Math.max(maxD, Math.abs(s.cx - cap.cx) + Math.abs(s.cy - cap.cy));
+        }
+        for (int k = 0; k < towns.length; k++) {
+            Region.Settlement s = w.r.settlements.get(towns[k]);
+            if (s.capital || status[k] == FALLEN || status[k] == BOMBED) continue;
+            float d = Math.abs(s.cx - cap.cx) + Math.abs(s.cy - cap.cy);
+            if (far && d < maxD * 0.5f) continue;
+            if (!far && status[k] != SAFE) continue;
+            c.add(towns[k]);
+        }
+        return c.isEmpty() ? -1 : c.get(Math.abs(h) % c.size());
     }
 
     /** Days the mission runs (with no campaign goal of its own). */
@@ -561,7 +676,7 @@ public final class Stakes extends Module {
     /** 0-100: lives kept, ground held, trust, objectives, a win. */
     public int score() {
         long start = Math.max(1, w.stats.startPeople);
-        float alive = 1 - Math.min(1, lost * 20f / start); // losing 5% of the country scores nothing here
+        float alive = 1 - Math.min(1, lost * 50f / start); // losing 2% of the country scores nothing here
         float ground = towns.length == 0 ? 1 : 1 - Math.min(1, fallenNow / (float) Math.max(1, FALL_LIMIT[diff]));
         float tr = w.gov.trust / 100f;
         float obj = goals.isEmpty() ? 0.5f : goalsMet() / (float) goals.size();
@@ -603,8 +718,34 @@ public final class Stakes extends Module {
 
     private void cards() {
         double t = w.time;
-        if (t - lastCardAt < gap() && seen[T_FIRST]) return;
         int z = w.totalZombies();
+        // the first hour: small calls to make straight away, a few minutes apart
+        if (seen[T_FIRST] && t - lastCardAt > 15 && z > 0) {
+            int st = worstTown();
+            if (!seen[T_HOSPITAL] && t > 25 && st >= 0) {
+                Region.Settlement s = w.r.settlements.get(st);
+                Card c = newCard(T_HOSPITAL, st);
+                c.title = "Bitten patients in " + s.name;
+                c.text = "Ambulances are bringing bitten people to the hospital in " + s.name + ". Some of them have died and got up again. Doctors want to keep treating everyone.";
+                c.opts = new String[]{"Turn the bitten away", "Keep treating them"};
+                c.effects = new String[]{"$3M, trust down 3. The hospital stays clean; the bitten turn where they are.",
+                        "Free, trust up 2. If the bitten turn inside, the hospital could fall."};
+                post(c);
+                return;
+            }
+            if (!seen[T_CURFEW] && t > 50 && !w.gov.curfew && st >= 0) {
+                Region.Settlement s = w.r.settlements.get(st);
+                Card c = newCard(T_CURFEW, st);
+                c.title = "Keep people indoors?";
+                c.text = "Zombies are on the streets of " + s.name + ". Shops, schools and offices are still open. A curfew empties the streets and costs the economy.";
+                c.opts = new String[]{"Order a curfew", "Keep life normal"};
+                c.effects = new String[]{"$2M, trust down 2, the economy slows. Fewer people meet the zombies.",
+                        "Free. The economy keeps going; people stay out in the open."};
+                post(c);
+                return;
+            }
+        }
+        if (t - lastCardAt < gap() && seen[T_FIRST]) return;
         // the first reports: something to decide straight away
         if (!seen[T_FIRST]) {
             if (z > 0 && t > 8) {
@@ -624,7 +765,7 @@ public final class Stakes extends Module {
         // evacuate early or late
         if (!seen[T_EVAC] && t > 90) {
             int st = worstTown();
-            if (st >= 0 && !w.gov.evacuating(st)) {
+            if (st >= 0 && !w.gov.evacuating(st) && st < w.stats.zBySettlement.length && w.stats.zBySettlement[st] >= 20) {
                 Region.Settlement s = w.r.settlements.get(st);
                 Card c = newCard(T_EVAC, st);
                 c.title = "Evacuate " + s.name + "?";
@@ -835,6 +976,7 @@ public final class Stakes extends Module {
                         money -= 6;
                         if (c.place >= 0) Actions.scripted(w, Actions.REQUEST_ARMY, null, new int[]{c.place}, null);
                         if (w.gov.level < 1) w.gov.raiseTo(1);
+                        choices |= C_ALLIN;
                         said = "sent everything to " + where + " at once";
                     } else if (opt == 1) {
                         money -= 2;
@@ -842,9 +984,14 @@ public final class Stakes extends Module {
                         economy = Math.max(0.15f, economy - 0.03f);
                         w.rules.set(Rules.FLEE, 1);
                         w.news.headline("The government warns of a dangerous outbreak in " + where + ". Stay indoors, leave if told to.", px, py);
+                        choices |= C_WARNED;
                         said = "warned the public about " + where;
                     } else {
                         later(L_COVERUP, 1440, c.place, -1, null);
+                        w.gov.heldT = 360;
+                        w.gov.heldLevel = 0;
+                        w.gov.heldNat = 1e9f;
+                        choices |= C_QUIET;
                         said = "kept the attacks in " + where + " quiet";
                     }
                     break;
@@ -913,6 +1060,28 @@ public final class Stakes extends Module {
                         later(L_BRIDGE_OPEN, 360, c.place, -1, null);
                         said = "kept the bridge at " + where + " open for the refugees";
                     }
+                    break;
+                case T_HOSPITAL:
+                    if (opt == 0) {
+                        money -= 3;
+                        trust(-3);
+                        w.services.setAdmitBitten(c.place, false, true);
+                        said = "turned the bitten away from the hospital in " + where;
+                    } else {
+                        trust(2);
+                        choices |= C_TREAT;
+                        said = "kept treating the bitten in " + where;
+                    }
+                    break;
+                case T_CURFEW:
+                    if (opt == 0) {
+                        money -= 2;
+                        trust(-2);
+                        economy = Math.max(0.15f, economy - 0.03f);
+                        w.gov.setCurfew(true);
+                        choices |= C_CURFEW;
+                        said = "ordered a curfew";
+                    } else said = "kept life normal while zombies walked in " + where;
                     break;
                 case T_BOMB:
                     if (opt == 0) {
@@ -1194,6 +1363,11 @@ public final class Stakes extends Module {
         o.writeInt(dayReported);
         o.writeUTF(dayReport);
         o.writeFloat(startTrust);
+        o.writeInt(wave);
+        for (double d : waveAt) o.writeDouble(d);
+        o.writeInt(choices);
+        o.writeBoolean(wasContained);
+        o.writeInt(lastResignDay);
     }
 
     @Override
@@ -1295,6 +1469,11 @@ public final class Stakes extends Module {
         dayReported = in.readInt();
         dayReport = in.readUTF();
         startTrust = in.readFloat();
+        wave = in.readInt();
+        for (int k = 0; k < waveAt.length; k++) waveAt[k] = in.readDouble();
+        choices = in.readInt();
+        wasContained = in.readBoolean();
+        lastResignDay = in.readInt();
     }
 
     private static void strings(DataOutputStream o, List<String> l) throws IOException {
