@@ -44,6 +44,8 @@ public final class RoadGraph {
     private int routesVersion = -1;
     /** Long routes answered from the cache, for probes. */
     public long routeHits;
+    /** Long trips planned (route2), their total and longest time in ns (for probes). */
+    public long route2Calls, route2Ns, route2Worst;
 
     public int addNode(float x, float y, int settlement) {
         version++;
@@ -203,7 +205,12 @@ public final class RoadGraph {
             Long k = (long) a << 32 | b;
             int[] r = routes.get(k);
             if (r == null && !routes.containsKey(k)) {
+                long t0 = System.nanoTime();
                 r = route2(a, b);
+                long dt = System.nanoTime() - t0;
+                route2Calls++;
+                route2Ns += dt;
+                if (dt > route2Worst) route2Worst = dt;
                 routes.put(k, r);
             } else routeHits++;
             return r == null ? null : r.clone();

@@ -617,9 +617,21 @@ public final class Forces extends Module {
         w.news.count("shelled:" + st, "Shelling " + (st >= 0 ? "in " + w.r.settlements.get(st).name : "in the country") + " killed %d {people} sheltering in their homes", lost, w.sec.cx(s), w.sec.cy(s));
     }
 
+    /**
+     * How much better the forces fight a long war (1 until warEscalateAfter days, then warEscalation more a day): units
+     * learn the dead, the country's industry and the allies come in. A war that drags on is pulled in, so how long the
+     * big wars take depends far less on the luck of their first weeks (national maps; 1 on today's maps).
+     */
+    float escalation() {
+        float k = w.rule("warEscalation", 0);
+        if (k <= 0) return 1;
+        float days = (float) (w.time / 1440.0) - w.rule("warEscalateAfter", 14);
+        return days <= 0 ? 1 : 1 + k * days;
+    }
+
     /** Fights nobody is watching: the people at each station and formation against the dead counted near it. */
     private void aggregate(float dt) {
-        float kill = w.rule("aggregateKill", 0.02f), loss = w.rule("aggregateLoss", 0.0008f);
+        float kill = w.rule("aggregateKill", 0.02f) * escalation(), loss = w.rule("aggregateLoss", 0.0008f);
         float rounds = w.rule("roundsPerKill", 4), findHalf = w.rule("findHalf", 0);
         Sectors sec = w.sec;
         for (Region.Facility f : w.r.facilities) {

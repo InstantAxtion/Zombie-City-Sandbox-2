@@ -634,6 +634,10 @@ public final class ScaleProbe {
         // SAMPLE=1: a watchdog takes the main thread's stack every 5 ms once a step has run 40 ms, and prints where
         // the slow steps spent their time (the deepest frames of ours)
         final boolean sample = System.getenv("SAMPLE") != null;
+        // PARTS=1: what each part of the step took in the steps over 50 ms (mean and most)
+        if (System.getenv("PARTS") != null) World.partNs = new long[64];
+        int slowSteps = 0;
+        final java.util.Map<String, Long> partSum = new java.util.HashMap<String, Long>(), partMax = new java.util.HashMap<String, Long>();
         final Thread main = Thread.currentThread();
         final long[] stepStart = {0};
         final java.util.Map<String, Integer> where = new java.util.HashMap<String, Integer>();
@@ -675,6 +679,15 @@ public final class ScaleProbe {
             if (d > 40e6) over40++;
             if (d > 60e6) over60++;
             if (d > 100e6) over100++;
+            if (World.partNs != null && d > 50e6) {
+                slowSteps++;
+                for (int q = 0; q < Math.min(w.partNames.size(), World.partNs.length); q++) {
+                    String nm = w.partNames.get(q);
+                    partSum.put(nm, (partSum.containsKey(nm) ? partSum.get(nm) : 0L) + World.partNs[q]);
+                    if (World.partNs[q] > (partMax.containsKey(nm) ? partMax.get(nm) : 0L)) partMax.put(nm, World.partNs[q]);
+                }
+            }
+            if (World.partNs != null) java.util.Arrays.fill(World.partNs, 0);
             if (d > worst) {
                 worst = d;
                 worstAt = w.clock();
@@ -684,6 +697,21 @@ public final class ScaleProbe {
         for (java.lang.management.GarbageCollectorMXBean b : gcs) gc += b.getCollectionTime();
         System.out.printf("%-9s seed %d %s: %s on %s, %d steps, mean %.1f ms, worst %.0f ms (%s), over 40 ms %d, over 60 ms %d, over 100 ms %d; GC %d ms%n", scen, seed, good ? "good" : "idle",
                 w.ended ? (w.won ? "won" : "lost") : "going", w.clock(), n, total / 1e6 / Math.max(1, n), worst / 1e6, worstAt, over40, over60, over100, gc - gc0);
+        if (slowSteps > 0) {
+            java.util.List<String> names = new java.util.ArrayList<String>(partSum.keySet());
+            final java.util.Map<String, Long> ps = partSum;
+            java.util.Collections.sort(names, new java.util.Comparator<String>() {
+                public int compare(String x, String y) { return Long.compare(ps.get(y), ps.get(x)); }
+            });
+            StringBuilder sb = new StringBuilder();
+            for (int q = 0; q < Math.min(8, names.size()); q++)
+                sb.append(String.format("  %s %.1f (most %.0f)", names.get(q), partSum.get(names.get(q)) / 1e6 / slowSteps, partMax.get(names.get(q)) / 1e6));
+            System.out.printf("    in the %d steps over 50 ms, ms:%s%n", slowSteps, sb);
+        }
+        World.partNs = null;
+        RoadGraph rg = w.r.roads;
+        System.out.printf("    long trips planned %d, %.1f ms each, the longest %.0f ms; answered from the cache %d%n", rg.route2Calls, rg.route2Ns / 1e6 / Math.max(1, rg.route2Calls),
+                rg.route2Worst / 1e6, rg.routeHits);
         if (dog != null) {
             dog.interrupt();
             java.util.List<java.util.Map.Entry<String, Integer>> es = new java.util.ArrayList<java.util.Map.Entry<String, Integer>>(where.entrySet());
