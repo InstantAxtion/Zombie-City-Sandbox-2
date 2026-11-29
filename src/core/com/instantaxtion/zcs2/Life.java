@@ -59,6 +59,7 @@ public final class Life extends Module {
         super(w);
         on = w.rule("life", 0) > 0;
         flowOn = w.rule("lifeFlow", 0) > 0;
+        variety = w.rule("lifeVariety", 0) > 0;
         commute = new Commute(w);
     }
 
@@ -484,6 +485,41 @@ public final class Life extends Module {
         for (int k = 0; k < Math.min(room, burst); k++) spawnCar(k, cars < want * 0.5f, panicky > 0);
     }
 
+    /** Content rule lifeVariety: taxis, vans, lorries, motorbikes and tractors among the moving cars (0: every one a car). */
+    private final boolean variety;
+    private Content.VType vTaxi, vVan, vLorry, vBike, vTractor;
+
+    /**
+     * What sets off from sector s: in a city's busy middle taxis and motorbikes, in towns vans and the odd lorry, out
+     * in the country tractors and lorries; fewer motorbikes where it's cold. Picked by a hash (no dice taken).
+     */
+    private Content.VType mix(int s, long salt, Content.VType car) {
+        if (vTaxi == null) {
+            vTaxi = w.c.vtype("taxi");
+            vVan = w.c.vtype("delivery_van");
+            vLorry = w.c.vtype("lorry");
+            vBike = w.c.vtype("motorbike");
+            vTractor = w.c.vtype("tractor");
+        }
+        int st = w.sec.settlement[s];
+        int kind = st >= 0 ? w.r.settlements.get(st).kind : -1;
+        boolean city = kind == Region.S_CITY, town = kind == Region.S_TOWN;
+        float busy = commute.busy(s);
+        float taxi = city ? 0.06f + 0.14f * Math.min(1, busy * 2) : town ? 0.02f : 0;
+        float van = city ? 0.08f : town ? 0.1f : 0.06f;
+        float lorry = city ? 0.02f : town ? 0.04f : 0.09f;
+        float bike = (city ? 0.08f : 0.05f) * (w.r.preset == RegionGen.HIGHLANDS ? 0.5f : 1);
+        float tractor = city ? 0 : town ? 0.01f : 0.14f;
+        float u = Rng.unit(w.seed, salt, 91);
+        Content.VType t = null;
+        if ((u -= taxi) < 0) t = vTaxi;
+        else if ((u -= van) < 0) t = vVan;
+        else if ((u -= lorry) < 0) t = vLorry;
+        else if ((u -= bike) < 0) t = vBike;
+        else if ((u -= tractor) < 0) t = vTractor;
+        return t != null ? t : car;
+    }
+
     /** One car sets off: from a parked place or a junction in the area, to a building elsewhere or out through it. */
     private void spawnCar(int k, boolean anywhere, boolean panic) {
         RoadGraph g = w.r.roads;
@@ -565,6 +601,7 @@ public final class Life extends Module {
         y = y + uy * ul * 0.62f + ux * lane;
         if (!anywhere && onScreen(x, y, -40)) return;
         float h0 = (float) Math.atan2(uy, ux);
+        if (variety) ct = mix(s, salt, ct);
         if (!room(x, y, h0, ct.length * 0.5f + 8, ct.width * 0.5f + 4)) return;
         int v = take(ct, x, y, h0, K_CAR);
         // who drives: someone of these streets; through traffic (not fleeing) is someone of where it is going, on

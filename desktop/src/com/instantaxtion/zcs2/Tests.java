@@ -171,7 +171,8 @@ public final class Tests {
             {7897239060411807373L, 9038438651684203923L, -9209366091710352198L, 6584684576423565691L, 4915685661043886288L, 4473391266464271395L,
                     899034403475077398L, -8743856849602321660L, 6454688224853898311L},
     };
-    static final long[][] GOLDEN_STATE = {
+    /** GOLDEN_STATE before the city's traffic got its taxis, vans, lorries, motorbikes and tractors (lifeVariety = 0 gives these). */
+    static final long[][] GOLDEN_STATE_PRE_VARIETY = {
             // re-recorded for the rules of the road (trafficRules) and the traffic unit at checkpoints, on purpose: junction
             // boxes, officers directing traffic, stuck vehicles giving up; with TRAFFIC_OFF=1 the state is GOLDEN_STATE_PRE_TRAFFIC
             {7654424956117106756L, -4802599624463627427L, 4969422562360805072L, 7447016316210968618L, -1251658038329935060L, -6358024525359122467L, -3750422329828928361L},
@@ -179,6 +180,15 @@ public final class Tests {
             {6057724891581299865L, -662682017993769212L, 796789463934650154L, -4096694456154063855L, 5925703504419463499L, -7222302382595579965L, 5089315539222090244L, 6762120145133713091L, 8539240513669938494L, 7138774312143057091L, 7973920488303281954L},
             {-8239701250703149897L, -5262759615356033626L, 4567691975477261540L, -586750600347933602L, -3969789423427792570L, 6776732134745938509L, -1866714360696943751L, 8569137942988715445L, -8390270215272726921L, -8390270215272726921L, -8390270215272726921L},
             {-4225069886478773077L, 4614444993464810022L, 44485219861541013L, -6509752343387973747L, 652525443952190310L, -4134984110170658204L, 7084962310413769865L, -5366975364876317203L, 6346323523833229489L},
+    };
+    static final long[][] GOLDEN_STATE = {
+            // re-recorded for the city's traffic mix (lifeVariety, on purpose: taxis, vans, lorries, motorbikes and tractors
+            // move, park and get in each other's way differently); with VARIETY_OFF=1 the state is GOLDEN_STATE_PRE_VARIETY
+            {0L},
+            {0L},
+            {0L},
+            {0L},
+            {0L},
     };
     static final long[][] GOLDEN = {
             // re-recorded with GOLDEN_STATE for the rules of the road (content.ini and the outcomes changed)
@@ -1490,14 +1500,17 @@ public final class Tests {
                 // TRAFFIC_OFF=1: with the rules of the road and the traffic unit at checkpoints off, the state is exactly
                 // what it was before them (GOLDEN_STATE_PRE_TRAFFIC)
                 boolean trafficOff = System.getenv("TRAFFIC_OFF") != null;
+                // VARIETY_OFF=1: with the city's traffic all plain cars again, the state is GOLDEN_STATE_PRE_VARIETY
+                boolean varietyOff = System.getenv("VARIETY_OFF") != null;
+                if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 0);
                 // (the services came before the rules of the road: SERVICES_OFF turns both off)
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
                 for (int k = 0; k < GOLDEN.length; k++) {
                     long[][] got = golden(k);
-                    if (off || trafficOff) {
+                    if (off || trafficOff || varietyOff) {
                         StringBuilder b = new StringBuilder();
                         for (long v : got[1]) b.append(b.length() > 0 ? ", " : "").append(v).append('L');
-                        long[] want = off ? GOLDEN_STATE_PRE[k] : GOLDEN_STATE_PRE_TRAFFIC[k];
+                        long[] want = off ? GOLDEN_STATE_PRE[k] : trafficOff ? GOLDEN_STATE_PRE_TRAFFIC[k] : GOLDEN_STATE_PRE_VARIETY[k];
                         if (!java.util.Arrays.equals(got[1], want)) bad.append("\n  scenario ").append(k).append(" state (rules off) now {").append(b).append('}');
                         continue;
                     }
@@ -1514,6 +1527,7 @@ public final class Tests {
                 SectorIndex.paranoid = false;
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 1);
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
+                if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 1);
                 check(bad.length() == 0, "outcomes changed:" + bad);
             }
         });
