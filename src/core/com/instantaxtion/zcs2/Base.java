@@ -352,7 +352,7 @@ public final class Base extends Module {
 
     /** How many come in wave n (by day): grows faster than linearly. */
     public static int waveSizeFor(int n, int difficulty, boolean night) {
-        float s = 10 + 5 * n + 0.9f * n * n;
+        float s = 10 + 5 * n + 1.1f * n * n + 0.06f * n * n * n;
         s *= difficulty == 0 ? 0.7f : difficulty == 2 ? 1.35f : 1;
         if (night) s *= 1.3f;
         return Math.max(4, Math.round(s));
@@ -529,8 +529,12 @@ public final class Base extends Module {
             spawn(dt);
             if (((int) waveT) % 6 == 0) w.fx.noise(cx, cy, 30, 4); // the base's sounds carry
             waveAlive = alive();
-            if (spawnLeft == 0 && (waveAlive == 0 || waveT > WAVE_MAX && waveAlive <= Math.max(3, waveSize / 8))) {
-                if (waveAlive > 0) tell("The last " + waveAlive + " of wave " + wave + " drift away");
+            boolean stragglers = waveT > WAVE_MAX && waveAlive <= Math.max(3, waveSize / 4) || waveT > WAVE_MAX * 2 && stragglersAway();
+            if (spawnLeft == 0 && (waveAlive == 0 || stragglers)) {
+                if (waveAlive > 0) {
+                    tell("The last " + waveAlive + " of wave " + wave + " drift away");
+                    driftAway();
+                }
                 endWave();
             }
             overrun(dt);
@@ -593,6 +597,32 @@ public final class Base extends Module {
             spawnLeft--;
         }
         for (int d = 0; d < dirN; d++) w.fx.noise(spawnX[d] + (cx - spawnX[d]) * 0.5f, spawnY[d] + (cy - spawnY[d]) * 0.5f, 26, 3);
+    }
+
+    /** None of the wave's dead left is at the walls (they are lost out there, or stuck). */
+    private boolean stragglersAway() {
+        Ents e = w.e;
+        float r2 = radius * radius * 2.6f;
+        for (int k = 0; k < wN; k++) {
+            int i = wEnt[k];
+            if (i >= e.top || e.uid[i] != wUid[k] || e.kind[i] != Ents.ZOMBIE || e.loc[i] != Ents.FREE) continue;
+            float dx = e.x[i] - cx, dy = e.y[i] - cy;
+            if (dx * dx + dy * dy < r2) return false;
+        }
+        return true;
+    }
+
+    /** The wave's last, out beyond the walls, wander off (into the country's counts, far from here). */
+    private void driftAway() {
+        Ents e = w.e;
+        float r2 = radius * radius * 2.6f;
+        for (int k = 0; k < wN; k++) {
+            int i = wEnt[k];
+            if (i >= e.top || e.uid[i] != wUid[k] || e.kind[i] != Ents.ZOMBIE || e.loc[i] != Ents.FREE) continue;
+            float dx = e.x[i] - cx, dy = e.y[i] - cy;
+            if (dx * dx + dy * dy >= r2) e.remove(i);
+        }
+        wN = 0;
     }
 
     /** The wave's dead still walking. */

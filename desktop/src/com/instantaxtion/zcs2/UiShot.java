@@ -1429,9 +1429,10 @@ public final class UiShot {
         tap("mode:3");
         frames(2);
         long t0 = System.currentTimeMillis();
-        while (System.currentTimeMillis() - t0 < 6000) { frames(1); Thread.sleep(50); }
+        while (System.currentTimeMillis() - t0 < 15000 && game.previewRegion() == null) { frames(1); Thread.sleep(50); }
+        frames(3);
         shot("b01-setup");
-        tap("scen:4");
+        game.ngScenario = 4;
         frames(2);
         tap("bs:2");
         frames(2);

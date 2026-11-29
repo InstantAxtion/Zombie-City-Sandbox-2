@@ -844,6 +844,27 @@ public final class Game {
         }
     }
 
+    /** The mode tabs: one row when every name fits whole, else two (three, then two); returns their height. */
+    private float modeTabs(Gfx g, float m, float y, float colW) {
+        float gap = ui.dp(6), h = ui.dp(38);
+        float cw = (colW - gap * (TABS.length - 1)) / TABS.length;
+        boolean one = true;
+        for (String t : TABS) if (g.textWidth(t, ui.dp(13), true) > cw - ui.dp(10)) one = false;
+        if (one) {
+            float ts = ui.rowSize(TABS, cw, 13);
+            for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + gap), y, cw, h, TABS[i], ngMode == i, ts);
+            return h + ui.dp(8);
+        }
+        int first = 3;
+        float c1 = (colW - gap * (first - 1)) / first, c2 = (colW - gap * (TABS.length - first - 1)) / (TABS.length - first);
+        for (int i = 0; i < TABS.length; i++) {
+            boolean top = i < first;
+            float x = top ? m + i * (c1 + gap) : m + (i - first) * (c2 + gap);
+            ui.button("mode:" + i, x, top ? y : y + h + gap, top ? c1 : c2, h, TABS[i], ngMode == i, 13);
+        }
+        return h * 2 + gap + ui.dp(8);
+    }
+
     private void newGame(Gfx g) {
         int W = g.width(), H = g.height();
         g.color(Ui.SCREEN);
@@ -857,10 +878,8 @@ public final class Game {
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
         ui.title("Custom game", m + ui.dp(84), ui.dp(35));
         y = ui.dp(56);
-        float cw = (colW - ui.dp(6) * (TABS.length - 1)) / TABS.length;
-        float tabTs = ui.rowSize(TABS, cw, 13);
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y, cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
-        y += ui.dp(46);
+        float tabsH = modeTabs(g, m, y, colW);
+        y += tabsH;
         List<Content.Scenario> list = scenariosFor(ngMode);
         if (ngScenario >= list.size()) ngScenario = 0;
         // the list: a fixed area (so nothing below jumps between tabs), cards as tall as their text, scrolling
@@ -885,7 +904,7 @@ public final class Game {
         ui.unclipHits();
         // a card half scrolled out of the list mustn't take taps outside it: the tabs above go on top again, and
         // below the list nothing of it can be tapped
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
+        modeTabs(g, m, y - tabsH, colW);
         ui.block(0, y + listH, land ? m + colW + ui.dp(8) : W, H - y - listH);
         if (list.isEmpty()) {
             g.color(Ui.DIM);
