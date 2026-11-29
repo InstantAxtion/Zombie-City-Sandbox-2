@@ -557,6 +557,7 @@ public final class WorldView {
         float lk = lean3d ? 0.0016f * rise : 0;
         float maxLean = 60 * rise;
         boolean detail = z > 0.45f;
+        nightNow = 1 - w.daylight();
         // pass 0: soft shadows (the sun in the south-west... from the top left), pass 1: walls, pass 2: roofs
         for (int pass = 0; pass < 3; pass++) {
             for (int k = 0; k < n; k++) {
@@ -609,21 +610,37 @@ public final class WorldView {
         g.color(c);
         g.fillPoly(poly, 4);
         if (!detail || depth < 5) return;
-        int rows = Math.min(floors, (int) (depth / 3.5f));
-        if (rows <= 0) return;
-        g.color(0x58101826);
-        float lw = Math.max(1, depth / rows * 0.38f);
         float ex = (bx - ax), ey = (by - ay), el = (float) Math.sqrt(ex * ex + ey * ey);
         if (el < 4) return;
+        // a darker plinth at the foot, a pale cornice at the top
+        g.color(0x30000000);
+        g.line(ax + lx * 0.04f, ay + ly * 0.04f, bx + lx * 0.04f, by + ly * 0.04f, Math.max(1, depth * 0.08f));
+        g.color(0x28FFFFFF);
+        g.line(ax + lx * 0.97f, ay + ly * 0.97f, bx + lx * 0.97f, by + ly * 0.97f, Math.max(0.8f, depth * 0.04f));
+        int rows = Math.min(floors, (int) (depth / 3.5f));
+        if (rows <= 0) return;
+        float lw = Math.max(1, depth / rows * 0.38f);
         float inset = Math.min(3, el * 0.1f) / el;
+        // windows in bays along each floor, a few lit at night
+        int cols = Math.max(1, Math.min(14, (int) (el / Math.max(3.5f, lw * 2.2f))));
+        if (rows * cols > 90) cols = Math.max(1, 90 / rows);
+        float span = 1 - inset * 2, cell = span / cols, gap = cell * 0.3f;
+        boolean lit = nightNow > 0.3f;
+        int seed = Float.floatToIntBits(ax * 7 + ay);
         for (int k = 0; k < rows; k++) {
             float f = (k + 0.55f) / (rows + 0.2f);
             float px = ax + lx * f, py = ay + ly * f;
-            g.line(px + ex * inset, py + ey * inset, px + ex * (1 - inset), py + ey * (1 - inset), lw);
+            for (int q = 0; q < cols; q++) {
+                float s0 = inset + q * cell + gap / 2, s1 = s0 + cell - gap;
+                int h = (seed + k * 31 + q * 17) * 0x9E3779B1;
+                g.color(lit && ((h >>> 28) & 7) < 2 ? 0xC8FFD890 : 0x60101826);
+                g.line(px + ex * s0, py + ey * s0, px + ex * s1, py + ey * s1, lw);
+            }
         }
     }
 
     private static final int SHAPE_FLAT = 0, SHAPE_PITCHED = 1;
+    private float nightNow;
 
     private void roof(Gfx g, int b, int kind, float x, float y, float rw, float rh, float z, int roof, boolean detail) {
         if (kind == Region.B_STADIUM || kind == Region.B_CAPITOL || kind == Region.B_CATHEDRAL) {
@@ -631,25 +648,63 @@ public final class WorldView {
             return;
         }
         int shape = Data.pitched(kind) ? SHAPE_PITCHED : SHAPE_FLAT;
+        int hb = b * 0x9E3779B1;
+        hb ^= hb >>> 13;
         if (shape == SHAPE_PITCHED) {
-            // two slopes either side of the ridge, one in the sun
+            // two slopes either side of the ridge, one in the sun, laid in courses of tiles
             boolean wide = rw >= rh;
-            g.color(MapPainter.shade(roof, 1.08f));
+            int sun = MapPainter.shade(roof, 1.08f), lee = MapPainter.shade(roof, 0.8f);
+            g.color(sun);
             if (wide) g.fillRect(x, y, rw, rh / 2 + 0.5f);
             else g.fillRect(x, y, rw / 2 + 0.5f, rh);
-            g.color(MapPainter.shade(roof, 0.82f));
+            g.color(lee);
             if (wide) g.fillRect(x, y + rh / 2, rw, rh / 2);
             else g.fillRect(x + rw / 2, y, rw / 2, rh);
             if (detail) {
-                g.color(MapPainter.shade(roof, 0.66f));
                 float lw = Math.max(1, z * 1.4f);
+                // tile courses parallel to the ridge
+                float step = Math.max(2.2f, 2.6f * z);
+                float across = wide ? rh : rw;
+                int courses = Math.min(24, (int) (across / step));
+                g.color(0x22000000);
+                for (int k = 1; k < courses; k++) {
+                    float o = k * across / courses;
+                    if (Math.abs(o - across / 2) < step * 0.6f) continue;
+                    if (wide) g.line(x + 0.5f, y + o, x + rw - 0.5f, y + o, Math.max(0.7f, z * 0.5f));
+                    else g.line(x + o, y + 0.5f, x + o, y + rh - 0.5f, Math.max(0.7f, z * 0.5f));
+                }
+                // weathering: a darker streak of moss or soot
+                g.color(0x16000000);
+                if (wide) g.fillRect(x + rw * (0.1f + (hb & 7) * 0.08f), y + rh / 2, rw * 0.22f, rh / 2);
+                else g.fillRect(x + rw / 2, y + rh * (0.1f + (hb & 7) * 0.08f), rw / 2, rh * 0.22f);
+                // the ridge cap, the eaves' shadow
+                g.color(MapPainter.shade(roof, 0.6f));
                 if (wide) g.line(x + 1, y + rh / 2, x + rw - 1, y + rh / 2, lw);
                 else g.line(x + rw / 2, y + 1, x + rw / 2, y + rh - 1, lw);
+                g.color(0x30000000);
+                if (wide) g.fillRect(x, y + rh - lw, rw, lw);
+                else g.fillRect(x + rw - lw, y, lw, rh);
+                if (kind == Region.B_HOUSE && ((hb >> 4) & 3) == 0 && rw > 14 * z && rh > 10 * z) {
+                    // solar panels on the sunny slope
+                    g.color(0xFF1E2E4A);
+                    float sx0 = x + rw * 0.18f, sy0 = y + rh * 0.12f;
+                    float pw = wide ? rw * 0.5f : rw * 0.32f, ph = wide ? rh * 0.3f : rh * 0.6f;
+                    g.fillRect(sx0, sy0, pw, ph);
+                    g.color(0x50A8C8F0);
+                    int cells = Math.max(2, (int) (pw / Math.max(2, 3 * z)));
+                    for (int c = 1; c < cells; c++) g.line(sx0 + c * pw / cells, sy0, sx0 + c * pw / cells, sy0 + ph, 1);
+                    g.line(sx0, sy0 + ph / 2, sx0 + pw, sy0 + ph / 2, 1);
+                }
                 if (kind == Region.B_HOUSE && (b & 3) != 0 && rw > 8) {
-                    // a chimney
-                    g.color(0xFF5A4A44);
+                    // a chimney, with its shadow and a dark pot
                     float cs = Math.max(2, 3 * z);
-                    g.fillRect(x + rw * 0.72f, y + rh * 0.2f, cs, cs);
+                    float cx = x + rw * 0.72f, cy = y + rh * 0.2f;
+                    g.color(0x40000000);
+                    g.fillRect(cx + cs * 0.4f, cy + cs * 0.5f, cs, cs);
+                    g.color(0xFF7A5548);
+                    g.fillRect(cx, cy, cs, cs);
+                    g.color(0xFF2A2220);
+                    g.fillRect(cx + cs * 0.3f, cy + cs * 0.3f, cs * 0.4f, cs * 0.4f);
                 } else if (kind == Region.B_BARN) {
                     g.color(0x60E8E0D0);
                     g.line(x, y, x + rw, y + rh, Math.max(1, z));
@@ -662,20 +717,85 @@ public final class WorldView {
                 }
             }
         } else {
-            // a flat roof: the deck a shade darker inside a parapet, light catching the top-left edge
+            // a flat roof: the deck inside a parapet, light catching the top-left edge, shadow under the far side
             g.color(roof);
             g.fillRect(x, y, rw, rh);
             float p = Math.max(1, Math.min(2.2f * z, rw * 0.12f));
-            g.color(MapPainter.shade(roof, 0.9f));
+            int deck = MapPainter.shade(roof, 0.9f);
+            g.color(deck);
             g.fillRect(x + p, y + p, rw - p * 2, rh - p * 2);
             g.color(0x18FFFFFF);
             g.fillRect(x, y, rw, p);
             g.fillRect(x, y, p, rh);
-            if (detail && rw > 10 && rh > 10) rooftop(g, b, kind, x + p, y + p, rw - p * 2, rh - p * 2, z, roof);
+            if (detail && rw > 10 && rh > 10) {
+                g.color(0x26000000);
+                g.fillRect(x + p, y + p, rw - p * 2, p * 0.8f);
+                g.fillRect(x + p, y + p, p * 0.8f, rh - p * 2);
+                roofSurface(g, hb, kind, x + p, y + p, rw - p * 2, rh - p * 2, z, deck);
+                rooftop(g, b, kind, x + p, y + p, rw - p * 2, rh - p * 2, z, roof);
+            }
         }
         g.color(0x50000000);
         g.strokeRect(x, y, rw, rh, 1);
     }
+
+    /** The deck's material: a membrane in sheets, gravel, ribbed metal or pavers, and stains where water stands. */
+    private void roofSurface(Gfx g, int hb, int kind, float x, float y, float rw, float rh, float z, int deck) {
+        int mat = kind == Region.B_WAREHOUSE || kind == Region.B_DEPOT || kind == Region.B_HANGAR || kind == Region.B_DOCK || kind == Region.B_FOODW ? -1 : (hb >>> 3) % 4;
+        float u = Math.max(2.5f, 6 * z);
+        switch (mat) {
+            case 0: {
+                // membrane: welded sheets
+                g.color(MapPainter.shade(deck, 0.94f));
+                int n = Math.min(16, (int) (rw / u));
+                for (int k = 1; k < n; k++) g.line(x + k * rw / n, y, x + k * rw / n, y + rh, Math.max(0.6f, z * 0.35f));
+                break;
+            }
+            case 1: {
+                // gravel: a stipple
+                int n = Math.min(POINTS / 2, (int) (rw * rh / (u * u) * 3));
+                for (int k = 0; k < n; k++) {
+                    int h = hb + k * 0x6C8E9CF5;
+                    h ^= h >>> 15;
+                    gravel[k * 2] = x + ((h & 1023) / 1023f) * rw;
+                    gravel[k * 2 + 1] = y + (((h >>> 10) & 1023) / 1023f) * rh;
+                }
+                g.color(MapPainter.shade(deck, 0.8f));
+                g.points(gravel, n, Math.max(1, z * 0.8f));
+                break;
+            }
+            case 2: {
+                // pavers
+                g.color(MapPainter.shade(deck, 0.93f));
+                int nx = Math.min(12, (int) (rw / (u * 1.3f))), ny = Math.min(12, (int) (rh / (u * 1.3f)));
+                for (int k = 1; k < nx; k++) g.line(x + k * rw / nx, y, x + k * rw / nx, y + rh, Math.max(0.6f, z * 0.3f));
+                for (int k = 1; k < ny; k++) g.line(x, y + k * rh / ny, x + rw, y + k * rh / ny, Math.max(0.6f, z * 0.3f));
+                break;
+            }
+            default:
+        }
+        // water stains and patching
+        float st = Math.min(Math.min(rw, rh) * 0.1f, 14 * z);
+        g.color(0x0C000000);
+        g.fillCircle(x + rw * (0.2f + ((hb >> 6) & 7) * 0.08f), y + rh * (0.3f + ((hb >> 9) & 7) * 0.06f), st);
+        g.fillCircle(x + rw * (0.7f - ((hb >> 12) & 7) * 0.05f), y + rh * (0.75f - ((hb >> 15) & 7) * 0.05f), st * 0.7f);
+        // a skylight or two on the bigger roofs
+        if (mat >= 0 && rw > 40 * z && rh > 30 * z && ((hb >> 18) & 1) == 0) {
+            float sw = Math.max(3, 5 * z), sh = Math.max(3, 8 * z);
+            for (int k = 0; k < 2; k++) {
+                float sx = x + rw * (0.35f + k * 0.2f), sy = y + rh * 0.62f;
+                g.color(0xFF5A6670);
+                g.fillRect(sx - 1, sy - 1, sw + 2, sh + 2);
+                g.color(0xFF8AA6BC);
+                g.fillRect(sx, sy, sw, sh);
+                g.color(0x60FFFFFF);
+                g.fillRect(sx, sy, sw * 0.4f, sh);
+            }
+        }
+    }
+
+    private static final int POINTS = 240;
+    private final float[] gravel = new float[POINTS];
 
     /**
      * The landmarks' own roofs: a stadium's oval of stands round a striped pitch under its floodlights, the capitol's
@@ -892,10 +1012,16 @@ public final class WorldView {
         int n = 1 + (b % 3);
         for (int i = 0; i < n; i++) {
             float px = x + rw * (0.15f + 0.27f * i), py = y + rh * (0.2f + 0.22f * ((b + i) % 3));
+            g.color(0x40000000);
+            g.fillRect(px + u * 0.25f, py + u * 0.3f, u * 1.2f, u);
             g.color(0xFFB8B8B4);
             g.fillRect(px, py, u * 1.2f, u);
-            g.color(0xFF707070);
-            g.fillCircle(px + u * 0.6f, py + u * 0.5f, u * 0.32f);
+            g.color(0xFFD8D8D4);
+            g.fillRect(px, py, u * 1.2f, u * 0.2f);
+            g.color(0xFF606264);
+            g.fillCircle(px + u * 0.6f, py + u * 0.5f, u * 0.34f);
+            g.color(0xFF8A8C8E);
+            g.line(px + u * 0.3f, py + u * 0.5f, px + u * 0.9f, py + u * 0.5f, Math.max(0.6f, u * 0.08f));
         }
     }
 

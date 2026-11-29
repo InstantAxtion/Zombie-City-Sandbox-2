@@ -787,15 +787,17 @@ public final class Fires extends Module {
                 view.glow(g, view.smoke, px, py, size * (0.6f + ph * 2f), Math.min(1, (1 - ph) * (dark ? 0.75f : 1.1f) * (0.5f + h * 0.5f)));
             }
             // flames: tongues licking up and downwind, layered red, orange and a yellow-white heart
-            int nf = (fxl == 0 ? 3 : 5) + (int) (h * (fxl == 2 ? 18 : 11));
+            int nf = (fxl == 0 ? 4 : 7) + (int) (h * (fxl == 2 ? 26 : 16));
             float ux = wxv * 0.55f, uy = -0.85f + wyv * 0.55f, ul = (float) Math.sqrt(ux * ux + uy * uy);
             ux /= ul;
             uy /= ul;
+            // the heat's own glow under the flames
+            view.glow(g, view.glowFire, sx, sy, size * 1.1f * flick, 0.55f + h * 0.4f);
             for (int k = 0; k < nf; k++) {
-                float fx = sx + (Rng.unit(b, k, 1) - 0.5f) * size * 0.85f, fy = sy + (Rng.unit(b, k, 2) - 0.5f) * size * 0.85f;
+                float fx = sx + (Rng.unit(b, k, 1) - 0.5f) * size * 0.8f, fy = sy + (Rng.unit(b, k, 2) - 0.5f) * size * 0.8f;
                 float fl = 0.6f + 0.4f * (float) Math.sin(t * 9 + k * 1.7f + b) * (float) Math.sin(t * 5.3f + k);
-                float fr = size * 0.065f * (0.6f + h * 0.7f) * (0.75f + 0.25f * fl) * (0.7f + 0.6f * Rng.unit(b, k, 3));
-                float len = fr * (1.3f + 1.2f * fl);
+                float fr = size * 0.042f * (0.6f + h * 0.7f) * (0.75f + 0.25f * fl) * (0.7f + 0.6f * Rng.unit(b, k, 3));
+                float len = fr * (1.8f + 1.6f * fl);
                 float sway = (float) Math.sin(t * 6 + k * 2.1f) * 0.35f;
                 float tx = ux - uy * sway, ty = uy + ux * sway;
                 tongue(g, fx, fy, fr, len, tx, ty, 0xB8C82A0C);
