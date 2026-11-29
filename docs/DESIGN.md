@@ -220,7 +220,7 @@ top bar.
 
 At street zoom a fight is thousands of figures, cars, bodies and pools of blood, and on a phone's hardware canvas
 what costs is how many things are drawn, not how big. So each is drawn once into a sprite and copied after that
-(`SpriteAtlas`): small pictures packed into 512 px atlas pages (6-24 MB by the heap), found by a 64-bit key that
+(`SpriteAtlas`): small pictures packed into 512 px atlas pages (8-32 MB by the heap, and half that again for roofs, each building's drawn once a zoom step and stretched the last bit onto its walls), found by a 64-bit key that
 holds everything the look depends on: for a person their kind, clothes, size in 4% steps, heading in 32 steps and
 pose in a few (still or striding, the swing, a lunge or a gun's kick); for a vehicle its type, style, livery, paint,
 size, heading in 64 steps, the light bar's phase, the turret's angle and the tracks' roll; bodies, blood and flames
