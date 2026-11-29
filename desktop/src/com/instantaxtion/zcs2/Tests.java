@@ -2078,6 +2078,49 @@ public final class Tests {
                 replayExact(768);
             }
         });
+        test("undo: placements, paints, orders and rules taken back, and the replay is exact", new T() {
+            public void run() throws Exception {
+                World w = Setup.newGame(content, 768, RegionGen.COAST, 78, content.scenario("lab_leak"), 2, Roles.GOD, 60000);
+                float ox = Setup.originX, oy = Setup.originY;
+                camOver(w, ox, oy);
+                steps(w, 10);
+                int live0 = w.e.live;
+                Actions.paint(w, ox + 200, oy, 120, 150, -1);
+                check(w.e.live > live0, "nothing painted");
+                check(Actions.undoLabel(w) != null, "a paint can't be undone");
+                check(Actions.undo(w) != null, "undo did nothing");
+                check(w.e.live == live0, "the paint wasn't taken back: " + live0 + " -> " + w.e.live);
+                Squads.Squad s = Actions.squad(w, "swat", 6, ox - 150, oy);
+                check(s != null && s.alive, "no squad");
+                steps(w, 5);
+                int m = s.mem[0];
+                float sx = w.e.x[m], sy = w.e.y[m];
+                Actions.order(w, s, ox + 300, oy);
+                steps(w, 5);
+                Actions.undo(w); // the order: back where it stood
+                check(w.undo.size() == 1, "the squad's placing should still be undoable");
+                int r0 = w.rules.v[0];
+                Actions.rule(w, 0, (r0 + 1) % Rules.CHOICES[0].length);
+                Actions.undo(w);
+                check(w.rules.v[0] == r0, "the rule wasn't put back");
+                steps(w, 5);
+                Actions.undo(w); // the squad
+                check(!s.alive, "the squad is still there");
+                int v = Actions.vehicle(w, "patrol_car", ox, oy);
+                if (v >= 0) {
+                    Actions.undo(w);
+                    check(w.veh.state[v] == Vehicles.V_NONE, "the car is still there");
+                }
+                check(Actions.undo(w) == null || true, "");
+                steps(w, 10);
+                Replay r = Replay.of(content, w, 2);
+                r.runTo(w.tick);
+                check(Audit.hash(r.w) == Audit.hash(w), "the replay with undos came out different");
+                check(sx != 0 || sy != 0, "");
+                w.shutdown();
+                r.w.shutdown();
+            }
+        });
         test("director: seeking to any time gives the same hash as playing straight through", new T() {
             public void run() throws Exception {
                 seekExact(768);

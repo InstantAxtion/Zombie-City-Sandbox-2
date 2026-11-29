@@ -2033,6 +2033,15 @@ public final class Game {
             ui.bigButton("golive", bx, by, bw, bh, "To the outbreak", 0xE0B03028);
             top = by;
         }
+        String undoL = replay == null && !w.ended ? Actions.undoLabel(w) : null;
+        if (undoL != null) {
+            // the last placement, paint or order taken back: one tap, it replays exactly (Actions.UNDO)
+            String lab = "\u21B6 Undo " + undoL;
+            float bh = ui.dp(36), bw = Math.min(stackX1 - stackX0, g.textWidth(lab, ui.dp(Ui.M), true) + ui.dp(28));
+            float by = top - bh - ui.dp(8);
+            ui.button("undo", stackX0 + ui.dp(4), by, bw, bh, lab, false, Ui.M);
+            top = by;
+        }
         if (top < freeB) keepHud(stackX0, top - ui.dp(2), stackX1, freeB);
         stackTop = top;
         if (settings.debug) {
@@ -5284,6 +5293,11 @@ public final class Game {
             case "seed": ngSeed = (ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
             case "pause": screen = S_PAUSE; pauseMore = false; topInfo = false; return;
             case "playpause": paused = !paused; return;
+            case "undo": {
+                String what = w != null && replay == null ? Actions.undo(w) : null;
+                toast(what != null ? "Undone: " + what : "Nothing to undo");
+                return;
+            }
             case "topinfo": topInfo = !topInfo; return;
             case "pmore": pauseMore = !pauseMore; return;
             case "speed": {
