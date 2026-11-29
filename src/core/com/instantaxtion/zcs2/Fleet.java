@@ -520,8 +520,8 @@ public final class Fleet extends Module {
         float total = Sea.length(j.path);
         // the line ahead runs out: on along the branch most like the stick
         if (total - j.pd < 200 && along > 0) {
-            int last = g.nearestNode(j.path[j.path.length - 2], j.path[j.path.length - 1], 4);
-            int prev = j.path.length >= 6 ? g.nearestNode(j.path[j.path.length - 4], j.path[j.path.length - 3], 4) : -1;
+            int last = g.nodeAt(j.path[j.path.length - 2], j.path[j.path.length - 1], 4);
+            int prev = j.path.length >= 6 ? g.nodeAt(j.path[j.path.length - 4], j.path[j.path.length - 3], 4) : -1;
             if (last >= 0) {
                 int pick = -1;
                 float bs = -2;
@@ -546,9 +546,11 @@ public final class Fleet extends Module {
                 }
             }
         }
+        cutAt = -1;
         if (want > 0 && blockedAhead(v, j, t)) want = 0;
         vh.spd[v] += (want - vh.spd[v]) * Math.min(1, dt * 0.8f);
         float nd = Math.max(0, Math.min(total, j.pd + vh.spd[v] * dt));
+        if (cutAt >= 0 && vh.spd[v] > 0) nd = Math.min(nd, Math.max(j.pd, cutAt));
         if (nd == 0 || nd == total) vh.spd[v] = 0;
         float[] p = Sea.at(j.path, nd);
         vh.x[v] = p[0];
@@ -578,10 +580,12 @@ public final class Fleet extends Module {
         float len = Sea.length(j.path);
         float left = len - j.pd;
         float want = Math.min(t.speed, 30 + left * 1.2f);
+        cutAt = -1;
         if (t.rail && blockedAhead(v, j, t)) want = 0;
         vh.spd[v] += (want - vh.spd[v]) * Math.min(1, dt * (t.rail ? 0.8f : 1.5f));
         if (want == 0 && vh.spd[v] < 4) vh.spd[v] = 0;
         float nd = Math.min(len, j.pd + vh.spd[v] * dt);
+        if (t.rail && cutAt >= 0) nd = Math.min(nd, Math.max(j.pd, cutAt));
         float[] p = Sea.at(j.path, nd);
         float h = (float) Math.atan2(p[3], p[2]);
         if (t.boat) {
@@ -591,14 +595,13 @@ public final class Fleet extends Module {
             while (dh < -Math.PI) dh += 2 * Math.PI;
             float nh = vh.head[v] + Math.max(-2.5f * dt, Math.min(2.5f * dt, dh));
             if (!hullWet(p[0], p[1], nh, t.length)) {
-                if (wet(p[0], p[1]) && wet(p[0] + (float) Math.cos(nh) * t.length * 0.42f, p[1] + (float) Math.sin(nh) * t.length * 0.42f)) {
-                    // only the stern swings over the bank: straighten out
-                    nh = h;
-                }
-                if (!hullWet(p[0], p[1], nh, t.length) && !wet(p[0], p[1])) {
+                // the bow or stern would swing over the bank: along the way itself, or turn where it is first
+                if (hullWet(p[0], p[1], h, t.length)) nh = h;
+                else {
+                    if (hullWet(vh.x[v], vh.y[v], nh, t.length)) vh.head[v] = nh;
                     vh.spd[v] = 0;
                     j.t += dt;
-                    if (j.t > 3) end(v, j);
+                    if (j.t > 4) end(v, j);
                     return;
                 }
             }
@@ -612,24 +615,40 @@ public final class Fleet extends Module {
         if (nd >= len - 0.5f) end(v, j);
     }
 
+    /** Where along the way the train must stop for a cut in the line (set by blockedAhead), or -1. */
+    private float cutAt = -1;
+
+    /** Is the rail line between these two points of a way (both junctions) gone (a bridge blown)? */
+    private boolean cut(float ax, float ay, float bx, float by) {
+        RoadGraph g = w.r.rails;
+        int a = g.nodeAt(ax, ay, 2), b = g.nodeAt(bx, by, 2);
+        if (a < 0 || b < 0 || a == b) return false;
+        int e = g.edgeBetween(a, b);
+        return e >= 0 && !g.ealive[e];
+    }
+
     /** A train's way ahead: the line cut (a bridge down) or the dead on it. */
     private boolean blockedAhead(int v, Job j, Content.VType t) {
         Vehicles vh = w.veh;
-        float look = t.length * 0.5f + 40 + vh.spd[v] * 0.6f;
-        float len = Sea.length(j.path);
-        for (float d = 16; d <= look; d += 12) {
-            if (j.pd + d > len) break;
-            float[] p = Sea.at(j.path, j.pd + d);
-            int tile = w.r.tileAtPx(p[0], p[1]);
-            if (Tile.water(tile)) {
+        cutAt = -1;
+        float look = t.length * 0.5f + 60 + vh.spd[v] * 1.5f;
+        float[] q = j.path;
+        float acc = 0;
+        for (int i = 0; i + 3 < q.length; i += 2) {
+            float sl = (float) Math.hypot(q[i + 2] - q[i], q[i + 3] - q[i + 1]);
+            if (acc > j.pd + look) break;
+            if (i > 0 && acc + sl > j.pd && cut(q[i], q[i + 1], q[i + 2], q[i + 3])) {
+                cutAt = Math.max(0, acc - t.length * 0.5f - 12);
                 if (!j.said) {
                     j.said = true;
                     w.news.radio(t.name + ": the line is cut ahead, the bridge is down", vh.x[v], vh.y[v], News.UNIT);
                 }
                 j.phase = 9;
-                return true;
+                return j.pd >= cutAt - 40;
             }
+            acc += sl;
         }
+        float len = Sea.length(j.path);
         float[] p = Sea.at(j.path, Math.min(len, j.pd + t.length * 0.5f + 30));
         if (w.sp.zombiesNear(w.e, p[0], p[1], 46, 6) >= 6) {
             vh.timer[v] += World.DT;
@@ -880,12 +899,19 @@ public final class Fleet extends Module {
         j.pd += s;
         // the gun walks along the ground under it
         if (j.pd > 400 && j.pd < 1100 && vh.ammo[v] > 0) {
-            for (int k = 0; k < 4; k++) {
-                int z = w.sp.nearestZombie(e, vh.x[v], vh.y[v], 46);
-                if (z < 0) break;
-                w.fx.add(Effects.TRACER, vh.x[v], vh.y[v], e.x[z], e.y[z], 0.08f);
-                w.combat.killZombie(z, -1, Ents.SOLDIER, Combat.CAUSE_GUN);
-                vh.kills[v]++;
+            float gx = vh.x[v], gy = vh.y[v], r2 = 52 * 52;
+            int shots = 0;
+            for (int z = 0; z < e.top && shots < 8; z++) {
+                if (e.loc[z] != Ents.FREE || e.kind[z] != Ents.ZOMBIE) continue;
+                float dx = e.x[z] - gx, dy = e.y[z] - gy;
+                if (dx * dx + dy * dy > r2) continue;
+                shots++;
+                w.fx.add(Effects.TRACER, gx - (float) Math.cos(vh.head[v]) * 40, gy - (float) Math.sin(vh.head[v]) * 40, e.x[z], e.y[z], 0.08f);
+                // most rounds tell (the dice are a hash of the run, not the game's, so nothing else shifts)
+                if (Rng.unit(w.seed, vh.uid[v] * 7919L + z, (int) j.pd) < 0.9f) {
+                    w.combat.killZombie(z, -1, Ents.SOLDIER, Combat.CAUSE_GUN);
+                    vh.kills[v]++;
+                }
                 vh.ammo[v] = Math.max(0, vh.ammo[v] - 6);
             }
             if (((int) (j.pd / 26)) % 2 == 0) {
@@ -967,7 +993,7 @@ public final class Fleet extends Module {
                 case Orders.VO_WALL: if (j.phase >= 1) build(v, j, t, dt); break;
                 default:
             }
-            if (t.rail && j.phase == 9 && vh.spd[v] == 0) {
+            if (t.rail && j.phase == 9 && vh.spd[v] == 0 && vh.state[v] == Vehicles.V_SPECIAL) {
                 // the line is cut: it waits there (a new order sends it another way)
                 vh.state[v] = Vehicles.V_ARRIVED;
                 jobs.remove(j);
@@ -1022,7 +1048,12 @@ public final class Fleet extends Module {
         Vehicles vh = w.veh;
         Region r = w.r;
         boolean eng = t.kind.equals("engineer");
+        // round the place it was sent to (where it pulled in may be a little short of it)
         float cx = vh.x[v], cy = vh.y[v];
+        if ((j.x - cx) * (j.x - cx) + (j.y - cy) * (j.y - cy) < 500 * 500) {
+            cx = j.x;
+            cy = j.y;
+        }
         int done = 0, x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = -1, y1 = -1;
         int tx0 = (int) (cx / Tile.SIZE), ty0 = (int) (cy / Tile.SIZE);
         int R = 9, per = eng ? 10 : 16;
@@ -1306,6 +1337,12 @@ public final class Fleet extends Module {
             if (j.path != null) for (float f : j.path) o.writeFloat(f);
         }
         o.writeLong(aboardN);
+        // the rail bridges blown (the rail graph isn't in the save's core)
+        RoadGraph g = w.r.rails;
+        int dead = 0;
+        for (int e = 0; g != null && e < g.edgeCount; e++) if (!g.ealive[e]) dead++;
+        o.writeInt(dead);
+        for (int e = 0; g != null && e < g.edgeCount; e++) if (!g.ealive[e]) o.writeInt(e);
     }
 
     @Override
@@ -1337,5 +1374,12 @@ public final class Fleet extends Module {
             jobs.add(j);
         }
         aboardN = in.readLong();
+        int dead = in.readInt();
+        RoadGraph g = w.r.rails;
+        for (int k = 0; k < dead; k++) {
+            int e = in.readInt();
+            if (g != null && e >= 0 && e < g.edgeCount) g.ealive[e] = false;
+        }
+        if (dead > 0 && g != null) g.changed();
     }
 }

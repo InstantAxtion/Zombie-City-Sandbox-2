@@ -212,6 +212,26 @@ public final class Tools {
         return best;
     }
 
+    /** The railway bridge nearest (x, y) within 200 px, or -1. */
+    public static int railBridgeAt(World w, float x, float y) {
+        RoadGraph g = w.r.rails;
+        if (g == null) return -1;
+        int best = -1;
+        float bd = 200 * 200;
+        for (int e = 0; e < g.edgeCount; e++) {
+            if (!g.ebridge[e] || !g.ealive[e]) continue;
+            float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
+            float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy + 0.01f;
+            float t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+            float px = ax + dx * t - x, py = ay + dy * t - y, d = px * px + py * py;
+            if (d < bd) {
+                bd = d;
+                best = e;
+            }
+        }
+        return best;
+    }
+
     /** Orders a squad to a place: hold it. */
     public static void orderSquad(World w, Squads.Squad s, float x, float y) {
         if (s == null || !s.alive) return;

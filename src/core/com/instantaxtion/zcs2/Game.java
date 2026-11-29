@@ -6189,8 +6189,8 @@ public final class Game {
             }
             case "strike": {
                 // aim first: a reticle shows where it lands, and the player confirms
-                if (strikeMode.equals("bridge") && Tools.bridgeAt(w, x, y) < 0) {
-                    toast("Tap a bridge on a road");
+                if (strikeMode.equals("bridge") && Tools.bridgeAt(w, x, y) < 0 && Tools.railBridgeAt(w, x, y) < 0) {
+                    toast("Tap a bridge on a road or a railway");
                     return;
                 }
                 view.aimX = x;
@@ -6407,8 +6407,10 @@ public final class Game {
         view.aimX = -1;
         if (strikeMode.equals("bridge")) {
             int e = Tools.bridgeAt(w, x, y);
-            if (e < 0) toast("Tap a bridge on a road");
-            else Actions.bridge(w, e);
+            int re = e < 0 ? Tools.railBridgeAt(w, x, y) : -1;
+            if (e >= 0) Actions.bridge(w, e);
+            else if (re >= 0) Actions.railBridge(w, re);
+            else toast("Tap a bridge on a road or a railway");
         } else if (strikeMode.equals("art")) {
             if (!Actions.artillery(w, x, y)) toast("No guns in range (they need a battery holding within reach)");
         } else if (!Actions.strike(w, x, y)) toast("No air strikes left");

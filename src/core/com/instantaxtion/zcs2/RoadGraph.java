@@ -167,6 +167,27 @@ public final class RoadGraph {
         return best;
     }
 
+    /** The junction nearest (x, y) within maxDist whether or not any of its roads is usable, or -1. */
+    public int nodeAt(float x, float y, float maxDist) {
+        int best = -1;
+        float bd = maxDist * maxDist;
+        int r = (int) (maxDist / bucketPx) + 1;
+        int cx = (int) (x / bucketPx), cy = (int) (y / bucketPx);
+        for (int by = Math.max(0, cy - r); by <= Math.min(bh - 1, cy + r); by++)
+            for (int bx = Math.max(0, cx - r); bx <= Math.min(bw - 1, cx + r); bx++) {
+                int b = by * bw + bx;
+                for (int i = bucketStart[b]; i < bucketStart[b + 1]; i++) {
+                    int n = bucketNode[i];
+                    float dx = nx[n] - x, dy = ny[n] - y, d = dx * dx + dy * dy;
+                    if (d < bd) {
+                        bd = d;
+                        best = n;
+                    }
+                }
+            }
+        return best;
+    }
+
     public int edgeBetween(int a, int b) {
         for (int i = adjStart[a]; i < adjStart[a + 1]; i++) {
             int e = adjEdge[i];

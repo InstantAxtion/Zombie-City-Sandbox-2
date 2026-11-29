@@ -4021,6 +4021,7 @@ public final class Tests {
         nationalTests();
         lifeTests();
         ServicesTests.define();
+        VehicleTests.define();
         ScrollTests.define();
         GuideTests.define();
         ReleaseTests.define();
