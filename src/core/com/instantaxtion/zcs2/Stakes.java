@@ -656,7 +656,7 @@ public final class Stakes extends Module {
         return FALL_LIMIT[diff];
     }
 
-    private void end(boolean win, String title, String text) {
+    void end(boolean win, String title, String text) {
         w.ended = true;
         w.won = win;
         w.endTitle = title;

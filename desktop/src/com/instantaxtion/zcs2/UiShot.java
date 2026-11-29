@@ -63,6 +63,10 @@ public final class UiShot {
             servicesShots();
             return;
         }
+        if (a.length > 4 && a[4].equals("stakes")) {
+            stakesShots();
+            return;
+        }
         if (a.length > 4 && a[4].equals("coop")) {
             coop();
             return;
@@ -797,6 +801,76 @@ public final class UiShot {
             }
         System.out.printf("%s: %s cars %d parked %d buses %d abandoned %d trains %d, on foot %d, police %d, soldiers %d, patrols %d, dead %d, ledger %d%n", name, w.clock(), l.cars,
                 l.parked, l.buses, l.abandoned, l.trains(), civ, cops, sol, patrols(w), w.totalZombies(), Audit.ledger(w));
+    }
+
+    /** Stakes: the difficulty, a decision card, the resources row, the scorecard, an order refused, game over and a report card. */
+    static void stakesShots() throws Exception {
+        tap("new");
+        frames(2);
+        tap("mode:0");
+        frames(1);
+        tap("scen:1"); // lab leak
+        game.ngRole = Roles.PRESIDENT;
+        frames(3);
+        shot("s01-new-game-difficulty");
+        tap("start");
+        waitPlay();
+        int n = 0;
+        while (game.w.stakes.card == null && n++ < 3000) frames(1);
+        frames(2);
+        shot("s02-decision-card");
+        tap("dec:0");
+        n = 0;
+        while (game.w.stakes.card == null && n++ < 3000) frames(1);
+        frames(2);
+        shot("s02b-decision-card-2");
+        tap("dec:1");
+        frames(40);
+        shot("s03-resource-hud");
+        tap("scorecard");
+        frames(2);
+        shot("s04-scorecard");
+        tap("scorecard");
+        frames(1);
+        // out of air strikes: the order is refused, with a flash and a note
+        game.w.stakes.strikes = 0;
+        tap("tool:strike");
+        frames(1);
+        tap("s:air");
+        frames(1);
+        game.touch(Game.DOWN, 0, W / 2f, H / 2f);
+        game.touch(Game.UP, 0, W / 2f, H / 2f);
+        frames(2);
+        shot("s05-strike-cost");
+        tap("aim:go");
+        frames(3);
+        shot("s06-refused");
+        tap("tool:look");
+        frames(1);
+        // trust collapses: the President is removed from office
+        game.w.gov.trust = 6;
+        game.w.stakes.lowTrustT = 59.5f;
+        n = 0;
+        while (!game.w.ended && n++ < 3000) {
+            if (game.w.stakes.card != null) tap("dec:0");
+            game.w.gov.trust = 6;
+            frames(1);
+        }
+        frames(3);
+        shot("s07-game-over");
+        // try again, and win: the report card of a good game
+        tap("retry");
+        waitPlay();
+        n = 0;
+        while (game.w.stakes.card == null && n++ < 3000) frames(1);
+        tap("dec:0");
+        frames(30);
+        game.w.stakes.decisions.add("Day 1: sealed Wal Springs with 17,678 healthy people inside");
+        game.w.stakes.end(true, "Outbreak contained", "Every zombie is down and no one bitten is left to turn. " + News.num(game.w.stakes.lost) + " people were lost.");
+        frames(3);
+        shot("s08-report-card");
+        System.out.println("ok");
+        System.exit(0);
     }
 
     static void modeShots(String mode) throws Exception {
