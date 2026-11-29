@@ -366,6 +366,12 @@ public final class NationGen {
                     float m = Math.min(0.42f, rad / CW + 0.06f);
                     x = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(m, 1 - m) * CW;
                     y = i == 0 ? r.range(0.4f, 0.6f) * CW : r.range(m, 1 - m) * CW;
+                    if (i == 1) {
+                        // (one large island runs off the map's edge: the roads and the railway from abroad come in there)
+                        float e = rad / CW * 0.4f;
+                        if (side < 2) x = (side == 0 ? e : 1 - e) * CW;
+                        else y = (side == 2 ? e : 1 - e) * CW;
+                    }
                     if (i == 0 || t > 80 || clearOf(x, y, rad, i)) break;
                 }
             } else {
