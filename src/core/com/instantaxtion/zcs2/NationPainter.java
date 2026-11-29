@@ -106,6 +106,7 @@ public final class NationPainter {
         kws = soft(kw);
         kds = soft(kd);
         averages();
+        relief();
         // vectors
         RoadGraph g = n.roads;
         int nh = 0, nc = 0;
@@ -187,6 +188,122 @@ public final class NationPainter {
                 }
                 dry[q] = d;
             }
+    }
+
+    // ------------------------------------------------------------------ relief and the sea's depth
+
+    /**
+     * The light on the land (128 = flat; lit slopes face the north-west) from the coarse height, and how far each sea
+     * cell lies from land (cells, to 31): baked once, so every level shades the hills and deepens the sea alike.
+     */
+    private byte[] lightC, seaC;
+
+    private void relief() {
+        int cw = n.cw, cells = cw * cw;
+        lightC = new byte[cells];
+        seaC = new byte[cells];
+        float[] h = new float[cells], h0 = new float[cells];
+        for (int q = 0; q < cells; q++) h0[q] = Math.max(0, n.cellHeight(q));
+        // the height smoothed (a [1 2 1] each way, twice), so cells' steps don't read as terraces
+        for (int pass = 0; pass < 2; pass++) {
+            for (int y = 0; y < cw; y++)
+                for (int x = 0; x < cw; x++) {
+                    float a = 0, wsum = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int xx = Math.max(0, Math.min(cw - 1, x + dx)), yy = Math.max(0, Math.min(cw - 1, y + dy));
+                            float k = (dx == 0 ? 2 : 1) * (dy == 0 ? 2 : 1);
+                            a += h0[yy * cw + xx] * k;
+                            wsum += k;
+                        }
+                    h[y * cw + x] = a / wsum;
+                }
+            float[] t = h0;
+            h0 = h;
+            h = t;
+        }
+        h = h0;
+        for (int y = 0; y < cw; y++)
+            for (int x = 0; x < cw; x++) {
+                int q = y * cw + x;
+                float gx = h[y * cw + Math.min(cw - 1, x + 1)] - h[y * cw + Math.max(0, x - 1)];
+                float gy = h[Math.min(cw - 1, y + 1) * cw + x] - h[Math.max(0, y - 1) * cw + x];
+                // facing the light (height rising away from it) brighter; a gentle rise with altitude too
+                float l = Math.max(-0.2f, Math.min(0.2f, (gx + gy) * RELIEF)) + h[q] * 0.05f;
+                lightC[q] = (byte) Math.max(0, Math.min(255, Math.round(128 + l * 128)));
+            }
+        // the sea's distance from land, by a two-pass chamfer over the cells
+        int[] d = new int[cells];
+        for (int q = 0; q < cells; q++) d[q] = kw[q] != 0 ? 999 : 0;
+        for (int y = 0; y < cw; y++)
+            for (int x = 0; x < cw; x++) {
+                int q = y * cw + x, v = d[q];
+                if (v == 0) continue;
+                if (x > 0) v = Math.min(v, d[q - 1] + 2);
+                if (y > 0) {
+                    v = Math.min(v, d[q - cw] + 2);
+                    if (x > 0) v = Math.min(v, d[q - cw - 1] + 3);
+                    if (x < cw - 1) v = Math.min(v, d[q - cw + 1] + 3);
+                }
+                d[q] = v;
+            }
+        for (int y = cw - 1; y >= 0; y--)
+            for (int x = cw - 1; x >= 0; x--) {
+                int q = y * cw + x, v = d[q];
+                if (v == 0) continue;
+                if (x < cw - 1) v = Math.min(v, d[q + 1] + 2);
+                if (y < cw - 1) {
+                    v = Math.min(v, d[q + cw] + 2);
+                    if (x < cw - 1) v = Math.min(v, d[q + cw + 1] + 3);
+                    if (x > 0) v = Math.min(v, d[q + cw - 1] + 3);
+                }
+                d[q] = v;
+            }
+        for (int q = 0; q < cells; q++) seaC[q] = (byte) Math.min(31, d[q] / 2);
+    }
+
+    /** How strongly slopes are lit and shaded. */
+    static final float RELIEF = 1.4f;
+
+    /** The light at tile (tx, ty), bilinear between cells: a factor round 1. */
+    private float lightAt(float tx, float ty) {
+        return 1 + (bil(lightC, tx, ty) - 128) / 128f;
+    }
+
+    /** The sea's distance from land at tile (tx, ty), cells, bilinear. */
+    private float seaAt(float tx, float ty) {
+        return bil(seaC, tx, ty);
+    }
+
+    private float bil(byte[] a, float tx, float ty) {
+        int cw = n.cw;
+        float fx = tx / 16 - 0.5f, fy = ty / 16 - 0.5f;
+        int x0 = (int) Math.floor(fx), y0 = (int) Math.floor(fy);
+        float u = fx - x0, v = fy - y0;
+        int xa = Math.max(0, Math.min(cw - 1, x0)), xb = Math.max(0, Math.min(cw - 1, x0 + 1));
+        int ya = Math.max(0, Math.min(cw - 1, y0)), yb = Math.max(0, Math.min(cw - 1, y0 + 1));
+        float p = (a[ya * cw + xa] & 255) * (1 - u) + (a[ya * cw + xb] & 255) * u;
+        float q = (a[yb * cw + xa] & 255) * (1 - u) + (a[yb * cw + xb] & 255) * u;
+        return p * (1 - v) + q * v;
+    }
+
+    /** Open water darkening with its distance from land (cells): the shelf, then the deep. */
+    static int seaTone(int c, float cells) {
+        if (cells <= 4) return c;
+        return MapPainter.shade(c, 1 - 0.24f * clamp01((cells - 4) / 22f));
+    }
+
+    /** A colour lit by a factor (1 = as it is), highlights a touch warm, shadows a touch cool. */
+    static int lit(int c, float k) {
+        if (k > 0.995f && k < 1.005f) return c;
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        float kr = k, kb = k;
+        if (k < 1) kb = 1 - (1 - k) * 0.8f;
+        else kr = 1 + (k - 1) * 1.1f;
+        r = Math.min(255, (int) (r * kr));
+        g = Math.min(255, (int) (g * k));
+        b = Math.min(255, (int) (b * kb));
+        return (c & 0xFF000000) | r << 16 | g << 8 | b;
     }
 
     private float kAt(byte[] a, int ci, int cj) {
@@ -684,12 +801,13 @@ public final class NationPainter {
                 int q = y * cw + x;
                 int c;
                 if (kw[q] != 0) {
-                    // lighter along the shore
-                    boolean shore = kAt(kw, x - 1, y) == 0 || kAt(kw, x + 1, y) == 0 || kAt(kw, x, y - 1) == 0 || kAt(kw, x, y + 1) == 0;
-                    c = kd[q] == 0 && n.biome == Data.B_FROZEN ? G[Tile.WATER] : shore ? MapPainter.waterColorAt(3.2f) : kd[q] != 0 ? WATER_DEEP : WATER_OPEN;
+                    // a light band of shallows along the shore, the shelf, then the deep darkening away from land
+                    int sd = seaC[q];
+                    if (kd[q] == 0 && n.biome == Data.B_FROZEN) c = G[Tile.WATER];
+                    else c = seaTone(sd <= 1 ? MapPainter.waterColorAt(2.2f) : sd <= 2 ? MapPainter.waterColorAt(3.6f) : kd[q] != 0 ? WATER_DEEP : WATER_OPEN, sd);
                 } else {
-                    int s = (y / 4) * n.sw + x / 4;
-                    c = secColour[s] != 0 ? secColour[s] : dry[q] == Nation.C_FARM ? farAverage(x * 16 + 8, y * 16 + 8) : AVG[dry[q]];
+                    c = dry[q] == Nation.C_FARM ? farAverage(x * 16 + 8, y * 16 + 8) : AVG[dry[q]];
+                    c = urban(x, y, c);
                 }
                 col[q] = c;
             }
@@ -716,11 +834,65 @@ public final class NationPainter {
                     if (ox > 0 && oy > 0) col[cy * cw + cx] = MapPainter.mix(col[cy * cw + cx], n.broof[b], ox * oy / 256f * 0.9f);
                 }
         }
+        // the hills' light and shade over the land
+        for (int q = 0; q < cells; q++) if (kw[q] == 0) col[q] = lit(col[q], 1 + ((lightC[q] & 255) - 128) / 128f);
         return col;
     }
 
+    private int[] urbTint;
+
+    /** The density shading of built sector s: warm in the suburbs, deep in the dense cores (and its strength). */
+    private int denseTint(int s) {
+        float dn = (n.density[s] & 15) / 15f;
+        int d = n.district[s];
+        return d == Nation.D_PARK ? 0xFF5E8A4E : d == Nation.D_INDUSTRIAL ? 0xFF8A8C96 : MapPainter.mix(0xFFC9AE92, 0xFF5A4644, dn);
+    }
+
+    private float denseAlpha(int s) {
+        float dn = (n.density[s] & 15) / 15f;
+        return n.district[s] == Nation.D_PARK ? 0.1f : 0.14f + 0.36f * dn;
+    }
+
+    /**
+     * A cell's colour where towns are: the built sectors round it blended by distance (with a wobble, so a town's
+     * edge is a ragged curve, not a sector's square), each its streets' and blocks' average deepened by its density
+     * (dense cores darker and warmer), over the land's colour c.
+     */
+    private int urban(int x, int y, int c) {
+        if (urbTint == null) {
+            urbTint = new int[n.sw * n.sw];
+            for (int s = 0; s < urbTint.length; s++) if (n.built(s)) urbTint[s] = MapPainter.mix(secColour[s], denseTint(s), denseAlpha(s));
+        }
+        int sw = n.sw;
+        float fx = (x + 0.5f) / 4 - 0.5f, fy = (y + 0.5f) / 4 - 0.5f;
+        int x0 = (int) Math.floor(fx), y0 = (int) Math.floor(fy);
+        float u = fx - x0, v = fy - y0;
+        float wsum = 0, r = 0, g = 0, b = 0, B = 0;
+        for (int k = 0; k < 4; k++) {
+            int sx = x0 + (k & 1), sy = y0 + (k >> 1);
+            float wk = ((k & 1) != 0 ? u : 1 - u) * ((k >> 1) != 0 ? v : 1 - v);
+            if (sx < 0 || sy < 0 || sx >= sw || sy >= sw) continue;
+            int s = sy * sw + sx;
+            if (!n.built(s)) continue;
+            int t = urbTint[s];
+            B += wk;
+            r += ((t >> 16) & 255) * wk;
+            g += ((t >> 8) & 255) * wk;
+            b += (t & 255) * wk;
+            wsum += wk;
+        }
+        int own = (y / 4) * sw + x / 4;
+        if (wsum <= 0) return c;
+        int uc = 0xFF000000 | (int) (r / wsum) << 16 | (int) (g / wsum) << 8 | (int) (b / wsum);
+        // inside its own built sector a cell stays built; beyond, the edge wobbles out and in
+        float wob = ix.wob.value(x / 2.3f + 71, y / 2.3f) * 0.3f;
+        float a = clamp01((B + wob - 0.42f) * 5);
+        if (n.built(own)) a = Math.max(a, 0.55f + 0.45f * a);
+        return a <= 0 ? c : MapPainter.mix(c, uc, a);
+    }
+
     private int[] countryPixels(int side) {
-        int[] col = soften(cellColours(), n.cw);
+        int[] col = soften(soften(cellColours(), n.cw), n.cw);
         if (side == n.cw) return col;
         return downsample(col, n.cw, side);
     }
@@ -817,6 +989,7 @@ public final class NationPainter {
         dry = new byte[cells];
         coarseWater();
         averages();
+        relief();
         highways = countryRoads = new int[0];
         countryImage = tintImage = null;
         countryStep = 1;
@@ -1072,7 +1245,8 @@ public final class NationPainter {
             // as MapPainter: the distance (to the pixel's middle) capped at 6 tiles, deep water 2.5 further
             float d = Math.min(6, Math.max(0.5f, dist[i] - tpp * 0.5f + 0.5f));
             if (deep[i] != 0) d += 2.5f;
-            int wc = n.biome == Data.B_FROZEN && deep[i] == 0 ? G[Tile.WATER] : MapPainter.waterColorAt(d); // (the frozen north's lakes and rivers under ice)
+            int wc = n.biome == Data.B_FROZEN && deep[i] == 0 ? G[Tile.WATER] // (the frozen north's lakes and rivers under ice)
+                    : seaTone(MapPainter.waterColorAt(d), seaAt(ox + (i % W + 0.5f) * tpp, oy + (i / W + 0.5f) * tpp));
             out[i] = wf >= 1 ? wc : MapPainter.mix(out[i], wc, wf);
             if (wf >= 0.5f) hard[i] = 1;
         }
@@ -1206,9 +1380,29 @@ public final class NationPainter {
             rectT(x0, y0, x1, y1, MapPainter.shade(rc, 0.8f), ox, oy, tpp, W, 0);
             if (n.bw[b] > 2 && n.bh[b] > 2) rectT(x0 + 1, y0 + 1, x1 - 1, y1 - 1, rc, ox, oy, tpp, W, 0);
         }
-        // the picture without its margin
+        // the picture without its margin, the hills' light over the land (bilinear from the cells, as the country's)
         int[] res = new int[side * side];
-        for (int y = 0; y < side; y++) System.arraycopy(out, (y + m) * W + m, res, y * side, side);
+        // (both fading towards the street pictures, which have neither)
+        float lstr = tpp >= 4 ? 1 : tpp >= 2 ? 0.7f : 0.4f, dstr = tpp >= 8 ? 0.9f : tpp >= 4 ? 0.7f : tpp >= 2 ? 0.45f : 0.2f;
+        for (int y = 0; y < side; y++) {
+            int ro = (y + m) * W + m;
+            float ty = oy + (y + m + 0.5f) * tpp;
+            for (int x = 0; x < side; x++) {
+                int c = out[ro + x];
+                float wf = wet[ro + x];
+                if (wf < 1) {
+                    float tx = ox + (x + m + 0.5f) * tpp;
+                    int sx = (int) Math.floor(tx / Nation.SECT), sy = (int) Math.floor(ty / Nation.SECT);
+                    if (sx >= 0 && sy >= 0 && sx < n.sw && sy < n.sw && n.built(sy * n.sw + sx)) {
+                        int s = sy * n.sw + sx;
+                        c = MapPainter.mix(c, denseTint(s), denseAlpha(s) * dstr * (1 - wf));
+                    }
+                    float k = lightAt(tx, ty);
+                    c = lit(c, 1 + (k - 1) * (1 - wf) * lstr);
+                }
+                res[y * side + x] = c;
+            }
+        }
         return res;
     }
 

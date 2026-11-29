@@ -394,6 +394,7 @@ public final class WorldView {
         prof(3);
         if (z >= 0.22f) buildings(g, cam, x0, y0, x1, y1);
         prof(4);
+        if (np != null) clouds(g, cam);
         nightShade(g, cam);
         prof(5);
         if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, false);
@@ -1368,6 +1369,64 @@ public final class WorldView {
                     g.fillRect(sx + (i + 0.35f) * sw / nx, sy + (j + 0.35f) * sh / ny, s, s);
                 }
         }
+    }
+
+    // ------------------------------------------------------------------ clouds from far out
+
+    private GImage cloudImg;
+    private int cloudState = -1;
+    private static final int CLOUD_N = 160;
+
+    /**
+     * Cloud cover from the region view out (national maps): soft white banks over the land as the weather has it
+     * (none in clear skies, a few on a cloudy day, most of the sky in rain or a storm), drifting with the wind, gone
+     * by the district zoom. One picture (160 px over the whole country, tiling), made again only when the weather
+     * changes; drawing reads the game's clock and wind, never changes them.
+     */
+    private void clouds(Gfx g, Camera cam) {
+        float z = cam.zoom;
+        float ca = 1 - clamp01((z - 0.012f) / 0.016f);
+        if (ca <= 0 || w.weather == null) return;
+        int st = w.weather.state;
+        float cover = st == Weather.CLOUDY ? 0.42f : st == Weather.RAIN ? 0.62f : st == Weather.STORM ? 0.8f : st == Weather.SNOW ? 0.6f : 0;
+        if (cover <= 0) return;
+        if (cloudImg == null || cloudState != st) {
+            int N = CLOUD_N;
+            int[] px = new int[N * N];
+            Noise nz = new Noise(w.r.seed ^ 0xC10D5L);
+            float sc = N / 5f; // about five banks across the country
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++) {
+                    // tileable: the noise on a torus, blended from its four wrapped copies
+                    float u = x / (float) N, v = y / (float) N;
+                    float a = fbm(nz, x / sc, y / sc), b = fbm(nz, (x - N) / sc, y / sc), c = fbm(nz, x / sc, (y - N) / sc), d = fbm(nz, (x - N) / sc, (y - N) / sc);
+                    float val = (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+                    val = val * 0.5f + 0.5f; // 0..1
+                    float k = clamp01((val - (1 - cover)) / 0.22f);
+                    k = k * k * (3 - 2 * k);
+                    int col = st == Weather.STORM ? 0xFFB8BEC8 : st == Weather.RAIN ? 0xFFD8DCE2 : 0xFFF4F6F8;
+                    px[y * N + x] = MapPainter.alpha(col, k * 0.62f);
+                }
+            if (cloudImg == null) cloudImg = pf.newImage(N, N);
+            cloudImg.setPixels(px, N, N);
+            cloudState = st;
+        }
+        float M = w.r.px();
+        // the drift: about 20 km/h on the game's clock, where the wind blows
+        float wind = w.fires != null ? w.fires.wind : 0.6f;
+        float drift = (float) (w.time * 1300 % M);
+        float ox = ((float) Math.cos(wind) * drift % M + M) % M, oy = ((float) Math.sin(wind) * drift % M + M) % M;
+        for (int j = -1; j <= 1; j++)
+            for (int i = -1; i <= 1; i++) {
+                float wx = ox + i * M, wy = oy + j * M;
+                float sx = cam.toScreenX(wx), sy = cam.toScreenY(wy), side = M * z;
+                if (sx > cam.sw || sy > cam.sh || sx + side < 0 || sy + side < 0) continue;
+                g.image(cloudImg, sx, sy, side, side, ca * 0.85f);
+            }
+    }
+
+    private static float fbm(Noise nz, float x, float y) {
+        return nz.value(x, y) * 0.6f + nz.value(x * 2.1f + 13, y * 2.1f - 7) * 0.28f + nz.value(x * 4.3f - 31, y * 4.3f + 5) * 0.12f;
     }
 
     // ------------------------------------------------------------------ night
@@ -2378,19 +2437,49 @@ public final class WorldView {
             float a = z > 0.3f ? 0.25f + (0.55f - z) / 0.25f * 0.35f : z > 0.2f ? 0.6f + (0.3f - z) * 4 : 1;
             infection.draw(g, cam, a * (overlay == OV_FORCES ? 0.6f : 1));
         }
-        // hordes on the march
+        // hordes on the march: from far a clear marker (a dark red disc with a white rim, the count in it) heading for
+        // its goal, over a soft red stain the size of the horde; close in the stain and its ring as before
+        float hm = nat != null ? 1 - clamp01((z - 0.03f) / 0.05f) : 0;
         for (Strategic.Horde h : w.strat.hordes) {
             if (!h.alive) continue;
             float sx = cam.toScreenX(h.x), sy = cam.toScreenY(h.y);
             float rad = Math.max(10 * dp, (60 + (float) Math.sqrt(h.count) * 5) * z);
             if (sx < -rad * 2 || sy < -rad * 2 || sx > cam.sw + rad * 2 || sy > cam.sh + rad * 2) continue;
-            glow(g, glowRed, sx, sy, rad * 3, 0.65f);
-            g.color(0x70901010);
+            glow(g, glowRed, sx, sy, rad * 3, 0.65f * (1 - 0.35f * hm));
+            String hl = fmt(h.count) + " zombies";
+            if (hm > 0) {
+                float mr = Math.min(17 * dp, 9 * dp + (float) Math.sqrt(h.count) * 0.045f * dp);
+                if (h.target >= 0) {
+                    // its heading: a short arrow out of the disc towards where it's going
+                    float tx = cam.toScreenX(h.tx), ty = cam.toScreenY(h.ty), dx = tx - sx, dy = ty - sy, dl = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (dl > mr + 14 * dp) {
+                        float reach = Math.min(dl, mr + 34 * dp);
+                        float ex = sx + dx / dl * reach, ey = sy + dy / dl * reach;
+                        g.color(MapPainter.alpha(0xFF200404, 0.6f * hm));
+                        g.line(sx, sy, ex, ey, 4.4f * dp);
+                        arrow(g, sx, sy, ex, ey, MapPainter.alpha(0xFFFF7060, hm), mr + 2 * dp);
+                    }
+                }
+                g.color(MapPainter.alpha(0xFF1A0404, 0.9f * hm));
+                g.fillCircle(sx, sy, mr + 2 * dp);
+                g.color(MapPainter.alpha(0xFFF4F0EC, hm));
+                g.fillCircle(sx, sy, mr + 1.2f * dp);
+                g.color(MapPainter.alpha(0xFFB01414, hm));
+                g.fillCircle(sx, sy, mr);
+                // a pulse round it: it's on the move
+                float ph = (time * 0.8f + h.id * 0.37f) % 1;
+                g.color(MapPainter.alpha(0xFFFF5040, hm * (1 - ph) * 0.8f));
+                g.strokeCircle(sx, sy, mr + (2 + ph * 9) * dp, 1.4f * dp);
+                claim(sx - mr - 2 * dp, sy - mr - 2 * dp, sx + mr + 2 * dp, sy + mr + 2 * dp);
+                String c = h.count >= 1000 ? (h.count >= 100000 ? h.count / 1000 + "k" : (h.count / 100) / 10f + "k") : h.count + "";
+                labelAlways(g, c, sx, sy + 4 * dp, mr > 12 * dp ? 11.5f : 10, 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
+                if (hm >= 1) continue;
+            }
+            g.color(MapPainter.alpha(0x70901010, 1 - hm));
             g.fillCircle(sx, sy, rad);
-            g.color(0xFFFF6060);
+            g.color(MapPainter.alpha(0xFFFF6060, 1 - hm));
             g.strokeCircle(sx, sy, rad, 1.6f * dp);
             if (h.target >= 0) arrow(g, sx, sy, cam.toScreenX(h.tx), cam.toScreenY(h.ty), 0xC0FF7070, rad);
-            String hl = fmt(h.count) + " zombies";
             float hw = g.textWidth(hl, 12 * dp, true) / 2 + 3 * dp;
             float lx = Math.max(Math.max(areaX0, 0) + hw, Math.min(Math.min(areaX1, cam.sw) - hw, sx));
             float ly = Math.max(Math.max(areaY0, 0) + 13 * dp, sy - rad - 5 * dp);
@@ -2486,54 +2575,7 @@ public final class WorldView {
             claim(sx - fhw, sy - fhh + 0.5f * dp, sx + fhw, sy + fhh + 6 * dp);
         }
         // place names: the most important first, and none on top of another
-        if (names) {
-            for (int pass = 0; pass < 4; pass++)
-                for (Region.Settlement s : w.r.settlements) {
-                    int rank = s.capital ? 0 : s.kind == Region.S_CITY ? 1 : s.kind == Region.S_TOWN || s.kind == Region.S_BASE || s.kind == Region.S_PRISON ? 2 : 3;
-                    if (rank != pass) continue;
-                    float sx = cam.toScreenX(s.cx * 16f), sy = cam.toScreenY(s.cy * 16f);
-                    if (sx < -150 * dp || sy < -40 * dp || sx > cam.sw + 150 * dp || sy > cam.sh + 40 * dp) continue;
-                    float size;
-                    if (s.kind == Region.S_CITY) size = z < 0.5f ? (s.capital ? 16 : 14.5f) : 0;
-                    else if (rank == 2) size = z < 0.4f && z > 0.03f ? 12 : 0;
-                    else size = z < 0.4f && z > 0.07f ? 10.5f : 0;
-                    if (size == 0) continue;
-                    String label = s.capital ? "★ " + s.name : s.name;
-                    boolean twoWant = (s.kind == Region.S_CITY || s.kind == Region.S_TOWN) && z < 0.2f && (s.kind == Region.S_CITY || z > 0.045f);
-                    boolean two = twoWant;
-                    float tw = g.textWidth(label, size * dp, true);
-                    // where it sits: on the place; a city's name, if a fight is marked there, just above or below it
-                    float sy0 = sy;
-                    boolean ok = false;
-                    int tries = rank <= 1 ? 5 : 1;
-                    for (int k = 0; k < tries && !ok; k++) {
-                        sy = sy0 + (k == 0 ? 0 : (k % 2 == 1 ? -1 : 1) * ((k + 1) / 2) * (size + 18) * dp);
-                        two = twoWant;
-                        if (place(sx - tw / 2 - 2 * dp, sy - size * dp, sx + tw / 2 + 2 * dp, sy + (two ? (size * 0.4f + 14) * dp : 3 * dp))) ok = true;
-                        else if (two && place(sx - tw / 2 - 2 * dp, sy - size * dp, sx + tw / 2 + 2 * dp, sy + 3 * dp)) {
-                            // no room for the second line: the name alone
-                            two = false;
-                            ok = true;
-                        }
-                    }
-                    if (!ok) continue;
-                    labelAlways(g, label, sx, sy, size, s.kind == Region.S_CITY ? 0xFFFFFFFF : 0xFFE8E8E8, Gfx.ALIGN_CENTER, true);
-                    if (two) {
-                        // a second line: how many live there, and how many of the dead
-                        int zz = w.stats.zBySettlement[s.id];
-                        String sub = people(w.stats.popBySettlement[s.id]);
-                        float sy2 = sy + (size * 0.4f + 11) * dp;
-                        if (w.gov.evacuating(s.id)) {
-                            labelAlways(g, sub + "  evacuating", sx, sy2, 10, 0xFFA0C8FF, Gfx.ALIGN_CENTER, false);
-                        } else if (zz > 0) {
-                            float t1 = g.textWidth(sub + "  ", 10 * dp, false), t2 = g.textWidth(people(zz) + " zombies", 10 * dp, true);
-                            float left = sx - (t1 + t2) / 2;
-                            labelAlways(g, sub, left, sy2, 10, 0xFFE0E0E0, Gfx.ALIGN_LEFT, false);
-                            labelAlways(g, people(zz) + " zombies", left + t1, sy2, 10, 0xFFFF7A70, Gfx.ALIGN_LEFT, true);
-                        } else labelAlways(g, sub, sx, sy2, 10, 0xFFE0E0E0, Gfx.ALIGN_CENTER, false);
-                    }
-                }
-        }
+        if (names) townNames(g, cam, w.r.settlements, true);
         // then, in falling order of importance, whatever finds room: facilities, the overlays' badges, refugee
         // columns' numbers, the states' names
         // facilities: icons, greyed when overrun
@@ -2569,6 +2611,8 @@ public final class WorldView {
         if (overlay == OV_SUPPLY) supplies(g, cam);
         if (z < 0.6f) for (Strategic.Column c : w.strat.columns) {
             if (!c.alive) continue;
+            // (from far out only the bigger columns are numbered: a road of little ones is a ladder of labels)
+            if (nat != null && c.count < (z < 0.02f ? 40 : z < 0.06f ? 12 : 0)) continue;
             float sx = cam.toScreenX(c.x), sy = cam.toScreenY(c.y);
             float rad = Math.max(5 * dp, 14 * z);
             label(g, people(c.count) + " refugees", sx, sy - rad - 4 * dp, 10.5f, 0xFFE8F0FF, Gfx.ALIGN_CENTER, false);
@@ -2615,7 +2659,7 @@ public final class WorldView {
     }
 
     // labels already placed this frame (x0, y0, x1, y1 each), so the next ones don't land on them
-    private final float[] placed = new float[4 * 256];
+    private final float[] placed = new float[4 * 1024];
     private boolean justPlaced;
     private int placedN;
 
@@ -2628,7 +2672,7 @@ public final class WorldView {
             if (x0 < placed[k + 2] && x1 > placed[k] && y0 < placed[k + 3] && y1 > placed[k + 1]) return false;
         }
         justPlaced = true;
-        if (placedN < 256) {
+        if (placedN < 1024) {
             int k = placedN * 4;
             placed[k] = x0;
             placed[k + 1] = y0;
@@ -2887,7 +2931,7 @@ public final class WorldView {
 
     /** Takes a screen rectangle whatever is there already (a mark drawn later that labels must not cover). */
     private void claim(float x0, float y0, float x1, float y1) {
-        if (placedN >= 256) return;
+        if (placedN >= 1024) return;
         int k = placedN++ * 4;
         placed[k] = x0;
         placed[k + 1] = y0;
@@ -3112,8 +3156,7 @@ public final class WorldView {
                         else g.image(img, sx, sy, side, side, sa);
                     }
         }
-        float ta = clamp01((NationPainter.Z_DISTRICT * 1.4f - z) / (NationPainter.Z_DISTRICT * 0.6f));
-        if (ta > 0) g.image(np.tintImage, ox, oy, worldPx * z, worldPx * z, ta);
+        // (the towns' density is baked into the country picture now: no tint over it)
     }
 
     /**
@@ -3124,22 +3167,42 @@ public final class WorldView {
         float z = cam.zoom;
         float fade = 1 - districtFade(z);
         if (fade > 0) {
-            g.color(MapPainter.alpha(nat.biome == Data.B_FROZEN ? 0xFFB8CCD8 : NationPainter.RIVER, fade)); // (frozen rivers white)
-            for (int r = 0; r < nat.rivers.size(); r++) {
-                float[] p = nat.rivers.get(r);
-                float lw = Math.max(1.1f * dp, nat.riverWidth.get(r) * 16 * z);
-                for (int i = 0; i + 3 < p.length; i += 2) {
-                    float ax = p[i] * 16, ay = p[i + 1] * 16, bx = p[i + 2] * 16, by = p[i + 3] * 16;
-                    if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
-                    g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), lw);
+            // rivers taper from the spring to the mouth, a pale bank under the water from the region view
+            boolean frozen = nat.biome == Data.B_FROZEN;
+            int core = frozen ? 0xFFB8CCD8 : NationPainter.RIVER, bank = frozen ? 0xFFDCE6EC : MapPainter.waterColorAt(1.2f);
+            for (int pass = z >= 0.004f ? 0 : 1; pass < 2; pass++) {
+                g.color(MapPainter.alpha(pass == 0 ? bank : core, fade * (pass == 0 ? 0.55f : 1)));
+                for (int r = 0; r < nat.rivers.size(); r++) {
+                    float[] p = nat.rivers.get(r);
+                    float full = nat.riverWidth.get(r) * 16 * z, last = p.length / 2 - 1f;
+                    // (points every 8 tiles are under a pixel apart from far: joined into strokes of 3 dp or more)
+                    float minL = 3 * dp / z / 16, minL2 = minL * minL;
+                    for (int i = 0; i + 3 < p.length; ) {
+                        int j = i + 2;
+                        while (j + 2 < p.length && (p[j] - p[i]) * (p[j] - p[i]) + (p[j + 1] - p[i + 1]) * (p[j + 1] - p[i + 1]) < minL2) j += 2;
+                        float ax = p[i] * 16, ay = p[i + 1] * 16, bx = p[j] * 16, by = p[j + 1] * 16;
+                        int at = i;
+                        i = j;
+                        if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
+                        float u = (at / 2) / last, taper = 0.3f + 0.7f * (float) Math.sqrt(u);
+                        float lw = Math.max((0.5f + 0.9f * taper) * dp, full * taper);
+                        g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), pass == 0 ? lw + 1.6f * dp : lw);
+                    }
                 }
             }
-            RoadGraph rg = nat.roads;
-            g.color(MapPainter.alpha(MapPainter.GROUND[Tile.ROAD], fade * 0.9f));
-            for (int e : np.countryRoads) {
-                float ax = rg.nx[rg.ea[e]], ay = rg.ny[rg.ea[e]], bx = rg.nx[rg.eb[e]], by = rg.ny[rg.eb[e]];
-                if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
-                g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), Math.max(0.8f * dp, rg.ehalf[e] * 2 * z));
+            // the roads between places: hidden from the whole country, then thin pale lines with a dark edge
+            float ra = fade * clamp01((z - 0.0026f) / 0.0022f);
+            if (ra > 0) {
+                RoadGraph rg = nat.roads;
+                for (int pass = 0; pass < 2; pass++) {
+                    g.color(MapPainter.alpha(pass == 0 ? 0xFF3A3630 : 0xFFE6DCC6, ra * (pass == 0 ? 0.55f : 0.9f)));
+                    for (int e : np.countryRoads) {
+                        float ax = rg.nx[rg.ea[e]], ay = rg.ny[rg.ea[e]], bx = rg.nx[rg.eb[e]], by = rg.ny[rg.eb[e]];
+                        if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
+                        float lw = Math.max(0.75f * dp, rg.ehalf[e] * 2 * z);
+                        g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), pass == 0 ? lw + 1.1f * dp : lw);
+                    }
+                }
             }
         }
         ferryLines(g, cam, x0, y0, x1, y1);
@@ -3147,30 +3210,73 @@ public final class WorldView {
         if (z >= 0.45f) return;
         RoadGraph rail = nat.rails;
         if (rail.edgeCount > 0) {
-            float lw = Math.max(1.2f * dp, 24 * z);
-            for (int pass = 0; pass < 2; pass++) {
-                g.color(pass == 0 ? 0xC0201C18 : 0xFF6A6258);
+            // a dark line, and from the region view its ties: short strokes across it every few dp
+            float lw = Math.max(0.9f * dp, 24 * z);
+            g.color(0xB0201C18);
+            for (int e = 0; e < rail.edgeCount; e++) {
+                if (!rail.ealive[e]) continue;
+                float ax = rail.nx[rail.ea[e]], ay = rail.ny[rail.ea[e]], bx = rail.nx[rail.eb[e]], by = rail.ny[rail.eb[e]];
+                if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
+                g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), lw + dp * clamp01((z - 0.035f) / 0.02f));
+            }
+            float tieA = clamp01((z - 0.005f) / 0.004f) * (1 - clamp01((z - 0.05f) / 0.03f));
+            if (tieA > 0) {
+                float gap = 9 * dp, half = 1.9f * dp;
+                g.color(MapPainter.alpha(0xFF201C18, tieA * 0.5f));
+                int tn = 0;
                 for (int e = 0; e < rail.edgeCount; e++) {
                     if (!rail.ealive[e]) continue;
                     float ax = rail.nx[rail.ea[e]], ay = rail.ny[rail.ea[e]], bx = rail.nx[rail.eb[e]], by = rail.ny[rail.eb[e]];
                     if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
-                    g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), pass == 0 ? lw + dp : lw * 0.5f);
+                    float sax = cam.toScreenX(ax), say = cam.toScreenY(ay), sbx = cam.toScreenX(bx), sby = cam.toScreenY(by);
+                    float dx = sbx - sax, dy = sby - say, len = (float) Math.sqrt(dx * dx + dy * dy);
+                    if (len < 1) continue;
+                    float nx = -dy / len * half, ny = dx / len * half;
+                    // ties at even steps along the world's line (so they don't crawl as the view moves)
+                    float step = gap / len, start = (float) (((-(ax + ay) * z / gap) % 1 + 1) % 1) * step;
+                    for (float t = start; t < 1; t += step) {
+                        float px = sax + dx * t, py = say + dy * t;
+                        if (px < -8 || py < -8 || px > cam.sw + 8 || py > cam.sh + 8) continue;
+                        if (tn * 4 + 4 > tieXY.length) {
+                            g.lines(tieXY, tn, Math.max(1, 0.75f * dp));
+                            tn = 0;
+                        }
+                        tieXY[tn * 4] = px - nx;
+                        tieXY[tn * 4 + 1] = py - ny;
+                        tieXY[tn * 4 + 2] = px + nx;
+                        tieXY[tn * 4 + 3] = py + ny;
+                        tn++;
+                    }
+                }
+                if (tn > 0) g.lines(tieXY, tn, Math.max(1, 0.75f * dp));
+            }
+            if (z >= 0.035f) {
+                g.color(MapPainter.alpha(0xFF6A6258, clamp01((z - 0.035f) / 0.02f)));
+                for (int e = 0; e < rail.edgeCount; e++) {
+                    if (!rail.ealive[e]) continue;
+                    float ax = rail.nx[rail.ea[e]], ay = rail.ny[rail.ea[e]], bx = rail.nx[rail.eb[e]], by = rail.ny[rail.eb[e]];
+                    if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
+                    g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), lw * 0.5f);
                 }
             }
         }
         RoadGraph rg = nat.roads;
         interchanges(g, cam, x0, y0, x1, y1);
+        // highways: bold, with a dark casing; a warm map yellow from far out turning to asphalt as the streets near
+        int hwFill = MapPainter.mix(0xFFF0C660, MapPainter.GROUND[Tile.HIGHWAY], clamp01((z - 0.012f) / 0.04f));
         for (int pass = 0; pass < 2; pass++) {
-            g.color(pass == 0 ? 0xFF2A2C30 : MapPainter.GROUND[Tile.HIGHWAY]);
+            g.color(pass == 0 ? 0xFF2A2420 : hwFill);
             for (int e : np.highways) {
                 if (!rg.ealive[e]) continue;
                 float ax = rg.nx[rg.ea[e]], ay = rg.ny[rg.ea[e]], bx = rg.nx[rg.eb[e]], by = rg.ny[rg.eb[e]];
                 if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
-                float lw = Math.max(1.6f * dp, rg.ehalf[e] * 2 * z);
-                g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), pass == 0 ? lw + 1.2f * dp : lw);
+                float lw = Math.max(1.7f * dp, rg.ehalf[e] * 2 * z);
+                g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), pass == 0 ? lw + 1.4f * dp : lw);
             }
         }
     }
+
+    private float[] tieXY = new float[1024];
 
     /**
      * The ferries: each crossing a dashed line over the water (red while tied up), and the ferry itself on it, a
@@ -3417,44 +3523,168 @@ public final class WorldView {
      * from the whole country, the bigger towns and the sites (bases, prisons, airfields) from the country view, all
      * towns a little closer, villages from the district view; facilities by importance as the zoom grows.
      */
-    private void nationLabels(Gfx g, Camera cam) {
+    /** The size of a place's name at a zoom (dp; 0: not named), by its kind and how many live there. */
+    private float nameSize(Region.Settlement s, float z, boolean game) {
+        boolean city = s.kind == Region.S_CITY, town = s.kind == Region.S_TOWN, village = s.kind == Region.S_VILLAGE;
+        float pop = (float) Math.log10(Math.max(1000, s.residents) / 5000f);
+        if (city) return z >= 0.5f ? 0 : nat == null ? (s.capital ? 16 : 14.5f) : Math.min(17.5f, 12.5f + 1.9f * pop) + (s.capital ? 1 : 0);
+        if (game) {
+            int rank = town || s.kind == Region.S_BASE || s.kind == Region.S_PRISON ? 2 : 3;
+            if (rank == 2) return z < 0.4f && (z > 0.03f || nat != null && town && (z > 0.0045f || s.residents >= 15000)) ? nat == null ? 12 : Math.max(10.5f, Math.min(13, 10.5f + 1.6f * pop)) : 0;
+            return z < 0.4f && (z > 0.07f || nat != null && village && z > 0.022f) ? 10.5f : 0;
+        }
+        if (s.kind == Region.S_HOLDOUT || s.kind == Region.S_CAMP) return 0;
+        if (town) return z < 0.4f && (z > 0.0045f || s.residents >= 15000) ? Math.max(10.5f, Math.min(13, 10.5f + 1.6f * pop)) : 0;
+        if (village) return z < 0.4f && z > 0.022f ? 10 : 0;
+        return z < 0.4f && z > 0.0035f ? 11 : 0;
+    }
+
+    private int nameRank(Region.Settlement s) {
+        if (s.capital) return 0;
+        if (s.kind == Region.S_CITY) return 1;
+        if (w != null) return s.kind == Region.S_TOWN || s.kind == Region.S_BASE || s.kind == Region.S_PRISON ? 2 : 3;
+        return s.kind == Region.S_VILLAGE || s.kind == Region.S_HOLDOUT || s.kind == Region.S_CAMP ? 3 : 2;
+    }
+
+    /** A place's mark seen from far: its radius (px; 0 none), by its kind and how many live there. */
+    private float markRadius(Region.Settlement s) {
+        if (s.kind == Region.S_CITY) return Math.min(7.5f, 2.8f + (float) Math.sqrt(s.residents) / 300f) * dp;
+        if (s.kind == Region.S_TOWN) return (s.residents >= 15000 ? 2.4f : 2f) * dp;
+        if (s.kind == Region.S_VILLAGE) return 1.6f * dp;
+        return 0;
+    }
+
+    /**
+     * Place names (and, from far out, the places' marks): a city a ringed dot sized by how many live there (the
+     * capital a dot in a ring), a town a small dot, a village a cluster of three; the name, sized by population,
+     * beside its mark (above, then right, left or below, wherever it finds room), never over a mark. As the zoom
+     * nears the streets the marks shrink away and the names settle onto the places, so nothing pops.
+     */
+    private void townNames(Gfx g, Camera cam, java.util.List<Region.Settlement> list, boolean game) {
         float z = cam.zoom;
-        if (names) {
+        float ma = 1 - clamp01((z - 0.022f) / 0.028f); // the marks fade (and shrink) out by 0.05
+        boolean farMarks = nat != null && ma > 0;
+        if (farMarks) {
+            // the marks first, each claiming its place, so no name lands on one
             for (int pass = 0; pass < 4; pass++)
-                for (Region.Settlement s : nat.settlements) {
-                    boolean town = s.kind == Region.S_TOWN, village = s.kind == Region.S_VILLAGE, city = s.kind == Region.S_CITY;
-                    if (s.kind == Region.S_HOLDOUT || s.kind == Region.S_CAMP) continue;
-                    int rank = s.capital ? 0 : city ? 1 : village ? 3 : 2;
-                    if (rank != pass) continue;
-                    float size;
-                    if (city) size = z < 0.5f ? (s.capital ? 16 : 14.5f) : 0;
-                    else if (town) size = z < 0.4f && (z > 0.0045f || s.residents >= 15000) ? 12 : 0;
-                    else if (village) size = z < 0.4f && z > 0.022f ? 10.5f : 0;
-                    else size = z < 0.4f && z > 0.0035f ? 11 : 0;
-                    if (size == 0) continue;
+                for (Region.Settlement s : list) {
+                    if (nameRank(s) != pass) continue;
+                    float r = markRadius(s);
+                    if (r <= 0) continue;
+                    boolean village = s.kind == Region.S_VILLAGE, town = s.kind == Region.S_TOWN;
+                    if (village && z < 0.009f || town && z < 0.0034f && s.residents < 15000) continue;
                     float sx = cam.toScreenX(s.cx * 16f), sy = cam.toScreenY(s.cy * 16f);
-                    if (sx < -150 * dp || sy < -40 * dp || sx > cam.sw + 150 * dp || sy > cam.sh + 40 * dp) continue;
-                    String label = s.capital ? "★ " + s.name : s.name;
-                    boolean twoWant = (city || town) && z < 0.2f && (city || z > 0.009f);
-                    boolean two = twoWant;
-                    float tw = g.textWidth(label, size * dp, true);
-                    float sy0 = sy;
-                    boolean ok = false;
-                    int tries = rank <= 1 ? 5 : 1;
-                    for (int k = 0; k < tries && !ok; k++) {
-                        sy = sy0 + (k == 0 ? 0 : (k % 2 == 1 ? -1 : 1) * ((k + 1) / 2) * (size + 18) * dp);
-                        two = twoWant;
-                        if (place(sx - tw / 2 - 2 * dp, sy - size * dp, sx + tw / 2 + 2 * dp, sy + (two ? (size * 0.4f + 14) * dp : 3 * dp))) ok = true;
-                        else if (two && place(sx - tw / 2 - 2 * dp, sy - size * dp, sx + tw / 2 + 2 * dp, sy + 3 * dp)) {
-                            two = false;
-                            ok = true;
+                    if (sx < -10 * dp || sy < -10 * dp || sx > cam.sw + 10 * dp || sy > cam.sh + 10 * dp) continue;
+                    r *= 0.6f + 0.4f * ma;
+                    boolean hit = game && w.stats.zBySettlement[s.id] > 0;
+                    int ring = MapPainter.alpha(hit ? 0xFF8A1010 : 0xFF1C1A18, ma), fill = MapPainter.alpha(hit ? 0xFFFFB0A0 : 0xFFFFFCF4, ma);
+                    if (village) {
+                        float o = r * 1.05f;
+                        for (int k = 0; k < 3; k++) {
+                            float px = sx + (k == 0 ? -o : k == 1 ? o : 0), py = sy + (k == 2 ? -o * 0.9f : o * 0.6f);
+                            g.color(ring);
+                            g.fillCircle(px, py, r * 0.75f + 0.6f * dp);
+                            g.color(fill);
+                            g.fillCircle(px, py, r * 0.75f);
                         }
+                        claim(sx - 2 * r, sy - 2 * r, sx + 2 * r, sy + 2 * r);
+                        continue;
                     }
-                    if (!ok) continue;
-                    labelAlways(g, label, sx, sy, size, city ? 0xFFFFFFFF : rank == 2 && !town ? 0xFFFFD8B0 : 0xFFE8E8E8, Gfx.ALIGN_CENTER, true);
-                    if (two) labelAlways(g, people(s.residents), sx, sy + (size * 0.4f + 11) * dp, 10, 0xFFE0E0E0, Gfx.ALIGN_CENTER, false);
+                    g.color(ring);
+                    g.fillCircle(sx, sy, r + 1.1f * dp);
+                    g.color(fill);
+                    g.fillCircle(sx, sy, r);
+                    if (s.capital) {
+                        g.color(ring);
+                        g.fillCircle(sx, sy, r * 0.42f);
+                    }
+                    claim(sx - r - dp, sy - r - dp, sx + r + dp, sy + r + dp);
                 }
         }
+        for (int pass = 0; pass < 4; pass++)
+            for (Region.Settlement s : list) {
+                if (nameRank(s) != pass) continue;
+                float size = nameSize(s, z, game);
+                if (size == 0) continue;
+                float sx = cam.toScreenX(s.cx * 16f), sy = cam.toScreenY(s.cy * 16f);
+                if (sx < -150 * dp || sy < -40 * dp || sx > cam.sw + 150 * dp || sy > cam.sh + 40 * dp) continue;
+                boolean city = s.kind == Region.S_CITY, town = s.kind == Region.S_TOWN;
+                String label = s.capital ? "★ " + s.name : s.name;
+                boolean twoWant = (city || town) && z < 0.2f && (city || z > (nat != null ? 0.009f : 0.045f));
+                float tw = g.textWidth(label, size * dp, true);
+                float sub = (size * 0.4f + 11) * dp, ascent = size * dp * 0.95f, descent = 3 * dp;
+                float r = farMarks ? markRadius(s) * (0.6f + 0.4f * ma) * ma : 0;
+                boolean ok = false, two = twoWant;
+                int align = Gfx.ALIGN_CENTER;
+                float ax = sx, base = sy;
+                // where it may sit: above the mark, then right, left, below (from far); on the place, else just above
+                // or below it (close); each with its second line, then without
+                int around = r > 0 ? 4 : 0, tries = around + (nameRank(s) <= 1 ? 5 : 1);
+                for (int k = 0; k < tries * 2 && !ok; k++) {
+                    two = twoWant && k % 2 == 0;
+                    if (!twoWant && k % 2 == 1) continue;
+                    int c = k / 2;
+                    float h = ascent + (two ? sub : 0) + descent, x0, y0;
+                    if (c < around) {
+                        float gap = r + 2.5f * dp;
+                        if (c == 0) {
+                            align = Gfx.ALIGN_CENTER;
+                            x0 = sx - tw / 2;
+                            y0 = sy - gap - h;
+                        } else if (c == 1) {
+                            align = Gfx.ALIGN_LEFT;
+                            x0 = sx + gap + dp;
+                            y0 = sy - ascent * 0.55f;
+                        } else if (c == 2) {
+                            align = Gfx.ALIGN_RIGHT;
+                            x0 = sx - gap - dp - tw;
+                            y0 = sy - ascent * 0.55f;
+                        } else {
+                            align = Gfx.ALIGN_CENTER;
+                            x0 = sx - tw / 2;
+                            y0 = sy + gap;
+                        }
+                        ax = align == Gfx.ALIGN_LEFT ? x0 : align == Gfx.ALIGN_RIGHT ? x0 + tw : sx;
+                    } else {
+                        align = Gfx.ALIGN_CENTER;
+                        int cc = c - around;
+                        // (on a national map, just past the marks, the name eases down from where it sat over its mark)
+                        float lift = nat != null && cc == 0 ? (1 - clamp01((z - 0.05f) / 0.04f)) * (2.5f * dp + (two ? sub : 0) + descent) : 0;
+                        float by = sy - lift + (cc == 0 ? 0 : (cc % 2 == 1 ? -1 : 1) * ((cc + 1) / 2) * (size + 18) * dp);
+                        x0 = sx - tw / 2;
+                        y0 = by - size * dp;
+                        h = size * dp + (two ? (size * 0.4f + 14) * dp : 3 * dp);
+                        ax = sx;
+                    }
+                    if (place(x0 - 2 * dp, y0, x0 + tw + 2 * dp, y0 + h)) {
+                        ok = true;
+                        base = c < around ? y0 + ascent : y0 + size * dp;
+                    }
+                }
+                if (!ok) continue;
+                labelAlways(g, label, ax, base, size, city ? 0xFFFFFFFF : game || town ? 0xFFE8E8E8 : 0xFFFFD8B0, align, true);
+                if (!two) continue;
+                float sy2 = base + sub;
+                if (!game) {
+                    labelAlways(g, people(s.residents), ax, sy2, 10, 0xFFE0E0E0, align, false);
+                    continue;
+                }
+                // a second line: how many live there, and how many of the dead
+                int zz = w.stats.zBySettlement[s.id];
+                String pl = people(w.stats.popBySettlement[s.id]);
+                if (w.gov.evacuating(s.id)) labelAlways(g, pl + "  evacuating", ax, sy2, 10, 0xFFA0C8FF, align, false);
+                else if (zz > 0) {
+                    float t1 = g.textWidth(pl + "  ", 10 * dp, false), t2 = g.textWidth(people(zz) + " zombies", 10 * dp, true);
+                    float left = align == Gfx.ALIGN_CENTER ? ax - (t1 + t2) / 2 : align == Gfx.ALIGN_LEFT ? ax : ax - t1 - t2;
+                    labelAlways(g, pl, left, sy2, 10, 0xFFE0E0E0, Gfx.ALIGN_LEFT, false);
+                    labelAlways(g, people(zz) + " zombies", left + t1, sy2, 10, 0xFFFF7A70, Gfx.ALIGN_LEFT, true);
+                } else labelAlways(g, pl, ax, sy2, 10, 0xFFE0E0E0, align, false);
+            }
+    }
+
+    private void nationLabels(Gfx g, Camera cam) {
+        float z = cam.zoom;
+        if (names) townNames(g, cam, nat.settlements, false);
         landmarkLabels(g, cam);
         if (z >= 1.2f) return;
         for (Region.Facility f : nat.facilities) {
@@ -3624,11 +3854,12 @@ public final class WorldView {
         }
         // state borders from far out (their names come last, where there's room)
         if (z < 0.2f && w.r.states.size() > 1 && w.national) {
-            float lw = 1.4f * dp;
+            // subtle: a soft pale line with a faint shadow, under everything that matters
+            float lw = 1.1f * dp;
             float[] seg = stateBorders();
             float bx0 = cam.x0(), by0 = cam.y0(), bx1 = cam.x1(), by1 = cam.y1();
             for (int pass = 0; pass < 2; pass++) {
-                g.color(pass == 0 ? 0x80000000 : 0xB0F0E8D8);
+                g.color(pass == 0 ? 0x38000000 : 0x78F4ECDC);
                 float o = pass == 0 ? dp * 0.8f : 0;
                 for (int i = 0; i + 3 < seg.length; i += 4) {
                     if (Math.max(seg[i], seg[i + 2]) < bx0 || Math.min(seg[i], seg[i + 2]) > bx1 || Math.max(seg[i + 1], seg[i + 3]) < by0 || Math.min(seg[i + 1], seg[i + 3]) > by1) continue;
@@ -3718,6 +3949,8 @@ public final class WorldView {
                 if (c != d) { mx[m] = x0 + h; my[m++] = y0 + cpx; }
                 if (d != a) { mx[m] = x0; my[m++] = y0 + h; }
                 if (n + 16 > out.length) out = java.util.Arrays.copyOf(out, out.length * 2);
+                // (out at sea a border means nothing: left out)
+                if (nat != null && !dryAt(x0 + h, y0 + h) && !dryAt(x0, y0) && !dryAt(x0 + cpx, y0 + cpx)) continue;
                 if (m == 2) {
                     out[n++] = mx[0]; out[n++] = my[0]; out[n++] = mx[1]; out[n++] = my[1];
                 } else
@@ -4159,7 +4392,8 @@ public final class WorldView {
         int colour(float a) {
             if (a <= 0.004f) return 0;
             switch (kind) {
-                case 0: return MapPainter.alpha(0xFFC81E1E, a);
+                case 0: // national maps: a warmer, lighter edge deepening to crimson where the dead are thickest
+                    return w.national ? MapPainter.alpha(MapPainter.mix(0xFFFF5A36, 0xFFA80818, Math.min(1, a * 1.5f)), Math.min(0.62f, a * 0.85f)) : MapPainter.alpha(0xFFC81E1E, a);
                 case 1: return MapPainter.alpha(0xFF000005, a);
                 default:
                     if (heatOf == OV_TRUST) return MapPainter.alpha(0xFFF08020, a * 0.75f);
