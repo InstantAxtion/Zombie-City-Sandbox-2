@@ -18,6 +18,9 @@ public final class Content {
         public String id, name, sound;
         public float range, rof, dmg, head, blast, blastDmg, reload;
         public int ammo, index, mag;
+        /** 1.7: a flamethrower (burns the dead in its reach, plates or not, and can set buildings alight); a round
+         *  that goes through helmets and riot plates (pierce). */
+        public boolean fire, pierce;
     }
 
     public static final class Unit {
@@ -44,6 +47,10 @@ public final class Content {
         public boolean breakIn = true;
         /** The share of these that lead the others (alphas, pack leaders); -1 = the rules' default. */
         public float leads = -1;
+        /** 1.7: bursts when killed and infects those close by (burst); shrieks and pulls the dead round about (scream);
+         *  lies still and hard to see until someone comes close (hides); riot plates that turn small-arms rounds (plated);
+         *  wades across shallow water but never deep (wade); sprints at what it sees (sprint). */
+        public boolean burst, scream, hides, plated, wade, sprint;
     }
 
     public static final class VType {
@@ -302,6 +309,8 @@ public final class Content {
         // a magazine: rounds between reloads (0 = no reloading), and seconds to reload
         w.mag = (int) f(b, "mag", 0);
         w.reload = f(b, "reload", 2);
+        w.fire = f(b, "fire", 0) > 0;
+        w.pierce = f(b, "pierce", 0) > 0;
         w.index = weapons.size();
         weapons.add(w);
         weaponById.put(id, w);
@@ -357,6 +366,12 @@ public final class Content {
         z.helmet = f(b, "helmet", 0) > 0;
         z.night = f(b, "night", 0) > 0;
         z.placedOnly = f(b, "placedOnly", 0) > 0;
+        z.burst = f(b, "burst", 0) > 0;
+        z.scream = f(b, "scream", 0) > 0;
+        z.hides = f(b, "hides", 0) > 0;
+        z.plated = f(b, "plated", 0) > 0;
+        z.wade = f(b, "wade", 0) > 0;
+        z.sprint = f(b, "sprint", 0) > 0;
         z.index = ztypes.size();
         ztypes.add(z);
         zById.put(id, z);

@@ -2089,7 +2089,8 @@ public final class WorldView {
                 if (id.equals("medic") || id.equals("paramedic")) o = O_MEDIC;
                 else if (id.equals("firefighter")) o = O_FIRE;
                 else if (id.equals("swat") || id.equals("riot")) o = O_SWAT;
-                else if (id.equals("survivor") || id.equals("militia")) o = O_SURVIVOR;
+                else if (id.equals("survivor") || id.equals("militia") || id.equals("volunteer")) o = O_SURVIVOR;
+                else if (id.equals("hazmat")) o = O_FIRE; // (a yellow suit: the firefighters' heavy coat reads as one)
                 else if (t.kind == Ents.SOLDIER) o = O_SOLDIER;
                 else if (t.kind == Ents.COP) o = O_POLICE;
                 else o = O_CIV;
@@ -2145,6 +2146,13 @@ public final class WorldView {
         if (id.equals("gunboat")) return new float[]{25, 6};
         if (id.equals("landing_craft")) return new float[]{20, 6.5f};
         if (id.equals("destroyer")) return new float[]{150, 18};
+        // 1.7: an Apache's fuselage (17.7 m with its rotor 14.6 across), a Black Hawk medevac, a riverine patrol boat,
+        // an MRAP and a tracked rocket launcher (an M270)
+        if (id.equals("attack_heli")) return new float[]{17.7f, 14.6f};
+        if (id.equals("rescue_heli")) return new float[]{19.8f, 16.4f};
+        if (id.equals("river_patrol")) return new float[]{9.8f, 3.5f};
+        if (id.equals("mrap")) return new float[]{6.4f, 2.5f};
+        if (id.equals("rocket_artillery")) return new float[]{7f, 3f};
         return new float[]{length * 4.5f / 24, width * 1.8f / 12};
     }
 

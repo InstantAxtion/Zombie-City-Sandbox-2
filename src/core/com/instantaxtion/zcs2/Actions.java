@@ -15,10 +15,11 @@ public final class Actions {
             DEFENCE = 31, BUILD = 32, VEH_ORDER = 33, DRIVE = 34, POSSESS = 35, STANCE = 36, SQ_ORDER = 37, MOUNT = 38,
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
             ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52,
-            UNDO = 53, DECIDE = 54, STAKES = 55, BASE = 56;
+            UNDO = 53, DECIDE = 54, STAKES = 55, BASE = 56,
+            // 1.7: the big tools and the world events (Arsenal)
+            TOOL = 57, EVENT = 58;
     /**
-     * Ops (scenarios, modifiers, side missions): i = {Ops.OP_*, argument}. Kinds 80-89 are this block's (another
-     * block is appended after BASE from 57): keep them where they are.
+     * Ops (scenarios, modifiers, side missions): i = {Ops.OP_*, argument}. Kinds 80-89 are this block's: keep them.
      */
     public static final int OPS = 80;
 
@@ -198,7 +199,7 @@ public final class Actions {
     /** What a refused order gives back (what its verb's callers expect for "it didn't happen"). */
     private static Object refusedResult(int kind) {
         switch (kind) {
-            case STRIKE: case ARTILLERY: case BRIDGE: case FORM_ORDER: case ENGINEER: case DEFENCE: case CORRIDOR: return Boolean.FALSE;
+            case STRIKE: case ARTILLERY: case BRIDGE: case FORM_ORDER: case ENGINEER: case DEFENCE: case CORRIDOR: case TOOL: case EVENT: return Boolean.FALSE;
             case VEHICLE: return Integer.valueOf(-1);
             default: return null;
         }
@@ -434,6 +435,14 @@ public final class Actions {
             case CORRIDOR: return w.services.openCorridor(i[0], true);
             case UNDO: return applyUndo(w, f, i);
             case BASE: return i.length > 0 ? w.base.act(i[0], f, i) : Boolean.FALSE;
+            case TOOL:
+                if (i.length < 1 || f.length < 2) return Boolean.FALSE;
+                w.enableArsenal();
+                return w.arsenal.tool(i[0], f[0], f[1]);
+            case EVENT:
+                if (i.length < 1 || f.length < 2) return Boolean.FALSE;
+                w.enableArsenal();
+                return w.arsenal.event(i[0], f[0], f[1]);
             default:
                 return null;
         }
@@ -749,6 +758,16 @@ public final class Actions {
     public static boolean base(World w, int op) {
         Object r = base(w, op, 0, 0, 0);
         return r instanceof Boolean ? (Boolean) r : r instanceof Integer && (Integer) r > 0;
+    }
+
+    /** One of 1.7's big tools (Arsenal.T_NUKE...) aimed at (x, y): true if it went. */
+    public static boolean tool(World w, int tool, float x, float y) {
+        return Boolean.TRUE.equals(exec(w, TOOL, new float[]{x, y}, new int[]{tool}, null));
+    }
+
+    /** One of 1.7's world events (Arsenal.E_PRISON...) set off nearest (x, y): true if it happened. */
+    public static boolean event(World w, int event, float x, float y) {
+        return Boolean.TRUE.equals(exec(w, EVENT, new float[]{x, y}, new int[]{event}, null));
     }
 
     public static void generalCommands(World w, boolean on) {

@@ -19,7 +19,11 @@ final class ReleaseTests {
                 String[] p = Texts.VERSION.split("\\.");
                 check(p.length >= 2 && p.length <= 3, "version " + Texts.VERSION);
                 for (int i = 1; i < p.length; i++) check(Integer.parseInt(p[i]) <= 9, "a part over 9 in " + Texts.VERSION);
-                check(Texts.NOTES[0].startsWith(Texts.VERSION + " ") || Texts.NOTES[0].startsWith(Texts.VERSION + " "),
+                // the first what's-new heading is the version, or the next one's notes written ahead of its release
+                // (the version's own heading then further down)
+                boolean ahead = Texts.NOTES[0].split(" ")[0].compareTo(Texts.VERSION) > 0, below = false;
+                for (int k = 1; k < Texts.NOTES.length; k++) if (Texts.NOTES[k].startsWith(Texts.VERSION + " ")) below = true;
+                check(Texts.NOTES[0].startsWith(Texts.VERSION + " ") || Texts.NOTES[0].startsWith(Texts.VERSION + "\u00a0") || ahead && below,
                         "the first what's-new heading is the version: " + Texts.NOTES[0]);
                 File log = new File("CHANGELOG.md");
                 if (log.isFile()) {

@@ -11,7 +11,9 @@ final class VehicleArt {
             GUNSHIP = 18, CHOPPER = 19, JET = 20, PLANE = 21,
             // 1.4
             BIKE = 22, POLICE_BIKE = 23, TAXI = 24, DELIVERY = 25, LORRY = 26, TRACTOR = 27, PBOAT = 28, GUNBOAT = 29, LANDING = 30,
-            FASTBOAT = 31, LOCO = 32, EVACLOCO = 33, SPGUN = 34, DOZER = 35, ENGINEER = 36, ATTACKJET = 37;
+            FASTBOAT = 31, LOCO = 32, EVACLOCO = 33, SPGUN = 34, DOZER = 35, ENGINEER = 36, ATTACKJET = 37,
+            // 1.7
+            ATTACKHELI = 38, RESCUEHELI = 39, RIVERBOAT = 40, MRAP = 41, MLRS = 42;
     /** Livery variants of a patrol car. */
     static final int V_PLAIN = 0, V_K9 = 1, V_TRAFFIC = 2;
 
@@ -55,6 +57,11 @@ final class VehicleArt {
         if (id.equals("armoured_dozer")) return DOZER;
         if (id.equals("engineer_vehicle")) return ENGINEER;
         if (id.equals("attack_jet")) return ATTACKJET;
+        if (id.equals("attack_heli")) return ATTACKHELI;
+        if (id.equals("rescue_heli")) return RESCUEHELI;
+        if (id.equals("river_patrol")) return RIVERBOAT;
+        if (id.equals("mrap")) return MRAP;
+        if (id.equals("rocket_artillery")) return MLRS;
         return GENERIC;
     }
 
@@ -74,11 +81,11 @@ final class VehicleArt {
     }
 
     static boolean aircraft(int style) {
-        return style >= HELI && style <= PLANE || style == ATTACKJET;
+        return style >= HELI && style <= PLANE || style == ATTACKJET || style == ATTACKHELI || style == RESCUEHELI;
     }
 
     static boolean boat(int style) {
-        return style >= PBOAT && style <= FASTBOAT;
+        return style >= PBOAT && style <= FASTBOAT || style == RIVERBOAT;
     }
 
     /**
@@ -94,7 +101,7 @@ final class VehicleArt {
 
     /** Styles whose gun turns against the hull (the turret's angle is part of their sprite's key). */
     static boolean turreted(int style) {
-        return style == HUMVEE || style == APC || style == TANK;
+        return style == HUMVEE || style == APC || style == TANK || style == MRAP || style == RIVERBOAT;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -179,7 +186,7 @@ final class VehicleArt {
             case APC: apc(g, col, L, W, wreck, turret); break;
             case TANK: tank(g, col, L, W, wreck, turret, tread); break;
             case BUS: bus(g, col, stripe, L, W, wreck); break;
-            case HELI: case GUNSHIP: heli(g, style, col, stripe, L, W, wreck, lights); break;
+            case HELI: case GUNSHIP: case ATTACKHELI: case RESCUEHELI: heli(g, style, col, stripe, L, W, wreck, lights); break;
             case CHOPPER: chopper(g, col, L, W, wreck); break;
             case JET: jet(g, col, L, W, wreck); break;
             case PLANE: plane(g, col, L, W, wreck); break;
@@ -188,12 +195,14 @@ final class VehicleArt {
             case DELIVERY: delivery(g, col, stripe, L, W, wreck); break;
             case LORRY: lorry(g, col, L, W, wreck); break;
             case TRACTOR: tractor(g, col, L, W, wreck); break;
-            case PBOAT: case GUNBOAT: case LANDING: case FASTBOAT: boat(g, style, col, stripe, L, W, wreck, lights, turret); break;
+            case PBOAT: case GUNBOAT: case LANDING: case FASTBOAT: case RIVERBOAT: boat(g, style, col, stripe, L, W, wreck, lights, turret); break;
             case LOCO: case EVACLOCO: loco(g, style, col, stripe, L, W, wreck, turret); break;
             case SPGUN: spGun(g, col, L, W, wreck, turret, tread); break;
             case DOZER: dozer(g, col, L, W, wreck, tread); break;
             case ENGINEER: engineerVeh(g, col, L, W, wreck, turret, tread); break;
             case ATTACKJET: attackJet(g, col, L, W, wreck); break;
+            case MRAP: mrap(g, col, L, W, wreck, turret); break;
+            case MLRS: mlrs(g, col, L, W, wreck, tread); break;
             default: generic(g, col, stripe, L, W, wreck);
         }
         if (wreck) scorch(g, L, W);
@@ -635,6 +644,53 @@ final class VehicleArt {
         lamps(g, -L / 2, L / 2, W, wreck);
     }
 
+    /** An MRAP: a tall boxy armoured truck on big wheels, a V-hull nose and a gun on the roof. */
+    private void mrap(Gfx g, int col, float L, float W, boolean wreck, float turret) {
+        float tw = W * 0.24f;
+        tyres(g, L, W, L * 0.3f, L * 0.16f, tw);
+        tyres(g, L, W, -L * 0.28f, L * 0.16f, tw);
+        shell(g, col, -L / 2, L / 2, W, W * 0.08f);
+        // the angled nose and the armoured glass
+        g.color(MapPainter.shade(col, 0.78f));
+        quad(g, L * 0.3f, -W * 0.46f, L * 0.5f, -W * 0.3f, L * 0.5f, W * 0.3f, L * 0.3f, W * 0.46f);
+        glass(g, wreck);
+        rect(g, L * 0.16f, -W * 0.4f, L * 0.26f, W * 0.4f);
+        g.color(lighten(col, 0.06f));
+        rr(g, -L * 0.48f, -W * 0.44f, L * 0.14f, W * 0.44f, W * 0.05f);
+        // the rear door and roof hatches
+        g.color(MapPainter.shade(col, 0.68f));
+        rect(g, -L * 0.48f, -W * 0.2f, -L * 0.44f, W * 0.2f);
+        rect(g, -L * 0.3f, -W * 0.3f, -L * 0.2f, -W * 0.12f);
+        g.color(MapPainter.shade(col, 0.6f));
+        g.fillCircle(-L * 0.04f, 0, W * 0.2f);
+        if (!wreck) gun(g, -L * 0.04f, turret, L * 0.3f, Math.max(0.8f, W * 0.07f), 0xFF2A2A28);
+        lamps(g, -L / 2, L / 2, W, wreck);
+    }
+
+    /** A rocket launcher: a tracked chassis, the cab up front and a box of rocket tubes on the back. */
+    private void mlrs(Gfx g, int col, float L, float W, boolean wreck, float tread) {
+        tracks(g, L, W, W * 0.24f, tread);
+        shell(g, col, -L * 0.47f, L * 0.47f, W * 0.62f, W * 0.06f);
+        g.color(MapPainter.shade(col, 0.85f));
+        rr(g, L * 0.22f, -W * 0.3f, L * 0.46f, W * 0.3f, W * 0.05f);
+        glass(g, wreck);
+        rect(g, L * 0.4f, -W * 0.24f, L * 0.45f, W * 0.24f);
+        // the launcher box and the mouths of its twelve tubes
+        g.color(0xFF0E0F11);
+        rr(g, -L * 0.44f, -W * 0.36f, L * 0.14f, W * 0.36f, W * 0.04f);
+        g.color(MapPainter.shade(col, 0.92f));
+        rr(g, -L * 0.42f, -W * 0.33f, L * 0.12f, W * 0.33f, W * 0.03f);
+        if (!wreck) {
+            g.color(0xFF1C1C1A);
+            for (int a = 0; a < 2; a++)
+                for (int b = 0; b < 6; b++) {
+                    float cx = -L * 0.38f + a * L * 0.42f, cy = -W * 0.25f + b * W * 0.1f;
+                    g.fillCircle(cx, cy, Math.max(0.5f, W * 0.035f));
+                }
+        }
+        lamps(g, -L * 0.47f, L * 0.47f, W * 0.62f, wreck);
+    }
+
     private void apc(Gfx g, int col, float L, float W, boolean wreck, float turret) {
         float tw = W * 0.2f;
         for (int k = 0; k < 4; k++) tyres(g, L, W, L * 0.3f - k * L * 0.19f, L * 0.13f, tw);
@@ -784,8 +840,9 @@ final class VehicleArt {
     }
 
     private void heli(Gfx g, int style, int col, int stripe, float L, float W, boolean wreck, boolean lights) {
-        boolean gun = style == GUNSHIP;
-        float fw = gun ? W * 0.3f : W * 0.42f;
+        boolean gun = style == GUNSHIP || style == ATTACKHELI;
+        // (an attack helicopter: a slim tandem fuselage)
+        float fw = style == ATTACKHELI ? W * 0.22f : gun ? W * 0.3f : W * 0.42f;
         // tail boom, fin and tail rotor
         g.color(0xFF0E0F11);
         rect(g, -L / 2, -W * 0.07f, -L * 0.1f, W * 0.07f);
@@ -819,6 +876,14 @@ final class VehicleArt {
         if (!wreck) {
             g.color(0x60FFFFFF);
             rr(g, L * 0.2f, -fw * 0.28f, L * 0.29f, -fw * 0.1f, fw * 0.08f);
+        }
+        if (style == RESCUEHELI && !wreck) {
+            // a red cross on the cabin roof
+            g.color(0xFFF4F4F0);
+            rect(g, -L * 0.12f, -fw * 0.3f, L * 0.08f, fw * 0.3f);
+            g.color(0xFFC82020);
+            rect(g, -L * 0.06f, -fw * 0.26f, L * 0.02f, fw * 0.26f);
+            rect(g, -L * 0.1f, -fw * 0.08f, L * 0.06f, fw * 0.08f);
         }
         if (gun) {
             // the chin gun

@@ -9,6 +9,7 @@ shows the same list; the dates are those of the commits that set each version.
 
 Biggest update yet.
 
+- 6 new zombies, new troops and vehicles, big tools (nuke, gas, EMP, supply drop, rescue helicopter, flare) and 5 world events.
 - 12 scenarios with stars, challenge modifiers, medals, a Records screen and sandbox side missions.
 
 - Impacts, falling zombies, explosions with shockwaves and debris, airstrike contrails, smoke columns and embers.
