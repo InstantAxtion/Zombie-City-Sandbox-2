@@ -12,6 +12,15 @@ public final class IslandProbe {
         int preset = a.length > 0 ? Integer.parseInt(a[0]) : 4, size = a.length > 1 ? Integer.parseInt(a[1]) : 20480;
         float days = a.length > 2 ? Float.parseFloat(a[2]) : 20;
         String sc = System.getenv("SCENARIO") != null ? System.getenv("SCENARIO") : "retake";
+        if (System.getenv("RIVER") != null) {
+            for (int i = 3; i < a.length; i++) {
+                World w = Setup.newGame(c, size, preset, Long.parseLong(a[i]), c.scenario("sandbox"), 2, Roles.GOD, 60000);
+                float[] r = hordeAcross(w, System.getenv("RIVER").equals("1"), days * 24);
+                System.out.println(Data.presetName(preset) + " seed " + a[i] + ": " + (r == null ? "no place" : "hours " + r[0] + " strayed " + r[1]));
+                w.shutdown();
+            }
+            return;
+        }
         for (int i = 3; i < Math.max(4, a.length); i++) {
             long seed = a.length > i ? Long.parseLong(a[i]) : 1;
             long t0 = System.currentTimeMillis();
@@ -92,5 +101,78 @@ public final class IslandProbe {
         int dead = w.sec.totalZIn(), seeded = w.ferries == null ? 0 : w.ferries.seeded;
         return (bad.length() == 0 ? "OK" : bad.toString()) + String.format(" (%d pieces, %d with the dead at the start; %d dead at the end; boats landed %d bitten)", k, hadN, dead,
                 seeded);
+    }
+
+    static boolean nearTown(World w, int s, int st, int r) {
+        for (int dy = -r; dy <= r; dy++)
+            for (int dx = -r; dx <= r; dx++) {
+                int x = s % w.sec.sw + dx, y = s / w.sec.sw + dy;
+                if (x >= 0 && y >= 0 && x < w.sec.sw && y < w.sec.sh && w.sec.settlement[y * w.sec.sw + x] == st) return true;
+            }
+        return false;
+    }
+
+    /** Whether the straight line between two sectors' middles crosses water (coarse cells). */
+    static boolean wetBetween(World w, int a, int b) {
+        Nation n = w.r.nation;
+        float ax = w.sec.cx(a) / 16, ay = w.sec.cy(a) / 16, bx = w.sec.cx(b) / 16, by = w.sec.cy(b) / 16;
+        int steps = (int) (Math.hypot(bx - ax, by - ay) / 8) + 1;
+        for (int i = 0; i <= steps; i++) if (Nation.wet(n.coverAt((int) (ax + (bx - ax) * i / steps), (int) (ay + (by - ay) * i / steps)))) return true;
+        return false;
+    }
+
+    /**
+     * A horde of 2,000 put down in the fields across water from a town and sent at it, played fast: {hours it took to
+     * get there (-1: not within 'hours'), 1 if it ever stood on another piece of land}, or null if no such place.
+     * sameLand: the water is a river with a bridge somewhere; else open sea.
+     */
+    public static float[] hordeAcross(World w, boolean sameLand, float hours) {
+        Sectors sec = w.sec;
+        Region.Settlement town = null;
+        int start = -1;
+        for (Region.Settlement st : w.r.settlements) {
+            if (st.kind != Region.S_TOWN && st.kind != Region.S_CITY) continue;
+            int ts = w.r.sectorOfPx(st.cx * 16f, st.cy * 16f);
+            for (int r = 8; r <= 30 && start < 0; r += 2)
+                for (int k = 0; k < 24 && start < 0; k++) {
+                    double a = k * Math.PI / 12;
+                    int x = ts % sec.sw + (int) (Math.cos(a) * r), y = ts / sec.sw + (int) (Math.sin(a) * r);
+                    if (x < 0 || y < 0 || x >= sec.sw || y >= sec.sh) continue;
+                    int s = y * sec.sw + x;
+                    if (sec.connect[s] == 0 || sec.settlement[s] >= 0 || sec.land[s] < 0 || sec.sameLand(s, ts) != sameLand || !wetBetween(w, s, ts) || nearTown(w, s, st.id, 5)) continue;
+                    start = s;
+                }
+            if (start >= 0) {
+                town = st;
+                break;
+            }
+        }
+        if (town == null) return null;
+        int ts = w.r.sectorOfPx(town.cx * 16f, town.cy * 16f);
+        Strategic.Horde h = w.strat.addHorde(sec.cx(start), sec.cy(start), 2000);
+        h.target = ts;
+        h.tx = sec.cx(ts);
+        h.ty = sec.cy(ts);
+        h.keepT = 1e9f;
+        w.strategic = true;
+        int land = sec.land[start];
+        float strayed = 0;
+        double t0 = w.time;
+        if (System.getenv("DBG") != null) System.out.println("start " + start + " pop " + sec.popIn[start] + " hot " + sec.hot[start] + " cam " + sec.cam[start] + " zIn " + sec.zIn[start] + " civ " + w.sp.secCiv[start]);
+        while (w.time - t0 < hours * 3600) {
+            w.step();
+            if (System.getenv("DBG") != null && w.time - t0 < 0) System.out.println("alive " + h.alive + " count " + h.count + " at " + w.r.sectorOfPx(h.x, h.y) + " target " + h.target + " hordes " + w.strat.hordes.size());
+            if (!h.alive && System.getenv("DBG") != null) { int a2 = w.r.sectorOfPx(h.x, h.y); System.out.println("died at " + a2 + " st " + sec.settlement[a2] + " pop " + sec.popIn[a2] + " count " + h.count + " h " + (w.time - t0) / 3600 + " dist " + Math.hypot(h.x - sec.cx(ts), h.y - sec.cy(ts)) / sec.cs); }
+            if (!h.alive) return new float[]{sec.settlement[w.r.sectorOfPx(h.x, h.y)] == town.id ? (float) ((w.time - t0) / 3600) : -2, strayed}; // (-2: broke up on the way)
+            int at = w.r.sectorOfPx(h.x, h.y);
+            if (sec.land[at] >= 0 && sec.land[at] != land) strayed = 1;
+            if (Math.hypot(h.x - sec.cx(ts), h.y - sec.cy(ts)) < 2.5f * w.sec.cs) return new float[]{(float) ((w.time - t0) / 3600), strayed};
+            if (h.target < 0) { // (keeps being told to go there)
+                h.target = ts;
+                h.tx = sec.cx(ts);
+                h.ty = sec.cy(ts);
+            }
+        }
+        return new float[]{-1, strayed};
     }
 }
