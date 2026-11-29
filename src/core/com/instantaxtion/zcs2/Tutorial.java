@@ -64,7 +64,7 @@ final class Tutorial {
     /** The menu's label for the tour. */
     String menuLabel() {
         int s = savedStep();
-        return s > 0 ? "Tutorial " + (s + 1) + "/" + STEPS : "Learn to play";
+        return s > 0 ? "Resume tutorial " + (s + 1) + "/" + STEPS : "Learn to play";
     }
 
     /** Starts the tour (from where it left off, or from the start), building its game in the background. */
