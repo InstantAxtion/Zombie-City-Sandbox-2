@@ -1773,8 +1773,8 @@ public final class WorldView {
                     || w.orders.drives(i) && Math.abs(v.spd[i]) > 5 && !t.flies;
             if (t.boat && !wreck && Math.abs(v.spd[i]) > 15) {
                 // the wake: a white V spreading behind, and the churned water at the stern
-                float wl = L * (1.2f + Math.min(1.5f, Math.abs(v.spd[i]) / 120f)), sxs = sx - hx * L * 0.45f, sys = sy - hy * L * 0.45f;
-                g.color(0x70FFFFFF);
+                float wl = L * (0.5f + Math.min(0.7f, Math.abs(v.spd[i]) / 250f)), sxs = sx - hx * L * 0.45f, sys = sy - hy * L * 0.45f;
+                g.color(0x50FFFFFF);
                 g.line(sxs, sys, sxs - hx * wl - hy * wl * 0.35f, sys - hy * wl + hx * wl * 0.35f, Math.max(1, W * 0.18f));
                 g.line(sxs, sys, sxs - hx * wl + hy * wl * 0.35f, sys - hy * wl - hx * wl * 0.35f, Math.max(1, W * 0.18f));
                 g.color(0x50FFFFFF);

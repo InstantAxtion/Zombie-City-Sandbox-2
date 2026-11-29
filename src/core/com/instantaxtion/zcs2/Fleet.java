@@ -138,7 +138,7 @@ public final class Fleet extends Module {
                 if (!ok(x0 + dx, y0 + dy)) continue;
                 float px = (x0 + dx) * 32 + 16, py = (y0 + dy) * 32 + 16;
                 float d = (px - x) * (px - x) + (py - y) * (py - y);
-                if (d < bd && roomy(px, py)) {
+                if (d < bd && roomy(px, py) && w.r.tileAtPx(px, py) != Tile.BRIDGE) {
                     bd = d;
                     best = new float[]{px, py};
                 }
@@ -1218,8 +1218,10 @@ public final class Fleet extends Module {
                 g.line(tx, ty - 6 * dp, tx, ty + 6 * dp, 1.5f * dp);
             } else if (j.kind == Orders.VO_STRAFE) {
                 float ax = cam.toScreenX(j.x - j.x2 * 300), ay = cam.toScreenY(j.y - j.y2 * 300), bx = cam.toScreenX(j.x + j.x2 * 400), by = cam.toScreenY(j.y + j.y2 * 400);
-                g.color(0x70FF6040);
-                g.line(ax, ay, bx, by, Math.max(3 * dp, 80 * z));
+                g.color(0x30FF6040);
+                g.line(ax, ay, bx, by, Math.max(3 * dp, 40 * z));
+                g.color(0x90FF6040);
+                g.line(ax, ay, bx, by, Math.max(1, 1.2f * dp));
                 view.flag(g, tx, ty, col);
             } else if (j.kind == Orders.VO_PATROL) {
                 view.flag(g, tx, ty, col);
