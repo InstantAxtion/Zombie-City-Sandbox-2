@@ -123,8 +123,9 @@ public final class NationGen {
         g.landUse();
         g.lap("landUse");
         g.finishGraphs();
-        g.ferryTerminals();
         g.lap("finishGraphs");
+        g.ferryTerminals();
+        g.lap("ferryTerminals");
         g.summaries();
         g.lap("summaries");
         g.countryside();

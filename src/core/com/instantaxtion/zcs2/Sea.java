@@ -104,8 +104,14 @@ public final class Sea {
     public static float[] route(Nation n, float ax, float ay, float bx, float by) {
         int[] a = nearestWater(n, ax / Tile.SIZE, ay / Tile.SIZE, 6), b = nearestWater(n, bx / Tile.SIZE, by / Tile.SIZE, 6);
         if (a == null || b == null) return null;
+        // a box round the two ends first (most crossings are short); the wide one only if the water leaves it
+        float[] r = search(n, ax, ay, bx, by, a, b, 40 + (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])) / 2);
+        return r != null ? r : search(n, ax, ay, bx, by, a, b, 400);
+    }
+
+    private static float[] search(Nation n, float ax, float ay, float bx, float by, int[] a, int[] b, int m) {
         byte[] shore = shore(n);
-        int cw = n.cw, m = 400;
+        int cw = n.cw;
         int x0 = Math.max(0, Math.min(a[0], b[0]) - m), x1 = Math.min(cw - 1, Math.max(a[0], b[0]) + m);
         int y0 = Math.max(0, Math.min(a[1], b[1]) - m), y1 = Math.min(cw - 1, Math.max(a[1], b[1]) + m);
         int bw = x1 - x0 + 1, bh = y1 - y0 + 1, nb = bw * bh;
@@ -190,8 +196,12 @@ public final class Sea {
         pull[pn++] = cells[1];
         int i = 0;
         while (i < len - 1) {
+            // (the far end if it's in sight, else the furthest point reached before the sight line first fails)
             int j = len - 1;
-            while (j > i + 1 && !clear(n, cells[i * 2], cells[i * 2 + 1], cells[j * 2], cells[j * 2 + 1])) j--;
+            if (!clear(n, cells[i * 2], cells[i * 2 + 1], cells[j * 2], cells[j * 2 + 1])) {
+                j = i + 1;
+                while (j + 1 < len && clear(n, cells[i * 2], cells[i * 2 + 1], cells[j * 2 + 2], cells[j * 2 + 3])) j++;
+            }
             pull[pn++] = cells[j * 2];
             pull[pn++] = cells[j * 2 + 1];
             i = j;
