@@ -1782,7 +1782,13 @@ public final class NationGen {
             int j = i + 1;
             while (j + 1 <= steps && fits(px, py, i, j + 1)) j++;
             int node = j == steps ? nb : roads.addNode(px[j] * 16 + 8, py[j] * 16 + 8, set);
-            roads.addEdge(prev, node, RoadGraph.STREET, 1.5f * 16);
+            int e = roads.addEdge(prev, node, RoadGraph.STREET, 1.5f * 16);
+            // (the loops laid later see this one: two loops never cross)
+            if (e >= 0)
+                for (int end = 0; end < 2; end++) {
+                    List<Integer> l = loopEdges.get(secAt(roads.nx[end == 0 ? prev : node] / 16, roads.ny[end == 0 ? prev : node] / 16));
+                    if (l != null && (l.isEmpty() || l.get(l.size() - 1) != e)) l.add(e);
+                }
             prev = node;
             i = j;
         }
@@ -3542,6 +3548,28 @@ public final class NationGen {
             if (!have) pairs.add(new int[]{first, i});
         }
         for (int[] p : pairs) railRoute(stations.get(p[0]), stations.get(p[1]));
+        // a city's station is a through station: a line leaves each end of its yard (to the nearest station that way)
+        for (int i = 0; i < k; i++) {
+            Region.Facility f = stations.get(i);
+            if (n.settlements.get(f.settlement).kind != Region.S_CITY || throats.get(f) == null) continue;
+            int[] th = throats.get(f);
+            for (int side = 0; side < 2; side++) {
+                if (railOut(th[side], f.settlement)) continue;
+                // the nearest station that way, else the nearest other one (the line curves round to it)
+                Region.Facility to = null;
+                float bd = Float.MAX_VALUE;
+                for (int j = 0; j < k; j++) {
+                    Region.Facility g = stations.get(j);
+                    if (j == i) continue;
+                    float dx = g.x - f.x, dy = g.y - f.y, d = (dx * dx + dy * dy) * ((side == 0 ? g.x < f.x : g.x >= f.x) ? 1 : 3);
+                    if (d < bd) {
+                        bd = d;
+                        to = g;
+                    }
+                }
+                if (to != null && bd < (W * 16 * 0.4f) * (W * 16 * 0.4f)) railRoute(f, to, th[side]);
+            }
+        }
         // international lines from the capital and one other city to the border
         int lines = 0;
         for (int i = 0; i < k && lines < 2; i++) {
@@ -3585,16 +3613,29 @@ public final class NationGen {
         return best;
     }
 
+    /** True if a line leaves throat node t for the world outside settlement set's yard. */
+    private boolean railOut(int t, int set) {
+        RoadGraph r = n.rails;
+        for (int e = 0; e < r.edgeCount; e++)
+            if ((r.ea[e] == t || r.eb[e] == t) && r.nset[r.other(e, t)] != set) return true;
+        return false;
+    }
+
     private void railRoute(Region.Facility fa, Region.Facility fb) {
+        railRoute(fa, fb, -1);
+    }
+
+    private void railRoute(Region.Facility fa, Region.Facility fb, int fromThroat) {
         int sa = fa.settlement, sb = fb.settlement;
         int[] path = gridSearch(secAt(fa.x / 16, fa.y / 16), secAt(fb.x / 16, fb.y / 16), sa, sb, MODE_RAIL, 400000);
-        if (path == null) return;
+        if (path == null || fromThroat >= 0 && seaRun(path) > SEA_BRIDGE) return;
         for (int c : path) railCell[c] = true;
-        int a = throat(fa, fb), b = throat(fb, fa);
+        int a = fromThroat >= 0 ? fromThroat : throat(fa, fb), b = throat(fb, fa);
         List<float[]> pts = cellPoints(path, 0, path.length - 1);
         // leave the yard straight out of its throat, then follow the search's course
         if (pts.size() >= 2) {
             pts.add(1, new float[]{n.rails.nx[a] / 16 + (n.rails.nx[a] < fa.x ? -12 : 12), n.rails.ny[a] / 16});
+            if (fromThroat >= 0) pts.add(2, new float[]{n.rails.nx[a] / 16 + (n.rails.nx[a] < fa.x ? -40 : 40), n.rails.ny[a] / 16});
             pts.add(pts.size() - 1, new float[]{n.rails.nx[b] / 16 + (n.rails.nx[b] < fb.x ? -12 : 12), n.rails.ny[b] / 16});
         }
         layRoad(n.rails, pts, a, b, RoadGraph.HIGHWAY, 16, 160, railNodeAt, (short) -1);
