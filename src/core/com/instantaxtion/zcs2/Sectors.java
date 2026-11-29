@@ -251,8 +251,11 @@ public final class Sectors {
             }
     }
 
+    /** The eight steps to a neighbour (made once: neighbour() is asked hundreds of millions of times a campaign). */
+    private static final int[] NDX = {1, -1, 0, 0, 1, 1, -1, -1}, NDY = {0, 0, 1, -1, 1, -1, 1, -1};
+
     public int neighbour(int s, int d) {
-        int[] dx = {1, -1, 0, 0, 1, 1, -1, -1}, dy = {0, 0, 1, -1, 1, -1, 1, -1};
+        int[] dx = NDX, dy = NDY;
         int tx = s % sw + dx[d], ty = s / sw + dy[d];
         if (tx < 0 || ty < 0 || tx >= sw || ty >= sh) return -1;
         return ty * sw + tx;

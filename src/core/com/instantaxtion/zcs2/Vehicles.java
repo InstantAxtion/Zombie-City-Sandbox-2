@@ -45,6 +45,18 @@ public final class Vehicles implements ActiveSet.Paged {
     static final float TRANSIT_SPEED = 1667f;
     /** Vehicle-steps spent in transit so far (for tests and probes). */
     public long transitSteps;
+    /** Times a driving vehicle gave up waiting for room and stopped where it was, and squeezed past something (for probes). */
+    public int giveUps, ghosts;
+    /** Why each driving vehicle last went slow (probes only, not saved): 0 free, 1 queueing, 2 blocked, 3 the dead, 4 a wall, 5 a corner; whyO the other vehicle. */
+    public byte[] why = new byte[64];
+    public int[] whyO = new int[64];
+    /**
+     * Content rule trafficRules (0 is the driving before it, exactly): junction boxes at acute junctions and those a
+     * traffic officer holds, footprints that touch never holding each other up, a turn that would swing the tail into
+     * someone made straight on, the room a car ahead makes only as fast as it moves away, and the city's drivers
+     * giving up after half a minute in a jam.
+     */
+    final boolean rulesOn;
     /** Ground vehicles per 512 px sector: a small table that answers "no car near here" for most of the dead. */
     private final int[] secCars;
 
@@ -53,6 +65,7 @@ public final class Vehicles implements ActiveSet.Paged {
         if (w.r.W != w.r.H) throw new IllegalStateException("the vehicle grid assumes a square map");
         gw = w.r.px() / GC + 1;
         secCars = new int[w.r.secW * w.r.secH];
+        rulesOn = w.rule("trafficRules", 0) > 0;
         ActiveSet act = w.act;
         slotOf = act.slotOf;
         gpw = act.pw;
@@ -62,6 +75,12 @@ public final class Vehicles implements ActiveSet.Paged {
         gedgeW = gw - gex;
         gOff = 1 + gedgeW * gw + (gw - gey) * gex;
         act.register(this);
+    }
+
+    static final String OFF = System.getProperty("zcs.off", "");
+
+    boolean on(String f) {
+        return rulesOn && !OFF.contains(f);
     }
 
     @Override
@@ -220,6 +239,7 @@ public final class Vehicles implements ActiveSet.Paged {
         cargo = Arrays.copyOf(cargo, n); uid = Arrays.copyOf(uid, n); target = Arrays.copyOf(target, n);
         route = Arrays.copyOf(route, n); crew = Arrays.copyOf(crew, n); siren = Arrays.copyOf(siren, n);
         returning = Arrays.copyOf(returning, n);
+        why = Arrays.copyOf(why, n); whyO = Arrays.copyOf(whyO, n);
     }
 
     void ensure(int n) {
@@ -535,6 +555,7 @@ public final class Vehicles implements ActiveSet.Paged {
 
     void update() {
         float dt = World.DT;
+        if (on("box")) boxesBegin();
         for (int v = 0; v < top; v++) {
             if (state[v] != V_NONE && w.orders.drives(v)) {
                 // driven with the stick (Orders.wheel); its guns fire by themselves
@@ -652,12 +673,13 @@ public final class Vehicles implements ActiveSet.Paged {
         // the next road, if there is one: its lane decides where the corner is
         boolean hasNext = ri[v] + 2 < rt.length;
         float u2x = 0, u2y = 0, lane2 = 8;
+        int e2 = -1;
         if (hasNext) {
             int c2 = rt[ri[v] + 2];
             float cx2 = g.nx[c2] - bx, cy2 = g.ny[c2] - by, l2 = (float) Math.sqrt(cx2 * cx2 + cy2 * cy2) + 0.001f;
             u2x = cx2 / l2;
             u2y = cy2 / l2;
-            int e2 = g.edgeBetween(b, c2);
+            e2 = g.edgeBetween(b, c2);
             lane2 = e2 >= 0 ? Math.min(g.ehalf[e2] * 0.45f, 14) : 8;
         }
         // on to the next road: at the corner of the two lanes (inside a right turn that's before the junction),
@@ -713,7 +735,9 @@ public final class Vehicles implements ActiveSet.Paged {
             head[v] += Math.max(-3 * dt, Math.min(3 * dt, diff));
             return;
         }
+        why[v] = 0;
         if (wallOnRoad || wallInFront) {
+            why[v] = 4;
             spd[v] = 0;
             stuck[v] += dt;
             if (stuck[v] > 1.5f) {
@@ -736,23 +760,65 @@ public final class Vehicles implements ActiveSet.Paged {
         }
         if (!hasNext && len - along < 60) limit *= 0.5f;
         float fx = (float) Math.cos(head[v]), fy = (float) Math.sin(head[v]);
+        if (limit < 20) why[v] = 5;
+        float gl = boxGate(v, b, e, e2, dB);
+        if (gl < 0) return; // turned away and nowhere to go: pulled over
+        if (gl < limit) {
+            limit = gl;
+            why[v] = 6;
+        }
+        int ldr = -1;
         if (ghost[v] > 0) ghost[v] -= dt;
-        else limit = Math.min(limit, traffic(v, fx, fy, t));
-        limit = Math.min(limit, runDown(v, fx, fy, t, dt));
+        else {
+            float tl = traffic(v, fx, fy, t);
+            if (tl < limit) {
+                limit = tl;
+                ldr = leader;
+                why[v] = 1;
+                whyO[v] = ldr;
+            }
+        }
+        float rl = runDown(v, fx, fy, t, dt);
+        if (rl < limit) { limit = rl; why[v] = 3; }
         if (spd[v] < limit) spd[v] = Math.min(limit, spd[v] + 90 * dt);
         else spd[v] = Math.max(limit, spd[v] - 220 * dt);
-        if (spd[v] < 2) {
+        boolean keep = on("give");
+        if (spd[v] < 2 || keep && stuck[v] > 0 && ghost[v] > 0) {
             stuck[v] += dt;
-            if (stuck[v] > 3.5f) {
-                // waited long enough: squeeze past whatever is there
+            // (waiting for a junction's box isn't being stuck: the wait counts towards going next)
+            if (stuck[v] > 3.5f && why[v] != 6 && (!keep || ghost[v] <= 0)) {
+                // waited long enough: squeeze past whatever is there (with the rules of the road the wait goes on
+                // counting until it really moves: a knot of cars squeezing and stopping in turn never untied)
                 ghost[v] = 2.5f;
-                stuck[v] = 0;
+                if (!keep) stuck[v] = 0;
+                ghosts++;
             }
-        } else stuck[v] = 0;
+            // half a minute without getting anywhere (forty seconds for anyone else): a driver of the city's gives
+            // up and parks, a squad's vehicle stops where it is and they go on on foot
+            if (keep && stuck[v] > (role[v] == R_LIFE ? 30 : 40)) {
+                stuck[v] = 0;
+                giveUps++;
+                arrive(v);
+                return;
+            }
+        } else if (!keep) stuck[v] = 0;
         float nx = x[v] + fx * spd[v] * dt, ny = y[v] + fy * spd[v] * dt;
         // never into another vehicle: wait for room (after a long wait it gives up and stops where it is)
         int blk = blocker(v, nx, ny, head[v], oldHead);
+        if (on("rot") && blk >= 0 && head[v] != oldHead && spd[v] > 0) {
+            // the turn would swing its tail into someone (the car behind, or the one alongside): on straight for
+            // now, turning when there's room
+            float sx2 = x[v] + (float) Math.cos(oldHead) * spd[v] * dt, sy2 = y[v] + (float) Math.sin(oldHead) * spd[v] * dt;
+            if (blocker(v, sx2, sy2, oldHead, oldHead) < 0) {
+                blk = -1;
+                head[v] = oldHead;
+                nx = sx2;
+                ny = sy2;
+            }
+        }
         if (blk >= 0) {
+            why[v] = 2;
+            whyO[v] = blk;
             head[v] = oldHead;
             spd[v] = 0;
             wait[v] += dt;
@@ -768,11 +834,14 @@ public final class Vehicles implements ActiveSet.Paged {
             // no way through for a long while: stop here (to the kerb if there's room) rather than drive over it
             if (wait[v] > 10) {
                 wait[v] = 0;
+                giveUps++;
                 arrive(v);
             }
             return;
         }
         wait[v] = Math.max(0, wait[v] - dt * 2);
+        // (moving: no longer stuck)
+        if (keep && spd[v] >= 2) stuck[v] = 0;
         x[v] = nx;
         y[v] = ny;
         fuel[v] -= spd[v] * dt / 400000f;
@@ -839,9 +908,13 @@ public final class Vehicles implements ActiveSet.Paged {
         return a;
     }
 
+    /** The vehicle whose room set traffic()'s last answer (for probes). */
+    private int leader;
+
     /** The speed allowed by whoever is in front. */
     private float traffic(int v, float fx, float fy, Content.VType t) {
         float limit = Float.MAX_VALUE;
+        leader = -1;
         int cx = (int) (x[v] / GC), cy = (int) (y[v] / GC);
         for (int yy = cy - 1; yy <= cy + 1; yy++)
             for (int xx = cx - 1; xx <= cx + 1; xx++) {
@@ -856,7 +929,14 @@ public final class Vehicles implements ActiveSet.Paged {
                     if (along == 0 && o < v) along = 0.01f;
                     if (along > 0 && along < gap + 30 && lat < Math.max(11, (t.width + type(o).width) * 0.5f - 1)) {
                         float l = Math.max(0, (along - gap) * 3);
-                        if (state[o] == V_DRIVE) l = Math.max(l, Math.min(spd[o], l + spd[o]));
+                        // the room it makes: only as fast as it moves away from me (one coming my way, or crossing in
+                        // front, makes none: before, a car drove on at the other's speed straight at it)
+                        if (state[o] == V_DRIVE && !on("away")) l = Math.max(l, Math.min(spd[o], l + spd[o]));
+                        else if (state[o] == V_DRIVE) {
+                            float away = spd[o] * ((float) Math.cos(head[o]) * fx + (float) Math.sin(head[o]) * fy);
+                            if (away > 0) l = Math.max(l, Math.min(away, l + away));
+                        }
+                        if (l < limit) leader = o;
                         limit = Math.min(limit, l);
                     }
                 }
@@ -947,7 +1027,31 @@ public final class Vehicles implements ActiveSet.Paged {
         if (onRoad(v)) {
             int n = w.r.roads.nearestNode(x[v], y[v], 200);
             if (n >= 0 && findSlot(v, n, x[v], y[v], 260)) state[v] = V_PULLIN;
+            // (with the rules of the road: a place one junction further out rather than none, and failing that it
+            // stands square to the road, not at whatever angle it stopped in: a battalion's trucks arriving together
+            // stood all over the street at every angle)
+            else if (n >= 0 && rulesOn && findSlot(v, n, x[v], y[v], 600, 2)) state[v] = V_PULLIN;
+            else if (n >= 0 && rulesOn) squareUp(v, n);
         }
+    }
+
+    /** Turns v (stopped in the road near junction n) to the way the nearest of n's roads runs, if there's room to. */
+    private void squareUp(int v, int n) {
+        RoadGraph g = w.r.roads;
+        float best = Float.MAX_VALUE, bh = head[v];
+        for (int k = g.adjStart[n]; k < g.adjStart[n + 1]; k++) {
+            int o = g.other(g.adjEdge[k], n);
+            float a = (float) Math.atan2(g.ny[o] - g.ny[n], g.nx[o] - g.nx[n]);
+            for (int s = 0; s < 2; s++) {
+                float h = s == 0 ? a : angle(a + (float) Math.PI);
+                float d = Math.abs(angle(h - head[v]));
+                if (d < best) {
+                    best = d;
+                    bh = h;
+                }
+            }
+        }
+        if (best > 0.05f && roomFor(v, x[v], y[v], bh)) head[v] = bh;
     }
 
     /** The last few metres to its place at the kerb; then it's on scene. */
@@ -1009,6 +1113,472 @@ public final class Vehicles implements ActiveSet.Paged {
         return false;
     }
 
+    // ------------------------------------------------------------------ junctions: acute ones, and the held ones
+
+    /*
+     * Where two roads meet at a sharp angle (a diagonal avenue or a highway running into the grid), their lanes lie
+     * over each other for some way out from the junction: a car turning out of one and a car coming in along the
+     * other meet head on 100-200 px out, and before this they stood nose to nose until one gave up. Each such
+     * junction is a box reaching out along each of its roads as far as the lanes overlap; a car whose way through
+     * uses one of the sharp pairs of roads waits at the box's edge until nothing going another way is in it, and
+     * the one that has waited longest goes next. Nothing here is saved: the boxes come from the graph, and who is in
+     * one from where the cars are (the wait is `stuck`, which is saved).
+     */
+    private static final float ACUTE = (float) Math.toRadians(70);
+    private int boxVer = -1, boxNodes = -1;
+    /**
+     * Per junction: its box (made the first time a car comes near), -1 for none (a bend or a dead end), -2 not made
+     * yet. Per box: the junction, a radius per road out of it (in adjacency order), and which ways through cross
+     * which (made when first needed). A way through is the road in (its index at the junction) x 8 + the road out
+     * + 1 (0: the route ends there), so a box has at most 7 roads.
+     */
+    private int[] boxOf = new int[0], boxNode = new int[16];
+    private float[][] boxRad = new float[16][];
+    private long[][] boxConf = new long[16][];
+    private int boxN;
+    /** Per box, this step: the ways through of those in it (bits); who has waited longest at its edge, which way and how long. */
+    private long[] boxOcc = new long[16];
+    private int[] boxWaiter = new int[16], boxWaitM = new int[16];
+    private float[] boxWaitT = new float[16];
+    /** Per box, this step: the traffic officer holding it (-1 none); a convoy or emergency vehicle coming up to it. */
+    private int[] boxHeld = new int[16];
+    private int[] boxPrio = new int[16];
+    /** Per box: does it have a sharp pair of roads (and so hold cars back by itself)? */
+    private boolean[] boxAcute = new boolean[16];
+    /** The junctions held by traffic officers this step (for probes, tests and the picture). */
+    public int[] heldNode = new int[8];
+    public int heldN;
+    /** Cars of the city's turned back at a closed junction, and held for a convoy or the other way's turn (for probes and tests). */
+    public int turnedBack, heldForPriority, heldForPhase;
+    /** Junction boxes made so far (for probes and tests). */
+    public int boxCount() {
+        return boxN;
+    }
+
+    /** Junction n's box, made now if it hasn't been; -1 if it has none. */
+    private int box(int n) {
+        RoadGraph g = w.r.roads;
+        if (boxVer != g.version || boxNodes != g.nodeCount) {
+            // the roads changed (a bridge blown, a barricade, a load): every box is made again as it's needed
+            boxVer = g.version;
+            boxNodes = g.nodeCount;
+            if (boxOf.length < g.nodeCount) boxOf = new int[g.nodeCount + 64];
+            Arrays.fill(boxOf, -2);
+            boxN = 0;
+        }
+        if (n >= boxOf.length) return -1;
+        int k = boxOf[n];
+        if (k != -2) return k;
+        int s = g.adjStart[n], deg = g.adjStart[n + 1] - s;
+        boxOf[n] = -1;
+        if (deg < 2 || deg > 7) return -1;
+        float[] rad = new float[deg];
+        boolean acute = false;
+        float maxHalf = 0;
+        for (int i = 0; i < deg; i++) maxHalf = Math.max(maxHalf, g.ehalf[g.adjEdge[s + i]]);
+        for (int i = 0; i < deg; i++) {
+            int ei = g.adjEdge[s + i];
+            int oi = g.other(ei, n);
+            float ai = (float) Math.atan2(g.ny[oi] - g.ny[n], g.nx[oi] - g.nx[n]);
+            float leni = (float) Math.hypot(g.nx[oi] - g.nx[n], g.ny[oi] - g.ny[n]);
+            // the box starts where the junction itself does (the stop line)
+            rad[i] = Math.max(rad[i], Math.min(maxHalf + 6, leni * 0.45f));
+            if (!g.ealive[ei]) continue;
+            for (int j = 0; j < deg; j++) {
+                int ej = g.adjEdge[s + j];
+                if (j == i || !g.ealive[ej]) continue;
+                int oj = g.other(ej, n);
+                float aj = (float) Math.atan2(g.ny[oj] - g.ny[n], g.nx[oj] - g.nx[n]);
+                float th = Math.abs(angle(ai - aj));
+                if (th >= ACUTE) continue;
+                // a sharp pair: out to where the inner lanes of the two are a car's width (and a little) apart
+                float li = Math.min(g.ehalf[ei] * 0.45f, 14), lj = Math.min(g.ehalf[ej] * 0.45f, 14);
+                float r = (li + lj + 18) / (2 * (float) Math.sin(Math.max(0.05f, th) * 0.5f));
+                rad[i] = Math.max(rad[i], Math.min(r, Math.min(260, leni * 0.45f)));
+                acute = true;
+            }
+        }
+        // a plain bend needs no box; a junction, or a hairpin, does
+        if (deg == 2 && !acute) return -1;
+        if (boxN == boxNode.length) {
+            int cap = boxN * 2;
+            boxNode = Arrays.copyOf(boxNode, cap);
+            boxRad = Arrays.copyOf(boxRad, cap);
+            boxConf = Arrays.copyOf(boxConf, cap);
+            boxOcc = Arrays.copyOf(boxOcc, cap);
+            boxWaiter = Arrays.copyOf(boxWaiter, cap);
+            boxWaitM = Arrays.copyOf(boxWaitM, cap);
+            boxWaitT = Arrays.copyOf(boxWaitT, cap);
+            boxHeld = Arrays.copyOf(boxHeld, cap);
+            boxPrio = Arrays.copyOf(boxPrio, cap);
+            boxAcute = Arrays.copyOf(boxAcute, cap);
+        }
+        k = boxN++;
+        boxOf[n] = k;
+        boxNode[k] = n;
+        boxAcute[k] = acute;
+        boxHeld[k] = -1;
+        boxPrio[k] = 0;
+        boxRad[k] = rad;
+        boxConf[k] = null;
+        boxOcc[k] = 0;
+        boxWaiter[k] = -1;
+        return k;
+    }
+
+    /**
+     * Would a car (half width hw) standing at (px, py) beside road e be in the driving lanes of another road? On
+     * national maps a highway runs on into a city across its grid with no junctions, over the kerbs of the streets
+     * it crosses: cars were parked there in the highway's lane and everything on it queued behind them.
+     */
+    boolean inOtherLane(float px, float py, float hw, int e) {
+        RoadGraph g = w.r.roads;
+        if (g.chunkEdgeStart == null || g.chunkPx <= 0) return false;
+        int cx = (int) (px / g.chunkPx), cy = (int) (py / g.chunkPx);
+        if (cx < 0 || cy < 0 || cx >= g.chunkW || cy >= g.chunkW) return false;
+        int c = cy * g.chunkW + cx;
+        for (int k = g.chunkEdgeStart[c]; k < g.chunkEdgeStart[c + 1]; k++) {
+            int o = g.chunkEdge[k];
+            if (o == e || !g.ealive[o]) continue;
+            float ax = g.nx[g.ea[o]], ay = g.ny[g.ea[o]], bx = g.nx[g.eb[o]], by = g.ny[g.eb[o]];
+            float reach = Math.min(g.ehalf[o] * 0.45f, 14) + hw + 7;
+            // a quick box test first: most of a chunk's roads are nowhere near
+            if (px < Math.min(ax, bx) - reach || px > Math.max(ax, bx) + reach || py < Math.min(ay, by) - reach || py > Math.max(ay, by) + reach) continue;
+            float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+            float t = l2 <= 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+            float qx = ax + dx * t - px, qy = ay + dy * t - py;
+            if (qx * qx + qy * qy < reach * reach) return true;
+        }
+        return false;
+    }
+
+    /** For probes: why v waits at the box ahead (who is in it, and how they are doing). */
+    public String boxExplain(int v) {
+        if (route[v] == null || ri[v] + 1 >= route[v].length) return "no route";
+        RoadGraph g = w.r.roads;
+        int b = route[v][ri[v] + 1], k = boxOf.length > b ? boxOf[b] : -1;
+        if (k < 0) return "no box";
+        StringBuilder sb = new StringBuilder(String.format("box at node %d (deg %d) occ %x waiter %d (%.1f s, way %d)", b, g.adjStart[b + 1] - g.adjStart[b], boxOcc[k], boxWaiter[k], boxWaitT[k], boxWaitM[k]));
+        for (int o = 0; o < top; o++) {
+            if (state[o] != V_DRIVE || route[o] == null || ri[o] + 1 >= route[o].length || o == v) continue;
+            int[] rt = route[o];
+            boolean in = (rt[ri[o] + 1] == b || rt[ri[o]] == b) && Math.hypot(x[o] - g.nx[b], y[o] - g.ny[b]) < 300;
+            if (!in) continue;
+            sb.append(String.format("%n        %d %s d %.0f spd %.1f why %d whyO %d stuck %.1f", o, rt[ri[o] + 1] == b ? "->" : "<-", Math.hypot(x[o] - g.nx[b], y[o] - g.ny[b]), spd[o], why[o], whyO[o], stuck[o]));
+        }
+        return sb.toString();
+    }
+
+    /** The index of road e among junction n's roads. */
+    private static int localEdge(RoadGraph g, int n, int e) {
+        for (int k = g.adjStart[n]; k < g.adjStart[n + 1]; k++) if (g.adjEdge[k] == e) return k - g.adjStart[n];
+        return -1;
+    }
+
+    /** Who is in each box, and who has waited longest at each one's edge: all from where the cars are now. */
+    private void boxesBegin() {
+        for (int k = 0; k < boxN; k++) {
+            boxOcc[k] = 0;
+            boxWaiter[k] = -1;
+            boxHeld[k] = -1;
+            boxPrio[k] = 0;
+        }
+        RoadGraph g = w.r.roads;
+        // the junctions traffic officers are standing on (ArmedAI's "holding the junction", there in person)
+        heldN = 0;
+        Ents es = w.e;
+        ArmedAI ai = w.aai;
+        for (int q = 0; q < w.sq.list.size(); q++) {
+            Squads.Squad s = w.sq.list.get(q);
+            if (!s.alive || s.mode != Squads.M_FOOT) continue;
+            for (int j = 0; j < s.n; j++) {
+                int m = s.mem[j];
+                if (es.loc[m] != Ents.FREE || !ai.has(m) || ai.act[m] != ArmedAI.A_JUNCTION) continue;
+                int n = ai.aux[m];
+                if (n < 0 || n >= g.nodeCount) continue;
+                float dx = es.x[m] - g.nx[n], dy = es.y[m] - g.ny[n];
+                if (dx * dx + dy * dy > 48 * 48) continue;
+                int k = box(n);
+                if (k < 0 || boxHeld[k] >= 0) continue;
+                boxHeld[k] = m;
+                if (heldN == heldNode.length) heldNode = Arrays.copyOf(heldNode, heldN * 2);
+                heldNode[heldN++] = n;
+            }
+        }
+        for (int v = 0; v < top; v++) {
+            if (state[v] != V_DRIVE || route[v] == null || ri[v] >= route[v].length - 1) continue;
+            if (w.act.sparse && !w.act.activePx(x[v], y[v])) continue;
+            if (heldN > 0 && (siren[v] || role[v] != R_LIFE)) {
+                // a convoy or an emergency vehicle coming up to a held junction: the officer stops the rest for it
+                int nb = route[v][ri[v] + 1], kb = boxOf[nb];
+                if (kb >= 0 && boxHeld[kb] >= 0) {
+                    float dx = x[v] - g.nx[nb], dy = y[v] - g.ny[nb];
+                    int li = dx * dx + dy * dy < 260 * 260 ? localEdge(g, nb, g.edgeBetween(route[v][ri[v]], nb)) : -1;
+                    // (by the road it comes in on: those in front of it on that road go on, out of its way)
+                    if (li >= 0) boxPrio[kb] |= 1 << li;
+                }
+            }
+            int[] rt = route[v];
+            int a = rt[ri[v]], b = rt[ri[v] + 1];
+            int e = g.edgeBetween(a, b);
+            int e2 = ri[v] + 2 < rt.length ? g.edgeBetween(b, rt[ri[v] + 2]) : -1;
+            int kb = box(b);
+            if (kb >= 0 && !occupy(v, g, b, e, e2, false) && spd[v] < 2 && e >= 0) {
+                // waiting at its edge?
+                int li = localEdge(g, b, e);
+                float dx = x[v] - g.nx[b], dy = y[v] - g.ny[b];
+                float room = (float) Math.sqrt(dx * dx + dy * dy) - (li >= 0 ? boxRad[kb][li] : 0) - type(v).length * 0.5f;
+                if (li >= 0 && room < 40 && (boxWaiter[kb] < 0 || stuck[v] > boxWaitT[kb])) {
+                    int l2 = e2 >= 0 ? localEdge(g, b, e2) : -1;
+                    boxWaiter[kb] = v;
+                    boxWaitT[kb] = stuck[v];
+                    boxWaitM[kb] = li * 8 + l2 + 1;
+                }
+            }
+            if (box(a) >= 0) occupy(v, g, a, ri[v] > 0 ? g.edgeBetween(rt[ri[v] - 1], a) : -1, e, true);
+        }
+    }
+
+    /** Counts v in junction n's box if it is inside it (on road `on`, coming in by e1 and out by e2); true if it is. */
+    private boolean occupy(int v, RoadGraph g, int n, int e1, int e2, boolean leaving) {
+        int k = boxOf[n];
+        int on = leaving ? e2 : e1;
+        if (on < 0 || k < 0) return false;
+        int li = localEdge(g, n, on);
+        if (li < 0) return false;
+        float dx = x[v] - g.nx[n], dy = y[v] - g.ny[n];
+        // (its front in it, coming; its tail still in it, going)
+        float r = boxRad[k][li] + type(v).length * 0.5f;
+        if (dx * dx + dy * dy > r * r) return false;
+        int l1 = e1 >= 0 ? localEdge(g, n, e1) : -1, l2 = e2 >= 0 ? localEdge(g, n, e2) : -1;
+        // (one that started its route in the box: as if it came in along the road it leaves by)
+        if (l1 < 0) l1 = l2;
+        if (l1 < 0) return false;
+        boxOcc[k] |= 1L << (l1 * 8 + l2 + 1);
+        return true;
+    }
+
+    /** Which of box k's ways through cross which: two ways cross where their lanes pass within a car's width. */
+    private long[] boxConflicts(int k) {
+        if (boxConf[k] != null) return boxConf[k];
+        RoadGraph g = w.r.roads;
+        int n = boxNode[k], s = g.adjStart[n], deg = g.adjStart[n + 1] - s;
+        float[] rad = boxRad[k];
+        // each way's path as points: in along its lane to the junction, out along the other's
+        float[][] px = new float[64][], py = new float[64][];
+        float[] qx = new float[96], qy = new float[96];
+        for (int i = 0; i < deg; i++)
+            for (int j = -1; j < deg; j++) {
+                if (j == i) continue;
+                int m = i * 8 + j + 1;
+                int q = 0;
+                int ei = g.adjEdge[s + i];
+                int oi = g.other(ei, n);
+                float ux = g.nx[oi] - g.nx[n], uy = g.ny[oi] - g.ny[n], ul = (float) Math.sqrt(ux * ux + uy * uy) + 0.001f;
+                ux /= ul;
+                uy /= ul;
+                float li = Math.min(g.ehalf[ei] * 0.45f, 14);
+                // travelling towards the junction (-u): the lane is to the right of that
+                // the way out (if any) and where the car turns: it leaves its lane short of the junction and cuts
+                // across to the other's lane (Vehicles.drive steers at a point ahead, so it cuts the corner)
+                float vx = 0, vy = 0, lj = 0, ci = 0, cj = 0;
+                if (j >= 0) {
+                    int ej = g.adjEdge[s + j];
+                    int oj = g.other(ej, n);
+                    vx = g.nx[oj] - g.nx[n];
+                    vy = g.ny[oj] - g.ny[n];
+                    float vl = (float) Math.sqrt(vx * vx + vy * vy) + 0.001f;
+                    vx /= vl;
+                    vy /= vl;
+                    lj = Math.min(g.ehalf[ej] * 0.45f, 14);
+                    ci = Math.min(rad[i], lj + 10);
+                    cj = Math.min(rad[j], li + 10);
+                }
+                for (float d = rad[i]; d >= ci && q < 40; d -= 5) {
+                    qx[q] = g.nx[n] + ux * d + uy * li;
+                    qy[q] = g.ny[n] + uy * d - ux * li;
+                    q++;
+                }
+                if (j >= 0) {
+                    float x0 = g.nx[n] + ux * ci + uy * li, y0 = g.ny[n] + uy * ci - ux * li;
+                    float x1 = g.nx[n] + vx * cj - vy * lj, y1 = g.ny[n] + vy * cj + vx * lj;
+                    float cl = (float) Math.hypot(x1 - x0, y1 - y0);
+                    for (float d = 0; d <= cl && q < 56; d += 4) {
+                        qx[q] = x0 + (x1 - x0) * d / (cl + 0.001f);
+                        qy[q] = y0 + (y1 - y0) * d / (cl + 0.001f);
+                        q++;
+                    }
+                    for (float d = cj; d <= rad[j] && q < 96; d += 5) {
+                        qx[q] = g.nx[n] + vx * d - vy * lj;
+                        qy[q] = g.ny[n] + vy * d + vx * lj;
+                        q++;
+                    }
+                }
+                px[m] = Arrays.copyOf(qx, q);
+                py[m] = Arrays.copyOf(qy, q);
+            }
+        long[] conf = new long[64];
+        for (int a = 0; a < 64; a++) {
+            if (px[a] == null) continue;
+            for (int b = a + 1; b < 64; b++) {
+                if (px[b] == null) continue;
+                // the same road in: one behind the other in the same lane (the queue sees to that)
+                if (a / 8 != b / 8 && near(px[a], py[a], px[b], py[b], 16)) {
+                    conf[a] |= 1L << b;
+                    conf[b] |= 1L << a;
+                }
+            }
+        }
+        boxConf[k] = conf;
+        return conf;
+    }
+
+    private static boolean near(float[] ax, float[] ay, float[] bx, float[] by, float d) {
+        for (int i = 0; i < ax.length; i++)
+            for (int j = 0; j < bx.length; j++) {
+                float dx = ax[i] - bx[j], dy = ay[i] - by[j];
+                if (dx * dx + dy * dy < d * d) return true;
+            }
+        return false;
+    }
+
+    /**
+     * The speed junction b lets v (on road e towards it, then on by e2, -1 at its route's end; dB from it) come on
+     * at: unlimited once in the box, or when nobody in it goes a way that crosses v's and nobody whose way crosses
+     * v's has waited longer at its edge (an emergency vehicle waits only for those in the box).
+     */
+    static final boolean NOBOX = Boolean.getBoolean("zcs.noBox");
+
+    private float boxGate(int v, int b, int e, int e2, float dB) {
+        if (e < 0 || NOBOX || !on("box")) return Float.MAX_VALUE;
+        int k = box(b);
+        if (k < 0) return Float.MAX_VALUE;
+        RoadGraph g = w.r.roads;
+        int li = localEdge(g, b, e);
+        if (li < 0) return Float.MAX_VALUE;
+        // (measured to its front)
+        float r = boxRad[k][li] + type(v).length * 0.5f;
+        if (dB <= r) {
+            // in it: counted from now on (those after me this step see me)
+            occupy(v, g, b, e, e2, false);
+            return Float.MAX_VALUE;
+        }
+        float room = dB - r;
+        if (room > 30 + spd[v] * spd[v] / 300f) return Float.MAX_VALUE;
+        float stop = Math.max(0, (room - 3) * 3);
+        int held = boxHeld[k];
+        boolean prio = siren[v] || role[v] != R_LIFE;
+        if (held >= 0 && !prio) {
+            // a traffic officer on the junction directs the city's traffic
+            int st = g.nset[b];
+            if (st >= 0 && (w.command.quarantined(st) || w.gov.evacuating(st))) {
+                // closed to it (a quarantine or an evacuation): stopped, and sent back the way it came
+                if (stuck[v] > 2) {
+                    turnedBack++;
+                    if (!turnBack(v, b)) {
+                        arrive(v);
+                        return -1;
+                    }
+                }
+                return stop;
+            }
+            if (boxPrio[k] != 0 && (boxPrio[k] & 1 << li) == 0) {
+                // a convoy or an emergency vehicle is coming through: everyone else waits for it
+                heldForPriority++;
+                return stop;
+            }
+            // one way across at a time (14 s each, the last 2.5 s for those already in to clear); never in the way of
+            // a convoy or an emergency vehicle behind
+            long t = w.tick + b * 37L;
+            int phase = (int) ((t / 280) & 1);
+            boolean amber = t % 280 >= 230;
+            if (boxPrio[k] == 0 && (axisOf(g, b, li) != phase || amber)) {
+                heldForPhase++;
+                return stop;
+            }
+        } else if (held < 0 && (!boxAcute[k] || stuck[v] > 10)) return Float.MAX_VALUE; // (ten seconds at an acute box: in, whoever is there)
+        int l2 = e2 >= 0 ? localEdge(g, b, e2) : -1;
+        int m = li * 8 + l2 + 1;
+        long conf = boxConflicts(k)[m];
+        boolean clear = (boxOcc[k] & conf) == 0;
+        int wt = boxWaiter[k];
+        // (an officer waves a convoy or an emergency vehicle straight through, and the others go on his signal: they
+        // wait only for those in the box)
+        boolean first = siren[v] || held >= 0 || wt < 0 || wt == v || boxWaitT[k] <= stuck[v] || (conf & 1L << boxWaitM[k]) == 0;
+        // (after a few seconds into the box all the same, behind the queue: a jam that reaches round the block
+        // and back would otherwise never clear)
+        if (clear && first && (l2 < 0 || stuck[v] > 5 || held >= 0 && prio || exitRoom(v, g, b, e2, boxRad[k][l2]))) return Float.MAX_VALUE;
+        return stop;
+    }
+
+    /** Which of the two ways across junction n road li runs: 0 along its first road, 1 across it. */
+    private static int axisOf(RoadGraph g, int n, int li) {
+        int s = g.adjStart[n];
+        int o0 = g.other(g.adjEdge[s], n), oi = g.other(g.adjEdge[s + li], n);
+        float a0 = (float) Math.atan2(g.ny[o0] - g.ny[n], g.nx[o0] - g.nx[n]), ai = (float) Math.atan2(g.ny[oi] - g.ny[n], g.nx[oi] - g.nx[n]);
+        return Math.abs(Math.cos(ai - a0)) >= 0.7071f ? 0 : 1;
+    }
+
+    /**
+     * Sends v (stopped short of junction b) back the way it came, somewhere a few km off that doesn't take it
+     * through b; false if there is no such way.
+     */
+    private boolean turnBack(int v, int b) {
+        RoadGraph g = w.r.roads;
+        int a = route[v][ri[v]];
+        float ux = x[v] - g.nx[b], uy = y[v] - g.ny[b], ul = (float) Math.sqrt(ux * ux + uy * uy) + 0.01f;
+        ux /= ul;
+        uy /= ul;
+        float px = w.r.px() - 1;
+        for (int t = 0; t < 3; t++) {
+            float ang = (t == 0 ? 0 : t == 1 ? 0.7f : -0.7f);
+            float c = (float) Math.cos(ang), s = (float) Math.sin(ang);
+            float dx = ux * c - uy * s, dy = ux * s + uy * c;
+            float tx = Math.max(1, Math.min(px, x[v] + dx * 2500)), ty = Math.max(1, Math.min(px, y[v] + dy * 2500));
+            int n = g.nearestNode(tx, ty, 1600);
+            if (n < 0 || n == b) continue;
+            int[] rt = g.route(a, n);
+            if (rt == null) continue;
+            boolean through = false;
+            for (int q : rt) through |= q == b;
+            if (through) continue;
+            route[v] = rt;
+            ri[v] = 0;
+            seg[v] = 0;
+            destX[v] = tx;
+            destY[v] = ty;
+            stuck[v] = 0;
+            return true;
+        }
+        return false;
+    }
+
+    /** Is there room for v in its lane just past junction b's box on road e2 (out to r)? Never into a box it can't leave. */
+    private boolean exitRoom(int v, RoadGraph g, int b, int e2, float r) {
+        int c = g.other(e2, b);
+        float ux = g.nx[c] - g.nx[b], uy = g.ny[c] - g.ny[b], ul = (float) Math.sqrt(ux * ux + uy * uy) + 0.001f;
+        ux /= ul;
+        uy /= ul;
+        Content.VType t = type(v);
+        float lane = Math.min(g.ehalf[e2] * 0.45f, 14);
+        float d = Math.min(ul - 4, r + t.length * 0.5f + 4);
+        float px = g.nx[b] + ux * d - uy * lane, py = g.ny[b] + uy * d + ux * lane;
+        float reach = t.length * 0.5f + 4;
+        int cx = (int) (px / GC), cy = (int) (py / GC);
+        for (int yy = cy - 1; yy <= cy + 1; yy++)
+            for (int xx = cx - 1; xx <= cx + 1; xx++) {
+                int cc = gcell(xx, yy);
+                for (int j = gStart[cc]; j < gEnd[cc]; j++) {
+                    int o = gList[j];
+                    if (o == v || !onRoad(o) || (state[o] == V_DRIVE && spd[o] >= 2)) continue;
+                    float dx = x[o] - px, dy = y[o] - py, rr = reach + type(o).length * 0.5f;
+                    // standing in that lane, there or close in front of it
+                    if (dx * dx + dy * dy < rr * rr && Math.abs(dx * uy - dy * ux) < t.width * 0.5f + type(o).width * 0.5f) return false;
+                }
+            }
+        return true;
+    }
+
     // ------------------------------------------------------------------ room on the road
 
     /** Would v at (px, py) facing h stay clear of every other road vehicle (or at least not get closer to one it's touching)? */
@@ -1028,15 +1598,49 @@ public final class Vehicles implements ActiveSet.Paged {
                     int o = gList[j];
                     if (o == v || !onRoad(o)) continue;
                     Content.VType to = type(o);
-                    if (!boxesOverlap(px, py, h, hl, hw, x[o], y[o], head[o], to.length * 0.5f, to.width * 0.5f)) continue;
-                    // already overlapping (put down on top of each other): moving apart is allowed, closer isn't
-                    float d0 = (x[o] - x[v]) * (x[o] - x[v]) + (y[o] - y[v]) * (y[o] - y[v]);
-                    float d1 = (x[o] - px) * (x[o] - px) + (y[o] - py) * (y[o] - py);
-                    if (d1 > d0 && boxesOverlap(x[v], y[v], oldH, hl - 1, hw - 1, x[o], y[o], head[o], to.length * 0.5f - 1, to.width * 0.5f - 1)) continue;
+                    if (!on("depth")) {
+                        // (the old rule: already overlapping, moving apart is allowed, closer isn't)
+                        if (!boxesOverlap(px, py, h, hl, hw, x[o], y[o], head[o], to.length * 0.5f, to.width * 0.5f)) continue;
+                        float d0 = (x[o] - x[v]) * (x[o] - x[v]) + (y[o] - y[v]) * (y[o] - y[v]);
+                        float d1 = (x[o] - px) * (x[o] - px) + (y[o] - py) * (y[o] - py);
+                        if (d1 > d0 && boxesOverlap(x[v], y[v], oldH, hl - 1, hw - 1, x[o], y[o], head[o], to.length * 0.5f - 1, to.width * 0.5f - 1)) continue;
+                        return o;
+                    }
+                    float ol = to.length * 0.5f, ow = to.width * 0.5f;
+                    float dx1 = x[o] - px, dy1 = y[o] - py, rr = hl + hw + ol + ow;
+                    if (dx1 * dx1 + dy1 * dy1 > rr * rr) continue;
+                    float d1 = depth(dx1, dy1, h, hl, hw, head[o], ol, ow);
+                    if (d1 <= 0) continue;
+                    // already touching or overlapping (put down on top of each other, or nose to tail after a turn):
+                    // any move that doesn't push further in is allowed (sliding apart, or the one in front driving
+                    // off), so two that touch can never hold each other up for good
+                    float d0 = depth(x[o] - x[v], y[o] - y[v], oldH, hl, hw, head[o], ol, ow);
+                    if (d0 > 0 && d1 <= d0 + 0.01f) continue;
+                    // side by side or meeting at an angle, each in the other's way: the one further ahead (by how far
+                    // ahead of the other each is) may edge on while it stays within a pixel of it, and pulls clear
+                    if (d1 <= 1f) {
+                        // aV: how far ahead of me it is; aO: how far ahead of it I am
+                        float aV = dx1 * (float) Math.cos(h) + dy1 * (float) Math.sin(h);
+                        float aO = -(dx1 * (float) Math.cos(head[o]) + dy1 * (float) Math.sin(head[o]));
+                        if (aO > aV + 0.01f || (Math.abs(aO - aV) <= 0.01f && uid[v] < uid[o])) continue;
+                    }
                     return o;
                 }
             }
         return -1;
+    }
+
+    /** For probes: what would stop v moving 0.5 px straight on, and how (the other's place in v's frame, the depths now and after). */
+    public String explain(int v) {
+        float fx = (float) Math.cos(head[v]), fy = (float) Math.sin(head[v]);
+        int o = blocker(v, x[v] + fx * 0.5f, y[v] + fy * 0.5f, head[v], head[v]);
+        if (o < 0) return "free straight on";
+        Content.VType t = type(v), to = type(o);
+        float dx = x[o] - x[v], dy = y[o] - y[v];
+        float d0 = depth(dx, dy, head[v], t.length * 0.5f, t.width * 0.5f, head[o], to.length * 0.5f, to.width * 0.5f);
+        float d1 = depth(dx - fx * 0.5f, dy - fy * 0.5f, head[v], t.length * 0.5f, t.width * 0.5f, head[o], to.length * 0.5f, to.width * 0.5f);
+        return String.format("blocked by %d: along %.1f lat %.1f, dh %.2f, depth %.2f -> %.2f, its state %d spd %.1f why %d", o, dx * fx + dy * fy, dx * fy - dy * fx,
+                angle(head[o] - head[v]), d0, d1, state[o], spd[o], why[o]);
     }
 
     /** Is there room for v at (px, py) facing h, with a margin, clear of every road vehicle and every place being pulled in to? */
@@ -1150,13 +1754,16 @@ public final class Vehicles implements ActiveSet.Paged {
                     uy /= len;
                     float kerb = g.ehalf[e] + hw - 4;
                     float d0 = maxHalf + hl + 4, d1 = Math.min(len * 0.5f, 220);
+                    // not in an acute junction's box (where another road's lanes run over this one's kerb)
+                    int bk = on("box") ? box(m) : -1;
+                    if (bk >= 0) d0 = Math.max(d0, boxRad[bk][k - g.adjStart[m]] + hl);
                     for (float d = d0; d <= d1; d += t.length + 5)
                         for (int side = -1; side <= 1; side += 2) {
                             float sx = g.nx[m] + ux * d - uy * kerb * side, sy = g.ny[m] + uy * d + ux * kerb * side;
                             float dx = sx - px, dy = sy - py, score = dx * dx + dy * dy;
                             if (score >= best) continue;
                             float h = side > 0 ? (float) Math.atan2(uy, ux) : (float) Math.atan2(-uy, -ux);
-                            if (!standable(sx, sy, h, hl, hw) || !freeAt(v, sx, sy, h, 2, near, nearN)) continue;
+                            if (!standable(sx, sy, h, hl, hw) || !freeAt(v, sx, sy, h, 2, near, nearN) || (on("lane") && inOtherLane(sx, sy, hw, e))) continue;
                             best = score;
                             found = true;
                             slotX[v] = sx;
@@ -1229,7 +1836,8 @@ public final class Vehicles implements ActiveSet.Paged {
             return;
         }
         if (state[v] == V_ORBIT) {
-            float orbitR = 150;
+            // (each aircraft on its own ring, from 150 to 330 px: several sent to one fight no longer fly one circle)
+            float orbitR = rulesOn ? 150 + (uid[v] * 7 % 4) * 60 : 150;
             orbitA[v] += t.speed * 0.5f / orbitR * dt;
             float ox = destX[v] + (float) Math.cos(orbitA[v]) * orbitR, oy = destY[v] + (float) Math.sin(orbitA[v]) * orbitR;
             head[v] = (float) Math.atan2(oy - y[v], ox - x[v]);
@@ -1374,15 +1982,27 @@ public final class Vehicles implements ActiveSet.Paged {
         float dx = bx - ax, dy = by - ay;
         float r = al + aw + bl + bw;
         if (dx * dx + dy * dy > r * r) return false;
+        return depth(dx, dy, ah, al, aw, bh, bl, bw) > 0;
+    }
+
+    /**
+     * How far two rectangles (b's centre at (dx, dy) from a's) push into each other: the least overlap over the four
+     * separating axes, 0 or less when they don't overlap. (No arrays: this is called for every vehicle near every
+     * vehicle that moves.)
+     */
+    static float depth(float dx, float dy, float ah, float al, float aw, float bh, float bl, float bw) {
         float ca = (float) Math.cos(ah), sa = (float) Math.sin(ah), cb = (float) Math.cos(bh), sb = (float) Math.sin(bh);
-        float[][] axes = {{ca, sa}, {-sa, ca}, {cb, sb}, {-sb, cb}};
-        for (float[] u : axes) {
-            float d = Math.abs(dx * u[0] + dy * u[1]);
-            float ra = al * Math.abs(ca * u[0] + sa * u[1]) + aw * Math.abs(-sa * u[0] + ca * u[1]);
-            float rb = bl * Math.abs(cb * u[0] + sb * u[1]) + bw * Math.abs(-sb * u[0] + cb * u[1]);
-            if (d >= ra + rb) return false;
+        float m = Float.MAX_VALUE;
+        for (int k = 0; k < 4; k++) {
+            float ux = k == 0 ? ca : k == 1 ? -sa : k == 2 ? cb : -sb, uy = k == 0 ? sa : k == 1 ? ca : k == 2 ? sb : cb;
+            float d = Math.abs(dx * ux + dy * uy);
+            float ra = al * Math.abs(ca * ux + sa * uy) + aw * Math.abs(-sa * ux + ca * uy);
+            float rb = bl * Math.abs(cb * ux + sb * uy) + bw * Math.abs(-sb * ux + cb * uy);
+            float o = ra + rb - d;
+            if (o <= 0) return o;
+            if (o < m) m = o;
         }
-        return true;
+        return m;
     }
 
     /** How many pairs of road vehicles overlap now (the footprints shrunk by a pixel, so touching doesn't count). */

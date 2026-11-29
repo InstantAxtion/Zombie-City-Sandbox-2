@@ -441,16 +441,41 @@ public final class World {
         fx.update(dt);
     }
 
+    /** Probes: when set, how long each part of the last secondly() took (ns), sectors, military, strategic, government, each module, news and stats. */
+    public static long[] partNs;
+    public final java.util.List<String> partNames = new java.util.ArrayList<String>();
+
+    private void part(int k, long t0) {
+        if (partNs != null && k < partNs.length) partNs[k] = System.nanoTime() - t0;
+    }
+
     private void secondly(float dt) {
+        boolean prof = partNs != null;
+        if (prof && partNames.isEmpty()) {
+            for (String s : new String[]{"sectors", "military", "strategic", "government"}) partNames.add(s);
+            for (Module m : modules) partNames.add(m.id());
+            partNames.add("news");
+            partNames.add("stats");
+        }
+        long t = prof ? System.nanoTime() : 0;
         if (!strategic) act.update();
         sec.update(dt);
+        if (prof) { part(0, t); t = System.nanoTime(); }
         if (!strategic) disp.update();
         mil.update(dt);
+        if (prof) { part(1, t); t = System.nanoTime(); }
         strat.update(dt);
+        if (prof) { part(2, t); t = System.nanoTime(); }
         gov.update(dt);
-        for (int i = 0; i < modules.size(); i++) modules.get(i).update(dt);
+        if (prof) { part(3, t); t = System.nanoTime(); }
+        for (int i = 0; i < modules.size(); i++) {
+            modules.get(i).update(dt);
+            if (prof) { part(4 + i, t); t = System.nanoTime(); }
+        }
         news.update();
+        if (prof) { part(4 + modules.size(), t); t = System.nanoTime(); }
         stats.update();
+        if (prof) part(5 + modules.size(), t);
         if (!strategic) sq.secondly();
     }
 

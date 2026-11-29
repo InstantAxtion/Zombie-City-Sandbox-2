@@ -156,7 +156,10 @@ public final class Tests {
             {-8002621144123268477L, -6845613328155906658L, -1866830996085695085L, 53101970365605354L, -8553037998629933908L, -125097791475767827L,
                     6495605104087188105L, 779923143005276946L, -7816591287606685377L},
     };
-    static final long[][] GOLDEN_STATE = {
+    /** The rules of the road and the traffic unit at checkpoints (content.ini): with them at 0 the state is GOLDEN_STATE_PRE_TRAFFIC. */
+    static final String[] TRAFFIC_RULES = {"trafficRules", "checkpointTraffic", "droneSpacing", "fobPackUp", "fobPerTown"};
+    /** GOLDEN_STATE before the rules of the road (the game with TRAFFIC_RULES off must still give these). */
+    static final long[][] GOLDEN_STATE_PRE_TRAFFIC = {
             {4648233959330680663L, -5901831235599064314L, -5454957651863959502L, -7608339542760117682L, -4787765451496444587L, 9197315412547370904L,
                     -6080529474024677182L},
             {-6136013569124579640L, -2746699997066662811L, -6676357123024894393L, -6652869856880393843L, -7424865418293287226L, -9221352469785161641L,
@@ -168,14 +171,22 @@ public final class Tests {
             {7897239060411807373L, 9038438651684203923L, -9209366091710352198L, 6584684576423565691L, 4915685661043886288L, 4473391266464271395L,
                     899034403475077398L, -8743856849602321660L, 6454688224853898311L},
     };
+    static final long[][] GOLDEN_STATE = {
+            // re-recorded for the rules of the road (trafficRules) and the traffic unit at checkpoints, on purpose: junction
+            // boxes, officers directing traffic, stuck vehicles giving up; with TRAFFIC_OFF=1 the state is GOLDEN_STATE_PRE_TRAFFIC
+            {7654424956117106756L, -4802599624463627427L, 4969422562360805072L, 7447016316210968618L, -1251658038329935060L, -6358024525359122467L, -3750422329828928361L},
+            {1581260808319599051L, 9141265313207231131L, 7453125180314390777L, 3566088093365429999L, -8795903870945782795L, 4649805215411942804L, 3981515284356018430L, -1933675181331388978L, 7483188364234228090L},
+            {6057724891581299865L, -662682017993769212L, 796789463934650154L, -4096694456154063855L, 5925703504419463499L, -7222302382595579965L, 5089315539222090244L, 6762120145133713091L, 8539240513669938494L, 7138774312143057091L, 7973920488303281954L},
+            {-8239701250703149897L, -5262759615356033626L, 4567691975477261540L, -586750600347933602L, -3969789423427792570L, 6776732134745938509L, -1866714360696943751L, 8569137942988715445L, -8390270215272726921L, -8390270215272726921L, -8390270215272726921L},
+            {-4225069886478773077L, 4614444993464810022L, 44485219861541013L, -6509752343387973747L, 652525443952190310L, -4134984110170658204L, 7084962310413769865L, -5366975364876317203L, 6346323523833229489L},
+    };
     static final long[][] GOLDEN = {
-            // re-recorded after merging the services and P10 (both changed content.ini, whose fingerprint is in the save;
-            // GOLDEN_STATE, the outcomes, unchanged)
-            {6321605977047614845L, -3585666594986744702L, -5034795766247785292L, -5033579522939165632L, 8520564196823574834L, -5189146889135483621L, -457092416514069893L},
-            {6680270120071766882L, 4880025088386080850L, -4150588208372790117L, 8628858051382416530L, 6183394014508668474L, -2968772945063925250L, -6926382134095086365L, -6723926197837126641L, 345848058283360847L},
-            {-51543427587088830L, 3192191111496452100L, 486255105232599247L, 8945784998771070108L, -5878599796302764217L, 4171938674376576445L, 5964017869009167534L, 7433114051167446215L, 3756196204639329246L, 930288049359187905L, -7127025631751022867L},
-            {-8611618207782144362L, -1163324467305780365L, -8966232795561131805L, 1265057490490471310L, -7025020336372094173L, 1045314786893970109L, -8961789294075932426L, 2744751961315515566L, 6508094877210881019L, 6508094877210881019L, 6508094877210881019L},
-            {-6311550867654072089L, -2251136310042658163L, 4352631182690880836L, 6942745661903398385L, -2784575146428704048L, -3092233343405757123L, -7547967512484493826L, 2778861027623825238L, 1203550349802417488L},
+            // re-recorded with GOLDEN_STATE for the rules of the road (content.ini and the outcomes changed)
+            {4420367674872490271L, 1017171355473043550L, -3359215386437692467L, 910354958009193661L, -1670423931044330448L, 3537308937665176815L, 4967692795298874933L},
+            {-8701639334752801524L, 107473183722025368L, -8194216293507906144L, 1047450973720012605L, 2792423880573467026L, 6652691507162076544L, 130725188625512404L, 4802541189780159996L, 3088698579082581942L},
+            {3863511606452407660L, 2387062293789977L, 5263591585973715427L, -1658918587522088940L, 7268907156023006336L, -5677707386724095718L, -6908575079358166444L, -5962016011638609428L, 200826121712441921L, -807061510484976924L, 523272357545440038L},
+            {8137339724644673876L, -3490982190652760291L, 2098103416978962195L, 1000941497184062307L, 2903609852101321607L, 8119185208652963468L, -4260828884156938253L, 7608290060603091735L, 3002824003868924289L, 3002824003868924289L, 3002824003868924289L},
+            {-6197605080179600232L, -5258392176508559939L, -3663575978402230943L, -1120440513158115746L, 6935871620742843498L, 4270623168949309161L, -2947114182569135759L, 3066937630049211579L, -4111024169784111496L},
     };
 
     /**
@@ -1227,6 +1238,12 @@ public final class Tests {
                 System.out.printf("FAIL  %-34s %s%n", n, t);
                 StackTraceElement[] st = t.getStackTrace();
                 for (int k = 0; k < Math.min(Integer.getInteger("trace", 6), st.length); k++) System.out.println("        at " + st[k]);
+                // (a simulation worker's failure carries what really went wrong)
+                for (Throwable c = t.getCause(); c != null; c = c.getCause()) {
+                    System.out.println("      caused by " + c);
+                    StackTraceElement[] cs = c.getStackTrace();
+                    for (int k = 0; k < Math.min(Integer.getInteger("trace", 6), cs.length); k++) System.out.println("        at " + cs[k]);
+                }
             }
         }
         System.out.println(passed + " passed, " + failed + " failed");
@@ -1366,7 +1383,9 @@ public final class Tests {
                         "airReach", 9000f, "ambulanceReach", 3500f, "corridorWidth", 1500f};
                 // national only: today the code uses the type's own speed ([formation] speed, the destroyer's, the
                 // transport plane's), or has no such rule yet (tactical moves, evacuation per highway exit)
-                List<String> only = java.util.Arrays.asList("formationSpeed", "formationTactical", "warshipSpeed", "airliftSpeed", "evacPerHourPerExit", "airSpeed");
+                List<String> only = java.util.Arrays.asList("formationSpeed", "formationTactical", "warshipSpeed", "airliftSpeed", "evacPerHourPerExit", "airSpeed",
+                        // the airport waits for the reports, rescues by air, the survivor's needs, the sweeps on the last nests
+                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus");
                 java.util.Map<String, Float> was = new java.util.HashMap<String, Float>();
                 for (int k = 0; k < old.length; k += 2) was.put((String) old[k], (Float) old[k + 1]);
                 List<String> keys = content.nationalRuleKeys();
@@ -1468,12 +1487,18 @@ public final class Tests {
                 // before them (GOLDEN_STATE_PRE); the save hash isn't compared (content.ini and the save have grown)
                 boolean off = System.getenv("SERVICES_OFF") != null;
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 0);
+                // TRAFFIC_OFF=1: with the rules of the road and the traffic unit at checkpoints off, the state is exactly
+                // what it was before them (GOLDEN_STATE_PRE_TRAFFIC)
+                boolean trafficOff = System.getenv("TRAFFIC_OFF") != null;
+                // (the services came before the rules of the road: SERVICES_OFF turns both off)
+                if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
                 for (int k = 0; k < GOLDEN.length; k++) {
                     long[][] got = golden(k);
-                    if (off) {
+                    if (off || trafficOff) {
                         StringBuilder b = new StringBuilder();
                         for (long v : got[1]) b.append(b.length() > 0 ? ", " : "").append(v).append('L');
-                        if (!java.util.Arrays.equals(got[1], GOLDEN_STATE_PRE[k])) bad.append("\n  scenario ").append(k).append(" state (services off) now {").append(b).append('}');
+                        long[] want = off ? GOLDEN_STATE_PRE[k] : GOLDEN_STATE_PRE_TRAFFIC[k];
+                        if (!java.util.Arrays.equals(got[1], want)) bad.append("\n  scenario ").append(k).append(" state (rules off) now {").append(b).append('}');
                         continue;
                     }
                     String[] sb = new String[2];
@@ -1488,6 +1513,7 @@ public final class Tests {
                 }
                 SectorIndex.paranoid = false;
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 1);
+                if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
                 check(bad.length() == 0, "outcomes changed:" + bad);
             }
         });
@@ -1912,8 +1938,10 @@ public final class Tests {
                         if (k == 1) for (Region.Facility f : w.r.facilities) if (f.kind == Region.F_PHONE) w.strat.online[f.id] = false;
                         play(w, 1, t % 10 == 0);
                         if (t == 14) check(w.command.repZ[c.id] < w.stats.zBySettlement[c.id], "the reports caught up instantly");
+                        // what they knew while it was growing (the first half minute): later on, as the dead are put down,
+                        // the reports lag the other way, and how far they lag then is about the fight, not the phones
+                        if (t >= 5 && t < 35) seen[k] += w.command.repZ[c.id] / Math.max(1, w.stats.zBySettlement[c.id]);
                     }
-                    seen[k] = w.command.repZ[c.id] / Math.max(1, w.stats.zBySettlement[c.id]);
                     check(w.command.repZ[c.id] > 0, "nothing was ever reported");
                     w.shutdown();
                 }

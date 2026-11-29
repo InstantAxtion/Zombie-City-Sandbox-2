@@ -302,9 +302,39 @@ public final class Engineers extends Module {
         return best;
     }
 
+    /** Forward bases standing in a town (-1: the open country, never capped). */
+    private int fobsIn(int st) {
+        if (st < 0) return 0;
+        int n = 0;
+        for (Region.Facility f : w.r.facilities)
+            if (f.kind == Region.F_FOB && w.strat.online(f.id) && w.sec.settlement[w.r.sectorOfPx(f.x, f.y)] == st) n++;
+        return n;
+    }
+
+    /**
+     * When the war is over (none of the dead anywhere, the alert down to an advisory or less), the forward bases are
+     * packed up, one an hour, and their stores go back with the engineers (rule fobPackUp; 0 keeps them).
+     */
+
+    private void packUp(float dt) {
+        // (on the game hour: nothing to save)
+        if (w.rule("fobPackUp", 0) <= 0 || w.time % 60 >= dt || w.totalZombies() > 0 || w.gov.level > 1) return;
+        for (Region.Facility f : w.r.facilities) {
+            if (f.kind != Region.F_FOB || !w.strat.online(f.id)) continue;
+            w.news.count("fobdown", f.name + ": the engineers are packing up the forward base; its stores and staff go home|Engineers packed up %d more forward base{s}", 1, f.x, f.y);
+            w.strat.online[f.id] = false;
+            f.ammo = 0;
+            f.fuel = 0;
+            f.med = 0;
+            if (f.pool != null) java.util.Arrays.fill(f.pool, 0);
+            return;
+        }
+    }
+
     @Override
     public void update(float dt) {
         grow();
+        packUp(dt);
         float fobAfter = w.c.rule("fobAfter", 600);
         float woundShare = w.c.rule("wounded", 0.3f), recover = w.c.rule("recoverHours", 6) * 60f;
         List<Forces.Formation> fs = w.forces.formations;
@@ -321,6 +351,8 @@ public final class Engineers extends Module {
             if (fobCool[i] > 0) fobCool[i] -= dt;
             // behind the line, not in the middle of the dead: back from the front towards home, on a road
             float[] p = fob == null && holdT[i] >= fobAfter && engineers(f) > 0 && fobCool[i] <= 0 ? safeSpot(f) : null;
+            // (a town takes only so many: a dozen field hospitals went up in one city)
+            if (p != null && w.rule("fobPerTown", 0) > 0 && fobsIn(w.sec.settlement[w.r.sectorOfPx(p[0], p[1])]) >= w.rule("fobPerTown", 0)) p = null;
             if (p != null && onSite) {
                 // the engineers drive out and dig in over time
                 int n = w.r.roads.nearestNode(p[0], p[1], 600);
@@ -589,6 +621,8 @@ public final class Engineers extends Module {
             float x = cam.toScreenX(f.x), y = cam.toScreenY(f.y);
             if (x < -30 * dp || y < -30 * dp || x > cam.sw + 30 * dp || y > cam.sh + 30 * dp) continue;
             boolean on = w.strat.online(f.id);
+            // (packed up when the war was over: nothing left there)
+            if (!on && f.ammo == 0 && f.fuel == 0 && f.med == 0) continue;
             g.color(0xE0000000);
             g.fillRect(x - h - 1.5f * dp, y - h - 1.5f * dp, h * 2 + 3 * dp, h * 2 + 3 * dp);
             g.color(on ? 0xFF8A8250 : 0xFF5A3030);

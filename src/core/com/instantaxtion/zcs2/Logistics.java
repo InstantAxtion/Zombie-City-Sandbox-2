@@ -59,13 +59,20 @@ public final class Logistics extends Module {
 
     // ------------------------------------------------------------------ every second
 
+    /** New long road trips the supply convoys may still plan this round. */
+    private int longTrips = Integer.MAX_VALUE;
+
     @Override
     public void update(float dt) {
         grow();
         requestT -= dt;
         if (requestT <= 0) {
             requestT = 30;
+            // (at most two new long road trips planned a round: each is tens of milliseconds, and after the roads change
+            // every depot asking at once made fast-forward steps of half a second; the rest ask again next round)
+            longTrips = 2;
             requests();
+            longTrips = Integer.MAX_VALUE;
         }
         importT -= dt;
         if (importT <= 0) {
@@ -263,6 +270,10 @@ public final class Logistics extends Module {
             else a = nearestEntry(dst.x, dst.y);
             int b = r.roads.nearestNode(dst.x, dst.y, w.reach(1500));
             if (a < 0 || b < 0) return;
+            if (!r.roads.routeReady(a, b)) {
+                if (longTrips <= 0) return;
+                longTrips--;
+            }
             c.route = r.roads.route(a, b);
             if (c.route == null) return;
             c.x = r.roads.nx[a];

@@ -250,6 +250,12 @@ final class ServicesTests {
                 for (int k = 0; k < 20 * 300 && w.services.rescuedTotal == 0; k++) {
                     Tests.camOver(w, w.sec.cx(s), w.sec.cy(s));
                     w.step();
+                    if (System.getenv("DBG") != null && k % 200 == 0)
+                        for (Services.Rescue r : w.services.rescues) {
+                            int v = r.bus;
+                            System.out.printf("t %d phase %d bus state %d at %.0f px from the door spd %.1f stuck %.1f wait %.1f why %d aboard %d %s%n", k / 20, r.phase, w.veh.state[v],
+                                    Math.hypot(w.veh.x[v] - r.x, w.veh.y[v] - r.y), w.veh.spd[v], w.veh.stuck[v], w.veh.wait[v], w.veh.why[v], w.veh.crewN[v], w.veh.explain(v));
+                        }
                 }
                 check(w.services.rescuedTotal > 0, "nobody carried out");
                 check(Audit.ledger(w) == 0, "ledger " + Audit.ledger(w));
@@ -472,7 +478,14 @@ final class ServicesTests {
         }
         check(w.fires.heat(b) < peak, "the hoses did nothing: " + w.fires.heat(b) + " vs " + peak);
         check(Audit.ledger(w) == 0, "ledger " + Audit.ledger(w));
-        // the dead come: they run back to the engine and it pulls out
+        // the dead come: they run back to the engine and it pulls out. The engine at the fire now, not on its way home
+        // (so going home afterwards is the dead's doing, not a job finished or a station round the corner)
+        int engine = -1;
+        for (int v = 0; v < w.veh.top; v++)
+            if (w.veh.usable(v) && w.veh.type(v).id.equals("fire_engine") && Math.hypot(w.veh.x[v] - bx, w.veh.y[v] - by) < 900
+                    && !w.veh.returning[v] && w.veh.state[v] != Vehicles.V_PARKED && !(w.veh.destX[v] == w.veh.homeX[v] && w.veh.destY[v] == w.veh.homeY[v])) engine = v;
+        check(engine >= 0, "no fire engine standing at the fire before the dead came");
+        int engineUid = w.veh.uid[engine];
         float[] zq = w.r.openGroundNear(bx + 120, by + 60, false); // (open ground: the spot may be a house's)
         Tools.paintZombies(w, zq[0], zq[1], 25, 40, -1);
         int working = 1;
@@ -485,11 +498,10 @@ final class ServicesTests {
                     if (w.e.loc[i] == Ents.FREE && w.e.kind[i] == Ents.CIV && (w.e.flags[i] & Ents.F_CREW) != 0 && w.e.state[i] == Services.CREW_SPRAY) working++;
                 check(working == 1, (working - 1) + " firefighters still at the hoses with the dead on them");
             }
-            // the engine pulls out (and heads home)
-            for (int v = 0; v < w.veh.top; v++)
-                // (heading home, or home already: a station round the corner from the fire is reached in moments)
-                if (w.veh.usable(v) && w.veh.type(v).id.equals("fire_engine") && w.veh.destX[v] == w.veh.homeX[v] && w.veh.destY[v] == w.veh.homeY[v]
-                        && Math.hypot(w.veh.x[v] - bx, w.veh.y[v] - by) < 900) pulledOut = true;
+            // that engine pulls out: sent home (or already parked there, or back in its garage) after the dead came
+            boolean gone = w.veh.uid[engine] != engineUid || w.veh.state[engine] == Vehicles.V_NONE;
+            if (gone || w.veh.returning[engine] || w.veh.state[engine] == Vehicles.V_PARKED
+                    || w.veh.destX[engine] == w.veh.homeX[engine] && w.veh.destY[engine] == w.veh.homeY[engine]) pulledOut = true;
         }
         check(pulledOut, "the engine never pulled out");
         check(Audit.check(w).isEmpty(), Audit.check(w));
@@ -583,6 +595,17 @@ final class ServicesTests {
         for (int k = 0; k < 20 * 400 && j.done < j.need * 0.3f && !w.engineers.jobs.isEmpty(); k++) {
             Tests.camOver(w, q[0], q[1]);
             w.step();
+            if (System.getenv("DBG") != null && k % 400 == 0) {
+                Squads.Squad sq = j.squad >= 0 ? w.sq.get(j.squad) : null;
+                int v = sq != null ? sq.vehicle : -1;
+                System.out.printf("t %d squad %s mode %s order %s veh %d state %s at %.0f px spd %.1f stuck %.1f wait %.1f why %s route %s%n", k / 20, sq == null ? "-" : sq.alive, sq == null ? "" : sq.mode, sq == null ? "" : sq.order, v,
+                        v >= 0 ? w.veh.state[v] : -1, v >= 0 ? Math.hypot(w.veh.x[v] - q[0], w.veh.y[v] - q[1]) : 0, v >= 0 ? w.veh.spd[v] : 0, v >= 0 ? w.veh.stuck[v] : 0, v >= 0 ? w.veh.wait[v] : 0,
+                        v >= 0 ? w.veh.why[v] : -1, v >= 0 && w.veh.route[v] != null ? w.veh.ri[v] + "/" + w.veh.route[v].length : "-");
+                if (v >= 0) {
+                    int o = w.veh.whyO[v];
+                    System.out.println("   " + w.veh.explain(v) + (o >= 0 ? String.format(" | other %d %s state %d role %d spd %.1f why %d whyO %d", o, w.veh.type(o).id, w.veh.state[o], w.veh.role[o], w.veh.spd[o], w.veh.why[o], w.veh.whyO[o]) : ""));
+                }
+            }
         }
         check(j.done > 0, "no work on the base");
         Tools.paintZombies(w, q[0] + 40, q[1], 30, 30, -1);

@@ -154,9 +154,9 @@ last seen; rejoin the squad; or hold as the rear guard for a moment while the sq
 backs away from all the dead round them, not just the nearest. Roles add their own job: a medic treats the wounded
 and holds off the turning of the bitten for a minute; a commander steadies and sharpens everyone near; a marksman
 takes a rooftop for overwatch (better aim and reach); a K9 handler's dog finds the hidden bitten among people near,
-who are reported and taken off the street; a traffic officer holds the junction by the squad's post; a drone over the
-squad shows the authorities what it sees (`Command` believes nearly all of it, sooner) and shows the squad where to
-search.
+who are reported and taken off the street; a traffic officer takes the junction by the squad's post and directs it (see
+Vehicles on a graph); a drone over the squad shows the authorities what it sees (`Command` believes nearly all of it,
+sooner) and shows the squad where to search.
 
 Nerve is per person: their training, rank (from kills) and role, a commander or the command post near, the losses
 their squad has taken, the odds, their wounds and their ammunition. When it runs out they break and run for the
@@ -179,6 +179,23 @@ side of the road runs, clear of the junction and of every other vehicle and plac
 where another stands, or going home to a taken spot, gets the nearest free place instead. They run down
 the dead at speed and get mobbed when they stop among them. Blowing a bridge removes its edges: routes go round,
 and the river becomes a line hordes can't cross (sector connectivity is recomputed).
+
+The rules of the road (content rule `trafficRules`; at 0 the driving is exactly what it was before them). Where two
+roads meet at a sharp angle (a highway or a diagonal avenue running into the grid) their lanes lie over each other
+for up to 200 px out, and cars met head on there; each such junction is a box out along each road as far as the lanes
+overlap. A car whose way through would cross the way of someone already in the box waits at its edge, the one that
+has waited longest going next, and none goes in without room to get out the other side (after a few seconds it goes
+in anyway, so a jam round the block clears). The ways through that cross are worked out once per junction from the
+lanes. A traffic officer standing on a junction makes it a box too and directs it: one way across at a time (14 s
+each, the last 2.5 for those in it to clear), a convoy or an emergency vehicle coming up stops everyone else (those
+in front of it on its road go on, out of its way), and in a quarantined or evacuating town the town's own cars are
+stopped and sent back the way they came. A station sends its traffic unit to man a quarantine checkpoint when it has
+one in. Two vehicles whose footprints touch may always move apart (any move that doesn't push one further into the
+other is allowed), the one further ahead edges on within a pixel, and a turn that would swing a tail into someone is
+made straight on until there's room. A car ahead makes room only as fast as it moves away (one coming the other way
+makes none). The city's cars aren't parked where another road's lanes run, and a car that hasn't got anywhere in half
+a minute (forty seconds for a squad's vehicle) gives up and pulls over; the squad goes on on foot. Nothing new is
+saved: the boxes come from the graph and who is in each from where the vehicles are.
 
 ## Drawing for a phone
 

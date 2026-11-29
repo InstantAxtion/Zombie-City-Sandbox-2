@@ -550,6 +550,32 @@ Every phase merges with `./test.sh` green and a working APK. National maps stay 
   0.64 ms. (Smooth streets: one slow bend field, straight arterials, sampled every 4 tiles within 0.15 of a tile.) a new game (ScaleProbe game, cold) 3.4 s against 2.6 s for the same build before on the same busy machine,
   warm about 0.9 s. Every chunk test also runs on every preset (State map). OLD_NATION re-recorded.
 
+**P10b. Simulation fixes after the switch** (as built)
+- **Rules of the road** (`trafficRules`; 0 is the old driving exactly, checked with `TRAFFIC_OFF=1` against the
+  previous GOLDEN_STATE): junction boxes at acute junctions, traffic officers directing their junction, touching
+  footprints never holding each other up, 30/40 s give-up, no parking in another road's lane, trucks squaring up to the
+  road when there's no kerb place. `ScaleProbe traffic` (capital at 9:30 / 17:30, 5 min): mean speed 42 -> 49 / 46 ->
+  56 px/s, police cars stopped 47% -> 19% / 30% -> 11%, cars stopped near acute junctions 0.7% -> 2.5% / 10.2% ->
+  3.1%, overlaps 0 throughout. `ScaleProbe officer`: the junction held 100%, a siren car through without stopping, 0
+  city cars through in a quarantine (25-39 turned back). `ScaleProbe army`: army vehicles off the road 1.0% -> 0.4%,
+  on buildings 0.3% -> 0.1%.
+- **Rescues by air** on national maps when the station or depot is over 800 m off (`rescueByAir`): `ScaleProbe rescue`
+  1/8 -> 8/8 streets with people carried out (40 -> 661 people).
+- **Airport** (`closeAirportReported@national` 1,000, `closeAirportDelay@national` 3 h): lab leak, closed at 08:41
+  with 0 flights -> 14:19 after 6.
+- **Survivor's needs** (`survThirstDays@national` 1.25, `survStarve@national` 0.12): idle alive 3/3 -> 0/4, the
+  competent bot (now stops to search when dry) alive 3/3.
+- **Fast-forward**: `Sectors.neighbour` allocated two arrays a call (2.5 GB a short campaign); no route search
+  between unjoined road pieces; supply convoys plan at most two new long trips a round; level 1 joined over streets
+  (no more fallbacks to plain A*, 29 in 100 long trips before) and short street links within it (two-level routes
+  1.0008 of plain A* on average, 18.5k junctions settled against 27k).
+- **Balance**: `sweepFocus@national` 1500 (the sweeps come down on the last nests). 250,000 dead, 8 seeds, aggregateKill
+  0.0045 / 0.005 / 0.0055: contained 3 / 5 / 6 of 8 without, 4 / 6 / 6 with.
+- **Also**: drones shared one per 700 px (`droneSpacing`), aircraft on their own orbits, at most 3 forward bases a town
+  (`fobPerTown`) and packed up when the war is over (`fobPackUp`), walkers never aim past the active chunks.
+- **Left**: trains don't pass the capital's centre on the default map (NationGen: the nearest railway is 1.3 km from it
+  and its one station 7.5 km); soldiers' spacing on arrival.
+
 **P11 (optional). Retire `RegionGen`**: move the remaining 768/1024 tests to small `NationGen` maps.
 
 **Normal-day life (alongside P9b)**
