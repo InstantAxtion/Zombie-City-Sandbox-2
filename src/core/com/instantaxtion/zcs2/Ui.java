@@ -239,7 +239,7 @@ public final class Ui {
         }
         g.color(TEXT);
         g.text(fit(g, title, w - dp(24), dp(14), true), x + dp(12), y + dp(22), dp(14), Gfx.ALIGN_LEFT, true);
-        if (detail != null) wrap(detail, x + dp(12), y + dp(40), w - dp(24), dp(12), DIM, Math.max(1, (int) ((h - dp(46)) / (dp(12) * 1.3f)) + 1));
+        if (detail != null) wrap(Names.readable(detail), x + dp(12), y + dp(40), w - dp(24), dp(12), DIM, Math.max(1, (int) ((h - dp(46)) / (dp(12) * 1.3f)) + 1));
         hit(id, x, y, w, h);
     }
 

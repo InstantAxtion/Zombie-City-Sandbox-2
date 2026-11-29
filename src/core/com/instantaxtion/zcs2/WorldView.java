@@ -1570,7 +1570,7 @@ public final class WorldView {
             g.color(0xFFFF6060);
             g.strokeCircle(sx, sy, rad, 1.6f * dp);
             if (h.target >= 0) arrow(g, sx, sy, cam.toScreenX(h.tx), cam.toScreenY(h.ty), 0xC0FF7070, rad);
-            String hl = "Horde " + fmt(h.count);
+            String hl = fmt(h.count) + " zombies";
             float hw = g.textWidth(hl, 12 * dp, true) / 2 + 3 * dp;
             float lx = Math.max(Math.max(areaX0, 0) + hw, Math.min(Math.min(areaX1, cam.sw) - hw, sx));
             float ly = Math.max(Math.max(areaY0, 0) + 13 * dp, sy - rad - 5 * dp);

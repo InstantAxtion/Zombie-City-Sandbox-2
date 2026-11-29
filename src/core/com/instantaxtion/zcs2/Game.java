@@ -2122,15 +2122,14 @@ public final class Game {
         float clockW = Math.max(g.textWidth(w.clock(), ui.dp(Ui.L), true), lx - x);
         float statsX;
         if (landscape) {
-            ui.chip(x + clockW + ui.dp(10), (rowH - ui.dp(Ui.S) * 1.75f) / 2, Gov.LEVELS[lvl], Ui.S, MapPainter.alpha(lc, 0.25f), lc, true);
-            statsX = x + clockW + ui.dp(18) + g.textWidth(Gov.LEVELS[lvl], ui.dp(Ui.S), true) + ui.dp(12);
+            ui.chip(x + clockW + ui.dp(10), (rowH - ui.dp(Ui.S) * 1.75f) / 2, ALERT_PLAIN[lvl], Ui.S, MapPainter.alpha(lc, 0.25f), lc, true);
+            statsX = x + clockW + ui.dp(18) + g.textWidth(ALERT_PLAIN[lvl], ui.dp(Ui.S), true) + ui.dp(12);
             stats(g, statsX, rowH / 2, sx - ui.dp(10));
         } else {
             float room = sx - ui.dp(8) - lx;
             if (room > ui.dp(40)) {
                 // short of room, the short name rather than a cut one
-                String lv = Gov.LEVELS[lvl];
-                if (g.textWidth(lv, ui.dp(Ui.S), true) > room - ui.dp(12)) lv = new String[]{"Normal", "Advisory", "Emergency", "Martial law", "Mobilised"}[lvl];
+                String lv = ALERT_PLAIN[lvl];
                 lv = Ui.fit(g, lv, room - ui.dp(12), ui.dp(Ui.S), true);
                 ui.chip(lx, cy2 - ui.dp(Ui.S) * 1.25f, lv, Ui.S, MapPainter.alpha(lc, 0.25f), lc, true);
             }
@@ -2155,7 +2154,7 @@ public final class Game {
         String[][] rows = {
                 {"clock", w.clock(), "One hour passes every minute at 1x"},
                 {Icons.weather(w.weather.state), wn + " " + Math.round(w.weather.temperature()) + "°", "Weather: " + weff},
-                {"alert", "Alert: " + Gov.LEVELS[lvl], "How worried the government is (" + (lvl + 1) + " of " + Gov.LEVELS.length + ")"},
+                {"alert", "Alert: " + ALERT_PLAIN[lvl], "How worried the government is (" + (lvl + 1) + " of " + Gov.LEVELS.length + ")"},
                 {"people", WorldView.people(nums[0]), "People alive"},
                 {"dead", WorldView.people(nums[1]), "Zombies"},
                 {"police", fmt(nums[2]), "Police officers"},
@@ -2223,7 +2222,7 @@ public final class Game {
         String cue = null;
         int bg = 0xD0101318;
         if (w.strategic) {
-            cue = "▶▶ Fast-forward " + speedLabel();
+            cue = "▶▶ Fast-forward: " + speedWords();
             bg = 0xE0603010;
             // a warm edge round the map while time races
             g.color(0x50FF8A30);
@@ -2235,7 +2234,7 @@ public final class Game {
         if (cue == null) return bottom;
         float ts = ui.dp(Ui.S);
         // on a narrow screen the short form, rather than a cut one
-        if (w.strategic && g.textWidth(cue, ts, false) > stackX1 - stackX0 - ui.dp(16)) cue = "▶▶ " + speedLabel();
+        if (w.strategic && g.textWidth(cue, ts, false) > stackX1 - stackX0 - ui.dp(16)) cue = "▶▶ " + speedWords();
         String c = Ui.fit(g, cue, stackX1 - stackX0 - ui.dp(16), ts, false);
         float tw = g.textWidth(c, ts, false) + ui.dp(16), th = ui.dp(24);
         float x = (stackX0 + stackX1 - tw) / 2, y = bottom - th - ui.dp(6);
@@ -5184,7 +5183,7 @@ public final class Game {
             }
             case "curfew": Actions.curfew(w, !w.gov.curfew); return;
             case "n:alert":
-                if (w.gov.level >= Gov.LEVELS.length - 1) toast("Already at " + Gov.LEVELS[w.gov.level]);
+                if (w.gov.level >= Gov.LEVELS.length - 1) toast("Already at " + ALERT_PLAIN[w.gov.level]);
                 else Actions.level(w, w.gov.level + 1);
                 return;
             case "n:lower": if (w.gov.level > 0) Actions.level(w, w.gov.level - 1); return;
@@ -5885,6 +5884,20 @@ public final class Game {
     }
 
     /** The speed button's label: the speed chosen, or what the device really reaches when it falls short. */
+    /** The alert levels in plain words (Gov.LEVELS are the government's own names). */
+    static final String[] ALERT_PLAIN = {"All calm", "Warning", "Emergency", "Martial law", "Army called up"};
+
+    /** How fast time goes, in words: "8x", or "11 hours a second", "1 day a second". */
+    String speedWords() {
+        int want = SPEEDS[speedIdx];
+        float perSec = skipping || (achieved > 0 && achieved < want * 0.8f) ? achieved : want; // game minutes a second
+        if (perSec < 60) return Math.round(Math.max(1, perSec)) + "x speed";
+        float h = perSec / 60f;
+        if (h >= 23.5f) return "1 day a second";
+        long hr = Math.round(h);
+        return hr + (hr == 1 ? " hour a second" : " hours a second");
+    }
+
     String speedLabel() {
         if (skipping) return achieved > 0 ? "~" + Math.round(achieved) + "x" : "Skip";
         String name = SPEED_NAMES[speedIdx];

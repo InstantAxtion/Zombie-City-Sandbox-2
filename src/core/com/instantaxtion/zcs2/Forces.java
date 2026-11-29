@@ -1258,7 +1258,7 @@ public final class Forces extends Module {
                 g.strokeRect(x - hw - 4 * dp, y - hh - 4 * dp, hw * 2 + 8 * dp, hh * 2 + 8 * dp, 2 * dp);
             }
             if (cam.zoom > 0.05f && view.unitNames || f.player || view.selectedFormation == f) {
-                String lab = shortName(f) + "  " + f.strength();
+                String lab = shortName(f) + ": " + f.strength() + " troops";
                 float tw = g.textWidth(lab, 10 * dp, false), ly = y + hh + 17 * dp;
                 if (view.place(x - tw / 2, ly - 10 * dp, x + tw / 2, ly + 3 * dp) || view.selectedFormation == f)
                     view.label(g, lab, x, ly, 10, 0xFFF0F0F0, Gfx.ALIGN_CENTER, false);
