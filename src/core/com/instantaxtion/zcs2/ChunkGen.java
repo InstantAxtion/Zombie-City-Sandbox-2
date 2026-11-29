@@ -349,9 +349,9 @@ public final class ChunkGen {
         final int P = 72;
         long fs = seed ^ 0xF1E1D5L;
         // bands of parcels whose edges wander a little north and south, parcels of their own widths along each band
-        int j = bandShift(fs, tx), band = Math.floorDiv(ty + j, P);
+        int j = bandShift(fs, tx), band = floorDiv(ty + j, P);
         long bh = Rng.hash(fs, band, 0x77);
-        int pw = 56 + (int) ((bh >>> 4) % 48), sh = (int) ((bh >>> 12) % pw), px = Math.floorDiv(tx + sh, pw);
+        int pw = 56 + (int) ((bh >>> 4) % 48), sh = (int) ((bh >>> 12) % pw), px = floorDiv(tx + sh, pw);
         long ph = Rng.hash(fs, px, band);
         boolean vert = (ph & 1) != 0;
         int u0 = tx + sh - px * pw, v0 = ty + j - band * P;
@@ -362,18 +362,24 @@ public final class ChunkGen {
         int len = 15 + (int) ((rh >>> 3) % 32), off = (int) ((rh >>> 11) % len);
         int col = (u + off) / len;
         long fh = Rng.hash(rh, col, 0x55);
-        boolean bound = u0 == 0 || Math.floorDiv(ty - 1 + j, P) != band;
+        boolean bound = u0 == 0 || floorDiv(ty - 1 + j, P) != band;
         boolean edge = bound || (u + off) % len == 0 || v % depth == 0;
         return (fh & ~15L) | (edge ? F_EDGE : 0) | (bound ? F_BOUND : 0) | (vert ? F_ALONG_Y : 0);
     }
 
     /** A slow wander (tiles, about +-10) along x: smooth noise in one dimension from hashes 64 tiles apart. */
     private static int bandShift(long fs, int tx) {
-        int k = Math.floorDiv(tx, 64);
+        int k = floorDiv(tx, 64);
         float f = (tx - k * 64) / 64f;
         f = f * f * (3 - 2 * f);
         float a = Rng.unit(fs ^ 0xBA4DL, k, 0), b = Rng.unit(fs ^ 0xBA4DL, k + 1, 0);
         return (int) StrictMath.floor((a + (b - a) * f) * 20 - 10);
+    }
+
+    /** a / b rounded down (Math.floorDiv isn't on Android 5). */
+    private static int floorDiv(int a, int b) {
+        int q = a / b;
+        return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
     }
 
     static final long F_EDGE = 1, F_BOUND = 2, F_ALONG_Y = 4;

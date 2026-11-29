@@ -537,6 +537,19 @@ Every phase merges with `./test.sh` green and a working APK. National maps stay 
   - **Tests:** "country: a capital of a million..." on the Country map (capital 1.0-1.4M, three cities of 150-450k, 60+ police stations, rail, states, bases, every facility); the balance band on the State map (3,000 / 50,000 / 200,000 dead, 2 seeds, 20 days, 27 s); "sectors belong to the town" and "a small outbreak is put down and everything stands down" on the State map. Today's maps kept as regressions (the 2304 country, the 1536 band and sectors, golden). GOLDEN's save hashes re-recorded for content.ini's hold_city text (GOLDEN_STATE, the outcomes, unchanged); OLD_NATION re-recorded for the new downtown. A clear line in the think phase (`ArmedAI.clearLine`) now treats a page that isn't resident as blocked (the strict test caught it once the downtown changed). 131 tests, about 5 minutes on two cores (304 s; 215 s for 127 before).
   - **Left:** the remaining 200-300 ms steps (GC at -Xmx2g; formation orders' first routes); a national hold_city in the test suite (a 30-day campaign takes 2-4 minutes); NationGen itself is most of a new game's time.
 
+**The world's variety (after P10)**
+- As built: curving streets outside the downtowns (`Nation.organic`, the lattice bent by a smooth field and pruned
+  with a connectivity-keeping pass; chunks filled along their streets from a road distance that counts the
+  neighbouring chunks' roads, so seams agree), central stations with yards the lines run through, field parcels and
+  crops, farmsteads and roofs varied, curved roads, turning circles and pavements anti-aliased from the road shapes in
+  the street pictures; presets Islands, Archipelago (landmasses on the sector grid: no road or rail search crosses open
+  sea, ferries instead), Desert, Swamp and Frozen North (biome ground, palettes and weather); landmarks as content.ini
+  data; power lines with their state in `Infrastructure`. Measured (desktop, 2 cores, a busy machine): NationGen at
+  28,672 best of 2 1.45 s (1.40 s before), 35.9 MB measured (30.5 before); the road graph 165k junctions (118k before:
+  the bends), 17.8 MB; long routes two-level 11 ms (3 ms before, more junctions on the way); chunks p50 0.49 ms, p95
+  0.67 ms; a new game (ScaleProbe game, cold) 3.4 s against 2.6 s for the same build before on the same busy machine,
+  warm about 0.9 s. Every chunk test also runs on every preset (State map). OLD_NATION re-recorded.
+
 **P11 (optional). Retire `RegionGen`**: move the remaining 768/1024 tests to small `NationGen` maps.
 
 **Normal-day life (alongside P9b)**
