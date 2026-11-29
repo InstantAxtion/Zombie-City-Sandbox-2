@@ -316,7 +316,8 @@ final class BaseScreens {
         if (b.phase == Base.BUILD) {
             String from = "From the " + b.fromWhere() + (night ? ", at night" : "");
             g.color(night ? 0xFFB8C4FF : Ui.DIM);
-            g.text(Ui.fit(g, from, wd - pad * 2 - ui.dp(96), ui.dp(12), false), x + pad, y + ui.dp(76), ui.dp(12), Gfx.ALIGN_LEFT, false);
+            float fs = Ui.shrink(g, from, wd - pad * 2 - ui.dp(96), ui.dp(12), ui.dp(9.5f), false);
+            g.text(Ui.fit(g, from, wd - pad * 2 - ui.dp(96), fs, false), x + pad, y + ui.dp(76), fs, Gfx.ALIGN_LEFT, false);
             ui.bigButton("bo:start", x + wd - pad - ui.dp(92), y + ui.dp(60), ui.dp(92), ui.dp(22), "", 0xE0B03028);
             g.color(0xFFFFFFFF);
             g.text("Start now ▸", x + wd - pad - ui.dp(46), y + ui.dp(75), ui.dp(12), Gfx.ALIGN_CENTER, true);

@@ -44,15 +44,15 @@ public final class Base extends Module {
     public static final String[] SITE_IDS = {"town", "compound", "farm", "police", "mall", "prison", "island"};
     public static final String[] SITE_NAMES = {"Town square", "Compound", "Farm", "Police station", "Mall", "Prison", "Island"};
     static final int[] SITE_R = {170, 150, 150, 140, 180, 190, 160};
-    static final int[] SITE_SUPPLIES = {280, 240, 320, 165, 260, 290, 250};
+    static final int[] SITE_SUPPLIES = {400, 360, 440, 380, 400, 420, 370};
     /**
-     * How much bigger each place's waves are than the formula's: the strong places draw more of the dead (a police
-     * station's armoury and cells, a mall's walls), so every start lands near the same number of waves held. The
-     * extra grows from the fourth wave to the ninth, so the first nights are as gentle everywhere.
+     * How big each place's waves are against the formula's, so every start lands near the same number of waves held
+     * (the dead come at the walls and smash through them, so a ring holds the later waves only so long). The
+     * difference grows from the fourth wave to the ninth, so the first nights are as hard everywhere.
      */
-    static final float[] SITE_WAVE = {1f, 1f, 1f, 5.0f, 1.25f, 1f, 1f};
+    static final float[] SITE_WAVE = {0.65f, 0.65f, 0.55f, 0.7f, 0.6f, 0.6f, 0.65f};
 
-    /** Wave n's size at this place against the formula's. */
+    /** Wave n's size at this place against the formula's (BaseTests.main is the probe that set the numbers). */
     float siteWave(int n) {
         float extra = SITE_WAVE[Math.max(0, site)] - 1;
         return 1 + extra * Math.max(0, Math.min(1, (n - 3) / 6f));

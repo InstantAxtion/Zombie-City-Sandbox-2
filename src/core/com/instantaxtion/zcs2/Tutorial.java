@@ -566,9 +566,9 @@ final class Tutorial {
         float maxW = spot[2];
         // the text is measured at the very width it's drawn at, so the card is exactly as tall as its lines
         float textW = maxW - ui.dp(54), lh = ts * 1.3f, pad = ui.dp(8);
-        String line = Ui.fit(g, tipText, textW, ts, false);
         int lines = 1;
         if (g.textWidth(tipText, ts, false) > textW) lines = Math.min(3, Ui.lines(g, tipText, textW, ts));
+        String line = lines > 1 ? tipText : Ui.fit(g, tipText, textW, ts, false);
         float bw = lines > 1 ? maxW : Math.min(maxW, g.textWidth(line, ts, false) + ui.dp(54)), bh = pad * 2 + lines * lh;
         float x = spot[0] + (maxW - bw) / 2, y = spot[1];
         // the first line's baseline: centred in its line's height
@@ -583,5 +583,7 @@ final class Tutorial {
             g.text(line, x + ui.dp(44), base, ts, Gfx.ALIGN_LEFT, false);
         }
         ui.area("tut:tipx", x, y, bw, bh);
+        // no place note on the map under it
+        g0.keepHudArea(x, y, x + bw, y + bh);
     }
 }

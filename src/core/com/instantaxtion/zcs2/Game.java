@@ -833,6 +833,11 @@ public final class Game {
     private void toastLayout(Gfx g) {
         boolean onMap = screen == S_PLAY && w != null && !hideUi;
         float l = onMap ? freeL : 0, r = onMap ? freeR : g.width(), t = onMap ? freeT : 0, b = onMap ? freeB : g.height();
+        // (before the first layout the free area can be nothing: the screen's width then, never a word to a line)
+        if (r - l < ui.dp(160)) {
+            l = 0;
+            r = g.width();
+        }
         float ts = ui.dp(13.5f), maxW = Math.min(r - l - ui.dp(32), ui.dp(420));
         toastLines.clear();
         StringBuilder line = new StringBuilder();
@@ -1235,7 +1240,9 @@ public final class Game {
                 y += ui.dp(48);
                 String best = bestText(challengeCode());
                 g.color(best != null ? Ui.GOOD : 0xFF8A94A0);
-                g.text(Ui.fit(g, best != null ? best : "Challenge code " + challengeCode(), colW, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                String cc = best != null ? best : "Challenge code " + challengeCode();
+                float ccs = Ui.shrink(g, cc, colW, ui.dp(Ui.S), ui.dp(9), false);
+                g.text(Ui.fit(g, cc, colW, ccs, false), x, y + ui.dp(10), ccs, Gfx.ALIGN_LEFT, false);
                 y += ui.dp(20);
                 if (!land) {
                     ps = Math.min(colW, bottom - y);
@@ -1358,7 +1365,9 @@ public final class Game {
                 }
                 String best = bestText(challengeCode());
                 g.color(best != null ? Ui.GOOD : 0xFF8A94A0);
-                g.text(Ui.fit(g, best != null ? best : "Challenge code " + challengeCode(), colW, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                String cc = best != null ? best : "Challenge code " + challengeCode();
+                float ccs = Ui.shrink(g, cc, colW, ui.dp(Ui.S), ui.dp(9), false);
+                g.text(Ui.fit(g, cc, colW, ccs, false), x, y + ui.dp(10), ccs, Gfx.ALIGN_LEFT, false);
                 y += ui.dp(20);
                 if (!land) {
                     ps = Math.min(colW, bottom - y);
@@ -1944,7 +1953,8 @@ public final class Game {
         String st = Setup.stage;
         if (st != null && st.length() > 0) {
             g.color(Ui.DIM);
-            g.text(Ui.fit(g, st + "...", W - ui.dp(32), ui.dp(13), false), W / 2f, H / 2f + ui.dp(86), ui.dp(13), Gfx.ALIGN_CENTER, false);
+            float sts = Ui.shrink(g, st + "...", W - ui.dp(32), ui.dp(13), ui.dp(10), false);
+            g.text(Ui.fit(g, st + "...", W - ui.dp(32), sts, false), W / 2f, H / 2f + ui.dp(86), sts, Gfx.ALIGN_CENTER, false);
         }
         if (loadingT > 3) {
             g.color(Ui.DIM);
@@ -2512,6 +2522,8 @@ public final class Game {
      */
     float[] clearSpot(float wantW, float minW, float h) {
         float l0 = freeL + ui.dp(12), r0 = freeR - ui.dp(12), step = ui.dp(8);
+        // clear of the notice in the middle of the map too (a place's name, an order taken)
+        if (msg != null && msgT > 0 && toastY >= 0 && toastW > 0) keepHud(toastX - ui.dp(4), toastY - ui.dp(4), toastX + toastW + ui.dp(4), toastY + toastH + ui.dp(4));
         for (float y = freeT + ui.dp(8); y + h < freeB - ui.dp(60); y += step) {
             // the widest free stretch of this band, between the HUD's boxes that reach into it
             float bestL = 0, bestW = -1;
@@ -2947,10 +2959,19 @@ public final class Game {
         ui.panel(x0, y, x1 - x0, h);
         String what = strikeMode.equals("bridge") ? "Blow this bridge?" : strikeMode.equals("art") ? "Artillery here?" : "Air strike here?";
         String cost = w.stakes.costText(strikeMode.equals("bridge") ? Actions.BRIDGE : strikeMode.equals("art") ? Actions.ARTILLERY : Actions.STRIKE, null);
-        if (cost.length() > 0) what += " Costs " + cost + ".";
         g.color(Ui.TEXT);
-        float bw = ui.dp(84);
-        g.text(Ui.fit(g, what, x1 - x0 - bw * 2 - ui.dp(36), ui.dp(Ui.M), true), x0 + ui.dp(12), y + h / 2 + ui.dp(5), ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
+        float bw = ui.dp(84), tw = x1 - x0 - bw * 2 - ui.dp(36);
+        String one = cost.length() > 0 ? what + " Costs " + cost + "." : what;
+        if (cost.length() == 0 || g.textWidth(one, ui.dp(Ui.M), true) <= tw)
+            g.text(Ui.fit(g, one, tw, ui.dp(Ui.M), true), x0 + ui.dp(12), y + h / 2 + ui.dp(5), ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
+        else {
+            // the cost on a line of its own under the question, rather than cut short
+            g.text(Ui.fit(g, what, tw, ui.dp(Ui.M), true), x0 + ui.dp(12), y + h / 2 - ui.dp(3), ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
+            g.color(Ui.DIM);
+            float cs = ui.dp(Ui.S);
+            while (g.textWidth(cost, cs, false) > tw && cs > ui.dp(9)) cs -= ui.dp(0.25f);
+            g.text(Ui.fit(g, cost, tw, cs, false), x0 + ui.dp(12), y + h / 2 + ui.dp(14), cs, Gfx.ALIGN_LEFT, false);
+        }
         ui.bigButton("aim:go", x1 - bw * 2 - ui.dp(16), y + ui.dp(7), bw, h - ui.dp(14), "Fire", Ui.ACCENT);
         ui.button("aim:no", x1 - bw - ui.dp(8), y + ui.dp(7), bw, h - ui.dp(14), "Cancel", false, 13);
     }
@@ -3465,7 +3486,8 @@ public final class Game {
         String cap = paletteCaption();
         if (cap != null) {
             g.color(Ui.DIM);
-            g.text(Ui.fit(g, cap, W - ui.dp(20), ui.dp(Ui.S + 0.5f), false), ui.dp(10), py + ui.dp(14.5f), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, false);
+            float cs = Ui.shrink(g, cap, W - ui.dp(20), ui.dp(Ui.S + 0.5f), ui.dp(9), false);
+            g.text(Ui.fit(g, cap, W - ui.dp(20), cs, false), ui.dp(10), py + ui.dp(14.5f), cs, Gfx.ALIGN_LEFT, false);
         }
         float rh = ui.dp(PAL_ROW);
         java.util.List<String[]> wr = wrapped(rows, W - ui.dp(8));
@@ -4087,7 +4109,8 @@ public final class Game {
         g.color(Ui.TEXT);
         g.text(Ui.fit(g, title, pw - (tx - x) - pad - ui.dp(36), ui.dp(Ui.L + 1), true), tx, y + ui.dp(25), ui.dp(Ui.L + 1), Gfx.ALIGN_LEFT, true);
         g.color(Ui.DIM);
-        g.text(Ui.fit(g, sub, pw - (tx - x) - pad - ui.dp(36), ui.dp(12), false), tx, y + ui.dp(43), ui.dp(12), Gfx.ALIGN_LEFT, false);
+        float subS = Ui.shrink(g, sub, pw - (tx - x) - pad - ui.dp(36), ui.dp(12), ui.dp(10), false);
+        g.text(Ui.fit(g, sub, pw - (tx - x) - pad - ui.dp(36), subS, false), tx, y + ui.dp(43), subS, Gfx.ALIGN_LEFT, false);
         ui.button("i:close", x + pw - ui.dp(40), y + ui.dp(8), ui.dp(32), ui.dp(32), "✕", false, 13);
         float yy = y + ui.dp(60);
         // the bars
@@ -4173,6 +4196,7 @@ public final class Game {
         ui.button("tomenu", x + ui.dp(32) + bw * 2, y + ph - ui.dp(56), bw, ui.dp(40), "Menu", false, 13);
         bestBadge(g, x + pw / 2, y);
         modal(y, y + ph);
+        keepHud(x, y - ui.dp(16), x + pw, y + ph); // (no place note on the map showing round or through it)
     }
 
     /** "Personal best" on the end card's top edge, when this game set one. */
@@ -4448,6 +4472,7 @@ public final class Game {
         ui.button("tomenu", x + m + (b3 + ui.dp(8)) * 2, by, b3, ui.dp(40), "Menu", false, 13);
         bestBadge(g, x + pw / 2, y);
         modal(y, y + ph);
+        keepHud(x, y - ui.dp(16), x + pw, y + ph);
     }
 
     // ------------------------------------------------------------------ survival: the person's HUD
@@ -5320,7 +5345,12 @@ public final class Game {
             saved = w.livingCivilians();
             lost = losses();
         }
-        float sh = ui.dp(150);
+        // where and when, and the start and the role: one line, or two when one would be cut
+        float subW = cw - ui.dp(32) - (grade != null ? ui.dp(64) : 0);
+        String sub1 = w.r.name + ", " + w.clock(), sub2 = (w.scenario != null ? w.scenario.name + " · " : "") + w.roles.label();
+        boolean twoSub = g.textWidth(sub1 + ", " + sub2, ui.dp(Ui.S), false) > subW;
+        float subH = twoSub ? ui.dp(16) : 0;
+        float sh = ui.dp(150) + subH;
         g.fillRoundRect(m, y, cw, sh, ui.dp(12));
         g.color(resCol);
         g.fillRoundRect(m, y, ui.dp(5), sh, ui.dp(2));
@@ -5328,8 +5358,10 @@ public final class Game {
         g.color(resCol);
         g.text(Ui.fit(g, result, cw - ui.dp(32) - gw, ui.dp(Ui.XL), true), m + ui.dp(16), y + ui.dp(30), ui.dp(Ui.XL), Gfx.ALIGN_LEFT, true);
         g.color(Ui.DIM);
-        g.text(Ui.fit(g, w.r.name + ", " + w.clock() + (w.scenario != null ? ", " + w.scenario.name : "") + " · " + w.roles.label(), cw - ui.dp(32) - gw, ui.dp(Ui.S), false),
-                m + ui.dp(16), y + ui.dp(50), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+        if (twoSub) {
+            g.text(Ui.fit(g, sub1, subW, ui.dp(Ui.S), false), m + ui.dp(16), y + ui.dp(50), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+            g.text(Ui.fit(g, sub2, subW, ui.dp(Ui.S), false), m + ui.dp(16), y + ui.dp(50) + subH, ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+        } else g.text(sub1 + ", " + sub2, m + ui.dp(16), y + ui.dp(50), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
         if (grade != null) {
             float gcx = m + cw - ui.dp(40), gcy = y + ui.dp(36);
             g.color(MapPainter.alpha(gradeCol, 0.2f));
@@ -5338,7 +5370,7 @@ public final class Game {
             g.strokeCircle(gcx, gcy, ui.dp(24), ui.dp(2));
             g.text(grade, gcx, gcy + ui.dp(10), ui.dp(26), Gfx.ALIGN_CENTER, true);
         }
-        float ty = y + ui.dp(70), tg = ui.dp(6), tw = (cw - ui.dp(24) - tg * 3) / 4;
+        float ty = y + ui.dp(70) + subH, tg = ui.dp(6), tw = (cw - ui.dp(24) - tg * 3) / 4;
         String fourth = w.base.enabled ? w.base.wavesHeld + "" : fmt(s.zombieKills);
         String fourthName = w.base.enabled ? "waves held" : "zombies down";
         tile(g, m + ui.dp(12), ty, tw, "" + w.day(), w.day() == 1 ? "day" : "days", Ui.TEXT);

@@ -112,8 +112,60 @@ public final class Flow implements ActiveSet.Paged {
         return cur;
     }
 
+    /**
+     * Hold the base, in a wave: the walls, barricades and gates round the base let the scent through, dearer the
+     * stronger they are, so the dead come at the nearest of them on the way to the defenders and smash through
+     * instead of milling outside (the box in navigation cells; bx1 < bx0 when there's none).
+     */
+    private int bx0, by0, bx1 = -1, by1;
+    private int[][] blev;
+    private int[] bcnt;
+
+    private void siegeBox(World wd) {
+        bx1 = -1;
+        Base b = wd.base;
+        if (b == null || !b.enabled || b.phase != Base.WAVE) return;
+        float cs = Tile.SIZE * Region.NAV, rr = b.radius * 1.5f + 96;
+        bx0 = Math.max(0, (int) ((b.cx - rr) / cs));
+        by0 = Math.max(0, (int) ((b.cy - rr) / cs));
+        bx1 = Math.min(w - 1, (int) ((b.cx + rr) / cs));
+        by1 = Math.min(h - 1, (int) ((b.cy + rr) / cs));
+    }
+
+    /** How many levels dearer a blocked cell is to go through (a wall to smash), or 0 if it can't be. */
+    private int breachCost(int cx, int cy) {
+        if (cx < bx0 || cx > bx1 || cy < by0 || cy > by1) return 0;
+        int cost = 0;
+        for (int dy = 0; dy < Region.NAV; dy++)
+            for (int dx = 0; dx < Region.NAV; dx++) {
+                int t = r.t(cx * Region.NAV + dx, cy * Region.NAV + dy);
+                if (Tile.walkable(t)) continue;
+                if (!Tile.smashable(t)) return 0;
+                cost = Math.max(cost, t == Tile.WALL ? 8 : 4);
+            }
+        return cost;
+    }
+
+    /** A blocked neighbour (cx, cy) of a cell at level d: through a wall it may be, at a cost. */
+    private void breach(int cx, int cy, int d) {
+        if (bx1 < 0) return;
+        int k = breachCost(cx, cy);
+        if (k == 0 || d + 1 + k > MAXD) return;
+        int ni = index(cx, cy);
+        if (ni < 0) return;
+        add(blev, bcnt, d + 1 + k, cx, cy);
+    }
+
     public void build(World wd) {
         nextStamp();
+        siegeBox(wd);
+        if (bx1 >= 0) {
+            if (blev == null) {
+                blev = new int[MAXD + 1][];
+                bcnt = new int[MAXD + 1];
+            }
+            Arrays.fill(bcnt, 0);
+        }
         Ents e = wd.e;
         // sources by starting distance: the living at 0, noises further out the quieter they are
         int[][] levels = new int[MAXD + 1][];
@@ -145,6 +197,18 @@ public final class Flow implements ActiveSet.Paged {
                 if (qn == q.length) q = Arrays.copyOf(q, qn * 2);
                 q[qn++] = c;
             }
+            if (bx1 >= 0) {
+                // walls reached at a cost (blocked cells: no navigation check)
+                int[] bs = blev[d];
+                for (int k = 0; k < bcnt[d]; k++) {
+                    int c = bs[k];
+                    if (stamp[c] == cur && dist[c] <= d) continue;
+                    stamp[c] = cur;
+                    dist[c] = (short) d;
+                    if (qn == q.length) q = Arrays.copyOf(q, qn * 2);
+                    q[qn++] = c;
+                }
+            }
             if (d == MAXD) break;
             short d1 = (short) (d + 1);
             int qn2 = 0;
@@ -154,6 +218,13 @@ public final class Flow implements ActiveSet.Paged {
                 searched++;
                 int l = c & 1023, lx = l & 31, ly = l >> 5;
                 byte[] nv = navS[c >>> 10];
+                if (bx1 >= 0) {
+                    int s = c >>> 10, cx = sx0[s] + lx, cy = sy0[s] + ly;
+                    if (cx > 0 && navG(cx - 1, cy) == 0) breach(cx - 1, cy, d);
+                    if (cx < w - 1 && navG(cx + 1, cy) == 0) breach(cx + 1, cy, d);
+                    if (cy > 0 && navG(cx, cy - 1) == 0) breach(cx, cy - 1, d);
+                    if (cy < h - 1 && navG(cx, cy + 1) == 0) breach(cx, cy + 1, d);
+                }
                 if (lx > 0 && lx < 31 && ly > 0 && ly < 31) {
                     // all eight neighbours on this page
                     for (int dy = -1; dy <= 1; dy++)

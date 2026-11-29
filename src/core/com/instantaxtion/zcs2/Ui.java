@@ -141,9 +141,23 @@ public final class Ui {
     }
 
     /** The text cut to a width with an ellipsis (allocates only when it has to cut). */
+    /** The largest size from size down to min at which s fits in maxW (min if it never does). */
+    public static float shrink(Gfx g, String s, float maxW, float size, float min, boolean bold) {
+        float w = g.textWidth(s, size, bold);
+        return w <= maxW ? size : Math.max(min, size * maxW / w * 0.97f); // (a little under: widths aren't quite in proportion)
+    }
+
+    /** Every text cut short since this was set (UiShot's truncation scan), or null. */
+    static java.util.Set<String> cuts;
+
     public static String fit(Gfx g, String s, float maxW, float size, boolean bold) {
         if (s == null) return "";
         if (g.textWidth(s, size, bold) <= maxW) return s;
+        if (cuts != null) {
+            StackTraceElement[] st = new Throwable().getStackTrace();
+            StackTraceElement c = st[st.length > 2 && st[1].getMethodName().equals("label") ? 2 : 1];
+            cuts.add(s + "   <- " + c.getFileName() + ":" + c.getLineNumber());
+        }
         int lo = 0, hi = s.length();
         while (lo < hi) {
             int mid = (lo + hi + 1) / 2;
@@ -184,6 +198,9 @@ public final class Ui {
             // under its icon a name may go a little under the body size to stay whole (ten tools on a narrow phone)
             float ts = dp(S);
             while (g.textWidth(label, ts, false) > w - dp(1) && ts > dp(9)) ts -= dp(0.25f);
+            // and on the narrowest, just small enough to stay whole
+            float lw = g.textWidth(label, ts, false);
+            if (lw > w - dp(1)) ts = Math.max(dp(7.5f), ts * (w - dp(1)) / lw * 0.97f);
             g.color(col);
             g.text(fit(g, label, w - dp(1), ts, false), x + w / 2, y + h - dp(7), ts, Gfx.ALIGN_CENTER, false);
         }
@@ -214,12 +231,45 @@ public final class Ui {
             g.fillRect(x + dp(6), y + h - dp(1), w - dp(12), dp(1));
         }
         g.color(TEXT);
-        // never smaller than the small size: a long label is shortened instead
+        // never smaller than the small size: a long label goes over two lines instead
         float ts = dp(Math.max(textDp, S));
         while (g.textWidth(label, ts, true) > w - dp(10) && ts > dp(S) + 0.5f) ts = Math.max(dp(S), ts * 0.92f);
-        g.text(fit(g, label, w - dp(8), ts, true), x + w / 2, y + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_CENTER, true);
+        label(x, y, w, h, label, ts, !on);
         nextLabel = label;
         hit(id, x, y, w, h);
+    }
+
+    /** A button's label, ts big: one line if it fits, else two (never cut while two fit). */
+    private void label(float x, float y, float w, float h, String label, float ts, boolean dimCost) {
+        String[] two = g.textWidth(label, ts, true) > w - dp(8) ? twoLines(g, label, w - dp(8), ts) : null;
+        if (two != null && h >= ts * 2.3f) {
+            // too long for one line: two, never cut (a cost in brackets goes underneath, smaller)
+            boolean cost = label.endsWith(")") && two[1].startsWith("(");
+            float ts2 = cost ? dp(S) * 0.92f : ts, gap = ts * 0.2f, top = y + (h - ts - ts2 - gap) / 2;
+            g.text(fit(g, two[0], w - dp(8), ts, true), x + w / 2, top + ts * 0.86f, ts, Gfx.ALIGN_CENTER, true);
+            if (cost && dimCost) g.color(DIM);
+            g.text(fit(g, cost ? two[1].substring(1, two[1].length() - 1) : two[1], w - dp(8), ts2, !cost), x + w / 2,
+                    top + ts + gap + ts2 * 0.86f, ts2, Gfx.ALIGN_CENTER, !cost);
+        } else g.text(fit(g, label, w - dp(8), ts, true), x + w / 2, y + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_CENTER, true);
+    }
+
+    /**
+     * A button's label over two lines: at a cost in brackets if it has one, else at the space that best balances
+     * the lines (null if it has no space to break at).
+     */
+    static String[] twoLines(Gfx g, String label, float maxW, float ts) {
+        int b = label.endsWith(")") ? label.lastIndexOf(" (") : -1;
+        if (b > 0) return new String[]{label.substring(0, b), label.substring(b + 1)};
+        int best = -1;
+        float bestW = Float.MAX_VALUE;
+        for (int k = label.indexOf(' '); k > 0; k = label.indexOf(' ', k + 1)) {
+            float m = Math.max(g.textWidth(label.substring(0, k), ts, true), g.textWidth(label.substring(k + 1), ts, true));
+            if (m < bestW) {
+                bestW = m;
+                best = k;
+            }
+        }
+        return best < 0 ? null : new String[]{label.substring(0, best), label.substring(best + 1)};
     }
 
     /** A dropdown: the value chosen now and a down arrow; a tap opens the list of every choice (Game.openPick). */
@@ -256,7 +306,8 @@ public final class Ui {
         g.fillRoundRect(x, y, w, h, dp(8));
         g.color(0xFF5E6874);
         float ts = dp(Math.max(textDp, S));
-        g.text(fit(g, label, w - dp(8), ts, true), x + w / 2, y + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_CENTER, true);
+        while (g.textWidth(label, ts, true) > w - dp(10) && ts > dp(S) + 0.5f) ts = Math.max(dp(S), ts * 0.92f);
+        label(x, y, w, h, label, ts, false);
         block(x, y, w, h);
     }
 

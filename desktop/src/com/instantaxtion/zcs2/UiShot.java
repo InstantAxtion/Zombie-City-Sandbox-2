@@ -22,6 +22,16 @@ public final class UiShot {
         H = a.length > 2 ? Integer.parseInt(a[2]) : 1170;
         float density = a.length > 3 ? Float.parseFloat(a[3]) : 1.5f;
         new File(out).mkdirs();
+        if (System.getProperty("uishot.cuts") != null) {
+            // the truncation scan: every text cut short with an ellipsis, listed at the end
+            final java.util.Set<String> cuts = java.util.Collections.synchronizedSet(new java.util.TreeSet<String>());
+            Ui.cuts = cuts;
+            Runtime.getRuntime().addShutdownHook(new Thread() {
+                public void run() {
+                    for (String c : cuts) System.out.println("CUT " + c);
+                }
+            });
+        }
         File dir = new File("build/uishot-data");
         deleteAll(dir);
         if (a.length > 4 && (a[4].equals("tutorial") || a[4].equals("clip"))) {
@@ -871,6 +881,12 @@ public final class UiShot {
         shot("s04-scorecard");
         tap("scorecard");
         frames(1);
+        // a town's sheet: its actions with their costs
+        game.inspSettle = Math.max(0, game.w.roles.target);
+        frames(3);
+        shot("s04b-town-sheet");
+        game.closeInspector();
+        frames(1);
         // out of air strikes: the order is refused, with a flash and a note
         game.w.stakes.strikes = 0;
         tap("tool:strike");
@@ -1531,10 +1547,10 @@ public final class UiShot {
 
     /** Hold the base: the setup, the tips, the build phase, a night wave, repairs, the orders, the end and the report. */
     static void baseShots(String code) throws Exception {
-        tap("new");
+        tapAny("new");
         frames(2);
         if (code != null) game.applyCode(code);
-        tap("mode:3");
+        tapAny("mode:3");
         frames(2);
         long t0 = System.currentTimeMillis();
         while (System.currentTimeMillis() - t0 < 15000 && game.previewRegion() == null) { frames(1); Thread.sleep(50); }
@@ -1542,7 +1558,7 @@ public final class UiShot {
         shot("b01-setup");
         game.ngScenario = 4;
         frames(2);
-        tap("bs:2");
+        tapAny("bs:2");
         frames(2);
         float[] pv = game.ui.find("bpick");
         if (pv != null) {
@@ -1551,28 +1567,28 @@ public final class UiShot {
         }
         frames(2);
         shot("b02-setup-pick-anywhere");
-        tap("scen:0");
+        tapAny("scen:0");
         frames(1);
         game.pf.setPref("basetips", "");
-        tap("start");
+        tapAny("start");
         waitPlay();
         game.speedIdx = 0;
         frames(20);
         shot("b03-first-tip");
         for (int k = 0; k < 4; k++) {
-            tap("bt:next");
+            tapAny("bt:next");
             frames(2);
             if (k == 1) shot("b04-tip-arrows");
         }
-        tap("bt:next");
+        tapAny("bt:next");
         frames(2);
         World w = game.w;
         Base b = w.base;
         // a reasonable start, then the build tool with the MG picked
         BaseTests.bot(w, true);
-        tap("tool:build");
+        tapAny("tool:build");
         frames(2);
-        tap("bb:5");
+        tapAny("bb:5");
         frames(30);
         shot("b05-build-phase");
         // waves until one comes at night: the camera on the base
@@ -1591,7 +1607,7 @@ public final class UiShot {
         game.cam.cx = b.cx;
         game.cam.cy = b.cy;
         game.cam.zoom = 0.55f;
-        tap("tool:look");
+        tapAny("tool:look");
         frames(30);
         shot("b06-night-wave");
         // to the wave's end, then the repairs
@@ -1600,14 +1616,14 @@ public final class UiShot {
             Tests.camOver(w, b.cx, b.cy);
             w.step();
         }
-        tap("tool:build");
+        tapAny("tool:build");
         frames(20);
         shot("b07-repair");
         if (b.repairCost() > 0 && b.supplies < b.repairCost()) b.supplies = b.repairCost() + 20;
-        if (game.ui.find("bo:repair") != null) tap("bo:repair");
+        if (game.ui.find("bo:repair") != null) tapAny("bo:repair");
         frames(20);
         shot("b08-repaired");
-        tap("tool:orders");
+        tapAny("tool:orders");
         frames(10);
         shot("b09-orders");
         // the end: this wave is the last
@@ -1620,11 +1636,23 @@ public final class UiShot {
         }
         frames(20);
         shot("b10-end");
-        tap("report");
+        tapAny("report");
         frames(4);
         shot("b11-report");
         System.out.println("ok");
         System.exit(0);
+    }
+
+    /** A tap, or the button's action when it is scrolled out of view (the base's palettes on some screens). */
+    static void tapAny(String id) {
+        if (game.ui.find(id) == null && game.reveal(id)) frames(1);
+        float[] p = game.ui.find(id);
+        if (p == null) {
+            game.onButton(id);
+            return;
+        }
+        game.touch(Game.DOWN, 0, p[0], p[1]);
+        game.touch(Game.UP, 0, p[0], p[1]);
     }
 
     static void waitPlay() throws Exception {

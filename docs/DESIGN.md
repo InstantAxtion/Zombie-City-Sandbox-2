@@ -397,7 +397,14 @@ them. The player is the Base commander (`Roles.BASE`): Build, Orders, Look, Map.
 
 Balance (BaseTests.main: a bot that builds a ring with walls facing the waves, sandbags, wire, then an MG, a
 tower, a generator and lights, crates; repairs, takes in, arms and scavenges; the 1024 test map, normal, two
-seeds each, capped at 16): farm 11 and 10 waves, prison 8 and 10, mall 12 and 16, police station 16 and 16.
+seeds each, capped at 16): normal police station 11, 5 and 12 waves, farm 8, 10 and 8, mall 10, 9 and 9, prison 10,
+9 and 7; easy 8-15, hard 1-10. Each place's waves are scaled (`Base.SITE_WAVE`, from the fourth wave to the ninth)
+and its supplies set so the starts land near ten.
+
+In a wave the dead come at the walls rather than milling outside them: `Flow` lets the scent of the defenders
+through the walls, barricades and gates round the base (a wall costs 8 cells of distance, a barricade or gate 4),
+so the field runs downhill to the nearest of them on the way in, and the dead pressing on it smash it (`Undead`).
+Only in a base's wave, near the base: everywhere else walls block the scent as before.
 
 ## Director mode: replays are exact
 
