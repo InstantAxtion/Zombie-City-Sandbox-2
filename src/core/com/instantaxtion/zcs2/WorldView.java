@@ -262,6 +262,11 @@ public final class WorldView {
             return;
         }
         time += dt;
+        frameDt = dt;
+        if (w.fires != null) {
+            windX = (float) Math.cos(w.fires.wind);
+            windY = (float) Math.sin(w.fires.wind);
+        }
         dp = cam.dp;
         map.refresh();
         float z = cam.zoom;
@@ -1355,10 +1360,46 @@ public final class WorldView {
     private static final int[] CAR_COLORS = {0xFFE8E8E6, 0xFFB8BCC2, 0xFF2B2D31, 0xFF8C9096, 0xFFF4F4F2, 0xFF1F3A5F, 0xFF7A1E22,
             0xFF4A4E54, 0xFFD9D4C7, 0xFF2E5E3A, 0xFFC23B22, 0xFF3D6FA8, 0xFFE0B13A, 0xFF5B3A29, 0xFF16181B, 0xFFA7ADB3};
 
+    private final VehicleArt art = new VehicleArt();
+    /** Per vehicle slot, for drawing only: the uid it was drawn for, its drawn heading and turret, how far it rolled. */
+    private int[] vdUid = new int[0];
+    private float[] vdHead = new float[0], vdTur = new float[0], vdTread = new float[0], vdX = new float[0], vdY = new float[0];
+    private int[] styleOf;
+    private int k9Squad = -2, trafficSquad = -2;
+    private float frameDt, windX, windY;
+
+    private static float angleTo(float from, float to, float k) {
+        float d = to - from;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return from + d * k;
+    }
+
     private void vehicles(Gfx g, Camera cam, float x0, float y0, float x1, float y1, boolean air) {
         Vehicles v = w.veh;
         float z = cam.zoom;
         boolean night = w.daylight() < 0.6f;
+        art.time = time;
+        art.night = night;
+        if (styleOf == null) {
+            styleOf = new int[w.c.vtypes.size()];
+            for (int k = 0; k < styleOf.length; k++) styleOf[k] = VehicleArt.style(w.c.vtypes.get(k).id);
+            for (int k = 0; k < w.c.squads.size(); k++) {
+                String id = w.c.squads.get(k).id;
+                if (id.equals("k9")) k9Squad = k;
+                if (id.equals("traffic")) trafficSquad = k;
+            }
+        }
+        if (vdUid.length < v.top) {
+            int n = Math.max(v.top, 64);
+            vdUid = java.util.Arrays.copyOf(vdUid, n);
+            vdHead = java.util.Arrays.copyOf(vdHead, n);
+            vdTur = java.util.Arrays.copyOf(vdTur, n);
+            vdTread = java.util.Arrays.copyOf(vdTread, n);
+            vdX = java.util.Arrays.copyOf(vdX, n);
+            vdY = java.util.Arrays.copyOf(vdY, n);
+        }
+        float ease = Math.min(1, frameDt * 9), turnEase = Math.min(1, frameDt * 4);
         for (int i = 0; i < v.top; i++) {
             if (v.state[i] == Vehicles.V_NONE) continue;
             Content.VType t = v.type(i);
@@ -1366,88 +1407,77 @@ public final class WorldView {
             if (inAir != air) continue;
             float x = v.x[i], y = v.y[i];
             if (x < x0 - 200 || x > x1 + 200 || y < y0 - 200 || y > y1 + 200) continue;
+            // smooth turning, turret slew and the tracks' roll, per slot
+            if (vdUid[i] != v.uid[i]) {
+                vdUid[i] = v.uid[i];
+                vdHead[i] = v.head[i];
+                vdTur[i] = 0;
+                vdTread[i] = 0;
+                vdX[i] = x;
+                vdY[i] = y;
+            }
+            vdHead[i] = angleTo(vdHead[i], v.head[i], ease);
+            float head = vdHead[i];
+            float hx = (float) Math.cos(head), hy = (float) Math.sin(head);
+            vdTread[i] += (x - vdX[i]) * hx + (y - vdY[i]) * hy;
+            vdX[i] = x;
+            vdY[i] = y;
+            boolean aiming = t.weapon != null && w.time - v.aimT[i] < 4;
+            vdTur[i] = angleTo(vdTur[i], aiming ? v.aim[i] - head : 0, turnEase);
             float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
+            boolean wreck = v.state[i] == Vehicles.V_WRECK;
+            int style = styleOf[t.index], variant = VehicleArt.V_PLAIN;
+            int col = t.color;
+            float lf = 1, wf = 1;
+            if (v.role[i] == Vehicles.R_LIFE && style == VehicleArt.SEDAN) {
+                // the city's own cars: each its own colour and body
+                col = CAR_COLORS[(v.uid[i] * 7 + (v.uid[i] >> 3)) % CAR_COLORS.length];
+                style = VehicleArt.civStyle(v.uid[i]);
+                lf = VehicleArt.lengthOf(style);
+                wf = VehicleArt.widthOf(style);
+            }
+            if (style == VehicleArt.PATROL && v.squad[i] >= 0) {
+                Squads.Squad sq = w.sq.get(v.squad[i]);
+                if (sq != null && sq.template >= 0)
+                    variant = sq.template == k9Squad ? VehicleArt.V_K9 : sq.template == trafficSquad ? VehicleArt.V_TRAFFIC : variant;
+            }
             // never smaller than a few dp: a car reads as a car
             float k = Math.max(z, 9 * dp / Math.max(10, t.length));
-            float L = t.length * k, W = t.width * k;
-            boolean wreck = v.state[i] == Vehicles.V_WRECK;
-            int col = wreck ? 0xFF2A2624 : t.color;
-            // the city's own cars: each its own colour
-            if (!wreck && v.role[i] == Vehicles.R_LIFE && "car".equals(t.id)) col = CAR_COLORS[(v.uid[i] * 7 + (v.uid[i] >> 3)) % CAR_COLORS.length];
+            float L = t.length * k * lf, W = t.width * k * wf;
+            boolean detail = L >= 18;
             float lift = inAir ? v.alt[i] * 26 * k : 0;
-            if (inAir) {
-                // shadow on the ground, the aircraft above it
+            if (inAir || detail) {
+                // the shadow: on the ground under it, or offset by an aircraft's height
                 g.save();
-                g.translate(sx + lift, sy + lift * 1.3f);
-                g.rotate(v.head[i]);
-                g.color(0x50000000);
-                g.fillRect(-L / 2, -W / 4, L, W / 2);
+                g.translate(sx + (inAir ? lift : L * 0.05f + 1), sy + (inAir ? lift * 1.3f : L * 0.08f + 1));
+                g.rotate(head);
+                art.shadow(g, shadow, style, L, W);
                 g.restore();
             }
-            if (night && !wreck && !inAir && v.state[i] == Vehicles.V_DRIVE) {
+            boolean lit = night && !wreck && !inAir;
+            if (lit && v.state[i] == Vehicles.V_DRIVE) {
                 // headlights on the road ahead
-                float hx = (float) Math.cos(v.head[i]), hy = (float) Math.sin(v.head[i]);
                 glow(g, glowWarm, sx + hx * L * 1.3f, sy + hy * L * 1.3f, L * 1.9f, 0.55f);
+                glow(g, glowWhite, sx + hx * L * 0.75f, sy + hy * L * 0.75f, W * 1.6f, 0.45f);
+            }
+            if (inAir && night && style == VehicleArt.HELI) {
+                // the police helicopter's searchlight on the ground
+                glow(g, glowWhite, sx + lift + hx * L * 0.6f, sy + lift * 1.3f + hy * L * 0.6f, L * 1.4f, 0.5f);
             }
             g.save();
             g.translate(sx, sy);
-            g.rotate(v.head[i]);
-            if (!inAir) {
-                g.color(0x50000000);
-                g.fillRoundRect(-L / 2 + 2 * k, -W / 2 + 3 * k, L, W, 3 * k);
-            }
-            if (t.flies && t.weapon != null && t.speed > 400) {
-                // a jet: a dart
-                poly[0] = L / 2; poly[1] = 0; poly[2] = -L / 2; poly[3] = -W / 2; poly[4] = -L / 3; poly[5] = 0; poly[6] = -L / 2; poly[7] = W / 2;
-                g.color(col);
-                g.fillPoly(poly, 4);
-            } else if (t.flies) {
-                g.color(col);
-                g.fillRoundRect(-L / 2.4f, -W / 5, L / 1.3f, W / 2.5f, W / 5);
-                g.fillRect(-L / 2, -1.5f * k, L / 2, 3 * k);
-                // rotor
-                g.color(0x90202020);
-                float ra = time * 30;
-                for (int q = 0; q < 2; q++) {
-                    float ax = (float) Math.cos(ra + q * 1.57f) * W * 0.6f, ay = (float) Math.sin(ra + q * 1.57f) * W * 0.6f;
-                    g.line(-ax, -ay, ax, ay, 1.5f * k);
-                }
-            } else {
-                g.color(0xFF141414);
-                g.fillRoundRect(-L / 2 - 0.8f * dp * 0.5f, -W / 2 - 0.4f * dp, L + 0.8f * dp, W + 0.8f * dp, 3 * k);
-                g.color(col);
-                g.fillRoundRect(-L / 2, -W / 2, L, W, 3 * k);
-                g.color(MapPainter.shade(col, 0.72f));
-                g.fillRect(-L * 0.12f, -W / 2 + 1.5f * k, L * 0.38f, W - 3 * k); // cab / roof
-                g.color(0x60B0C8E0);
-                g.fillRect(L * 0.18f, -W / 2 + 1.8f * k, L * 0.1f, W - 3.6f * k); // windscreen
-                if (t.stripe != 0 && !wreck) {
-                    g.color(t.stripe);
-                    g.fillRect(-L / 2, -1.2f * k, L, 2.4f * k);
-                }
-                if (t.weapon != null && !wreck) {
-                    // turret and barrel
-                    g.color(MapPainter.shade(col, 0.7f));
-                    g.fillCircle(0, 0, W * 0.32f);
-                    g.color(0xFF222222);
-                    g.line(0, 0, L * (t.tracked ? 0.75f : 0.45f), 0, (t.tracked ? 2.4f : 1.4f) * k);
-                }
-                if (v.siren[i] && !wreck) {
-                    boolean on = ((int) (time * 6) & 1) == 0;
-                    g.color(on ? 0xFFFF3030 : 0xFF3050FF);
-                    g.fillRect(-2 * k, -W / 2 + 1, 3 * k, W / 2 - 1);
-                    g.color(on ? 0xFF3050FF : 0xFFFF3030);
-                    g.fillRect(-2 * k, 0, 3 * k, W / 2 - 1);
-                }
-                if (wreck) {
-                    g.color(0x80000000);
-                    g.fillCircle(L * 0.1f, 0, W * 0.35f);
-                }
-            }
+            g.rotate(head);
+            art.draw(g, style, variant, col, t.stripe, L, W, wreck, v.siren[i] && !wreck, vdTur[i], vdTread[i] * k, detail);
             g.restore();
+            if (lit) {
+                // tail lights, brighter as it stands (the brakes)
+                float r = v.state[i] == Vehicles.V_DRIVE && v.spd[i] > 5 ? 0.35f : 0.6f;
+                glow(g, glowRed, sx - hx * L * 0.52f, sy - hy * L * 0.52f, W * 1.3f, r);
+            }
             if (v.siren[i] && !wreck) {
                 boolean on = ((int) (time * 6) & 1) == 0;
-                glow(g, on ? glowRed : glowBlue, sx, sy, Math.max(L * 2.2f, 22 * dp), night ? 0.9f : 0.5f);
+                float side = on ? 1 : -1;
+                glow(g, on ? glowRed : glowBlue, sx - hy * W * 0.3f * side, sy + hx * W * 0.3f * side, Math.max(L * 2.2f, 22 * dp), night ? 0.9f : 0.45f);
             }
             if (i == inspectVehicle) {
                 g.color(0xFFFFFFFF);
@@ -1455,7 +1485,12 @@ public final class WorldView {
             }
             if (!wreck && z > 0.5f && v.hp[i] < t.hp * 0.5f) {
                 float ph = (time * 0.8f + i * 0.37f) % 1f;
-                glow(g, smoke, sx + ph * 10 * k, sy - ph * 30 * k, (8 + ph * 18) * k, (1 - ph) * 0.8f);
+                glow(g, smoke, sx + windX * ph * 24 * k, sy - ph * 24 * k + windY * ph * 24 * k, (8 + ph * 18) * k, (1 - ph) * 0.8f);
+            }
+            if (wreck && z > 0.4f && effects > 0 && (v.uid[i] & 1) == 0) {
+                // a wreck smoulders
+                float ph = (time * 0.35f + i * 0.21f) % 1f;
+                glow(g, smoke, sx + windX * ph * 40 * k, sy - ph * 26 * k + windY * ph * 40 * k, (6 + ph * 20) * k, (1 - ph) * 0.5f);
             }
         }
     }

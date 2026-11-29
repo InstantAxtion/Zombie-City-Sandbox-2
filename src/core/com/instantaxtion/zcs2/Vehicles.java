@@ -30,6 +30,8 @@ public final class Vehicles implements ActiveSet.Paged {
             cargo = new int[64], uid = new int[64], target = new int[64];
     public int[][] route = new int[64][], crew = new int[64][];
     public boolean[] siren = new boolean[64], returning = new boolean[64];
+    /** Where each vehicle's gun last pointed (radians, world) and when (World.time): for drawing turrets only, not saved. */
+    public float[] aim = new float[64], aimT = new float[64];
     private int nextUid = 1;
 
     // a grid for "which vehicle is near here", kept per active page (ActiveSet) as Spatial's is: 8x8 cells a page,
@@ -238,7 +240,7 @@ public final class Vehicles implements ActiveSet.Paged {
         ri = Arrays.copyOf(ri, n); crewN = Arrays.copyOf(crewN, n); ammo = Arrays.copyOf(ammo, n);
         cargo = Arrays.copyOf(cargo, n); uid = Arrays.copyOf(uid, n); target = Arrays.copyOf(target, n);
         route = Arrays.copyOf(route, n); crew = Arrays.copyOf(crew, n); siren = Arrays.copyOf(siren, n);
-        returning = Arrays.copyOf(returning, n);
+        returning = Arrays.copyOf(returning, n); aim = Arrays.copyOf(aim, n); aimT = Arrays.copyOf(aimT, n);
         why = Arrays.copyOf(why, n); whyO = Arrays.copyOf(whyO, n);
     }
 
@@ -1911,7 +1913,9 @@ public final class Vehicles implements ActiveSet.Paged {
         } else wpn2T[v] = pause * (0.85f + w.rng.nextFloat() * 0.3f);
         int faction = type(v).faction.equals("army") ? Ents.SOLDIER : Ents.COP;
         float tx = e.x[z], ty = e.y[z];
-        w.fx.add(Effects.FLASH, x[v], y[v], (float) Math.atan2(ty - y[v], tx - x[v]), 0, 0.06f);
+        aim[v] = (float) Math.atan2(ty - y[v], tx - x[v]);
+        aimT[v] = (float) w.time;
+        w.fx.add(Effects.FLASH, x[v], y[v], aim[v], 0, 0.06f);
         w.fx.sound(wp.sound, x[v], y[v]);
         w.fx.noise(x[v], y[v], wp.blast > 0 ? 44 : 34, 6);
         w.stats.shots++;

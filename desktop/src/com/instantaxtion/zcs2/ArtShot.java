@@ -18,6 +18,10 @@ public final class ArtShot {
         String out = a.length > 0 ? a[0] : "build/art";
         String pre = a.length > 1 ? a[1] : "";
         new File(out).mkdirs();
+        grid(out, pre, 3.2f, false);
+        grid(out, pre, 3.2f, true);
+        grid(out, pre, 0.7f, false);
+        if (a.length > 2 && a[2].equals("grid")) return;
         Content c = Content.load(new FileInputStream("assets/content.ini"));
         // the showcase: every vehicle and every kind of person, side by side, the world held still
         {
@@ -94,7 +98,69 @@ public final class ArtShot {
         w.shutdown();
     }
 
-    static void step(World w, float cx, float cy, int n) {
+    /** Every vehicle style side by side on asphalt, drawn straight by VehicleArt at a scale (px per world px). */
+    static void grid(String out, String pre, float k, boolean wrecks) throws Exception {
+        Content c = Content.load(new FileInputStream("assets/content.ini"));
+        String[] ids = {"car", "car", "car", "car", "car", "patrol_car", "patrol_car", "patrol_car", "swat_van", "riot_van", "ambulance",
+                "fire_engine", "bus", "army_truck", "supply_truck", "humvee", "apc", "tank", "police_heli", "gunship", "transport_heli", "jet", "transport_plane"};
+        int[] civ = {VehicleArt.SEDAN, VehicleArt.HATCH, VehicleArt.SUV, VehicleArt.PICKUP, VehicleArt.VAN};
+        int[] cols = {0xFFC23B22, 0xFF3D6FA8, 0xFF16181B, 0xFFE8E8E6, 0xFF2E5E3A};
+        int cols_n = 6, cellW = (int) (60 * k), cellH = (int) (34 * k);
+        int iw = cols_n * cellW, ih = ((ids.length + cols_n - 1) / cols_n) * cellH;
+        BufferedImage img = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_RGB);
+        DesktopGfx g = new DesktopGfx(img.createGraphics(), iw, ih);
+        g.color(0xFF505357);
+        g.fillRect(0, 0, iw, ih);
+        java.util.Random r = new java.util.Random(1);
+        for (int i = 0; i < 4000; i++) {
+            g.color(r.nextBoolean() ? 0x10FFFFFF : 0x14000000);
+            g.fillRect(r.nextInt(iw), r.nextInt(ih), 2, 2);
+        }
+        DesktopPlatform pf = new DesktopPlatform(new File("build/desktop"));
+        GImage soft = pf.newImage(64, 64);
+        int[] px = new int[64 * 64];
+        for (int y = 0; y < 64; y++)
+            for (int x = 0; x < 64; x++) {
+                float dx = (x + 0.5f - 32) / 32, dy = (y + 0.5f - 32) / 32, d = (float) Math.sqrt(dx * dx + dy * dy);
+                px[y * 64 + x] = ((int) ((d >= 1 ? 0 : Math.pow(1 - d, 1.2)) * 255) << 24);
+            }
+        soft.setPixels(px, 64, 64);
+        VehicleArt art = new VehicleArt();
+        art.time = 0.05f;
+        for (int i = 0; i < ids.length; i++) {
+            Content.VType t = c.vtype(ids[i]);
+            int style = VehicleArt.style(t.id), variant = 0, col = t.color;
+            float lf = 1, wf = 1;
+            if (i < 5) {
+                style = civ[i];
+                col = cols[i];
+                lf = VehicleArt.lengthOf(style);
+                wf = VehicleArt.widthOf(style);
+            }
+            if (i == 6) variant = VehicleArt.V_K9;
+            if (i == 7) variant = VehicleArt.V_TRAFFIC;
+            float L = t.length * k * lf, W = t.width * k * wf;
+            if (style == VehicleArt.PLANE) { L *= 0.5f; W *= 0.5f; }
+            float cx = (i % cols_n + 0.5f) * cellW, cy = (i / cols_n + 0.5f) * cellH;
+            boolean air = VehicleArt.aircraft(style);
+            float lift = air ? 10 * k : L * 0.05f + 1;
+            g.save();
+            g.translate(cx + lift, cy + lift * (air ? 1.3f : 1.6f));
+            g.rotate(-0.2f);
+            art.shadow(g, soft, style, L, W);
+            g.restore();
+            g.save();
+            g.translate(cx, cy);
+            g.rotate(-0.2f);
+            art.draw(g, style, variant, col, t.stripe, L, W, wrecks, t.siren && !wrecks, style == VehicleArt.TANK || style == VehicleArt.APC ? 0.8f : style == VehicleArt.HUMVEE ? -0.6f : 0, 0, L >= 18);
+            g.restore();
+        }
+        String name = pre + "grid_" + (wrecks ? "wrecks" : k > 2 ? "close" : "mid");
+        ImageIO.write(img, "png", new File(out, name + ".png"));
+        System.out.println(out + "/" + name + ".png");
+    }
+
+    static void step(World w,float cx, float cy, int n) {
         Camera cam = new Camera();
         cam.setScreen(W, H, w.r.px());
         cam.cx = cx; cam.cy = cy; cam.zoom = 1;
