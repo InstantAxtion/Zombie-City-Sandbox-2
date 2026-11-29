@@ -28,9 +28,35 @@ public final class Ui {
         this.g = g;
         d = density;
         used = 0;
+        hitClip = false;
+    }
+
+    // while set, hit areas are cut to this rectangle (a scrolled list: a row half out of it takes no taps outside)
+    private boolean hitClip;
+    private float hcx0, hcy0, hcx1, hcy1;
+
+    /** Cuts the hit areas made from now on to this rectangle (the visible part of a scrolling list). */
+    public void clipHits(float x, float y, float w, float h) {
+        hitClip = true;
+        hcx0 = x;
+        hcy0 = y;
+        hcx1 = x + w;
+        hcy1 = y + h;
+    }
+
+    public void unclipHits() {
+        hitClip = false;
     }
 
     private void hit(String id, float x, float y, float w, float h) {
+        if (hitClip) {
+            float x1 = Math.min(x + w, hcx1), y1 = Math.min(y + h, hcy1);
+            x = Math.max(x, hcx0);
+            y = Math.max(y, hcy0);
+            w = x1 - x;
+            h = y1 - y;
+            if (w <= 0 || h <= 0) return;
+        }
         Hit t;
         if (used < hits.size()) t = hits.get(used);
         else {

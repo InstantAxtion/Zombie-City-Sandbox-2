@@ -172,6 +172,7 @@ final class GLGameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         final float[] xs, ys;
         final int kind;
         final boolean reset = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL;
+        final double at = e.getEventTime() / 1000.0; // when it happened (it is handled later, on the GL thread)
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
@@ -210,7 +211,9 @@ final class GLGameView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 if (dead) return; // the game is moving to the Canvas view, which resets on its first touch
                 // the first finger (or a cancel): whatever the game thinks is still down (a lost UP) isn't
                 if (reset && kind == Game.DOWN) game.resetTouches();
+                game.touchAt = at;
                 for (int i = 0; i < n; i++) game.touch(kind, ids[i], xs[i], ys[i]);
+                game.touchAt = -1;
                 if (reset && kind == Game.CANCEL) game.resetTouches();
             }
         });

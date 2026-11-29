@@ -773,6 +773,7 @@ final class DirectorScreens {
         g0.scrollArea(sc, 0, listY, m + colW + ui.dp(4), listH, false);
         g.save();
         g.clip(0, listY, m + colW + ui.dp(4), listH);
+        ui.clipHits(0, listY, m + colW + ui.dp(4), listH);
         y = listY - sc.pos;
         String picked = "ed:" + pickName();
         for (String[] r : rows) {
@@ -794,6 +795,7 @@ final class DirectorScreens {
             y += lh;
         }
         g.restore();
+        ui.unclipHits();
         // the tabs go on top again (a row scrolled up under them mustn't take their taps)
         for (int k = 0; k < TABS.length; k++) ui.button("ed:tab:" + k, m + k * tw, ui.dp(52), tw - tg, tabH, TABS[k], k == edTab, tabTs);
         if (content > listH) {

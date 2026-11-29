@@ -359,7 +359,7 @@ final class Tutorial {
         float tw = cw - m * 2;
         String txt = text();
         float ts = ui.dp(13);
-        int lines = Math.min(6, Ui.lines(g, txt, tw, ts));
+        int allLines = Ui.lines(g, txt, tw, ts), lines = Math.min(6, allLines);
         boolean roles = step == ROLES;
         float rolesH = roles ? ui.dp(80) : 0;
         float ch = ui.dp(58) + lines * ts * 1.3f + rolesH + ui.dp(54);
@@ -394,7 +394,17 @@ final class Tutorial {
             g.text("✓ Done", cx + cw - m, cy + ui.dp(42), ui.dp(Ui.M), Gfx.ALIGN_RIGHT, true);
         }
         float y = cy + ui.dp(58);
-        ui.wrap(txt, cx + m, y + ts * 0.2f, tw, ts, 0xFFD8DEE6, 6);
+        if (allLines > lines) {
+            // a long step scrolls inside its card instead of being cut short
+            float bh0 = lines * ts * 1.3f;
+            Scroller sc = g0.scroller("tut:" + step);
+            sc.setMax((allLines - lines) * ts * 1.3f + ts * 0.4f);
+            g0.scrollArea(sc, cx, y - ts * 0.9f, cw, bh0 + ts * 0.3f, false);
+            g.save();
+            g.clip(cx, y - ts * 0.9f, cw, bh0 + ts * 0.3f);
+            ui.wrap(txt, cx + m, y + ts * 0.2f - sc.pos, tw, ts, 0xFFD8DEE6, allLines);
+            g.restore();
+        } else ui.wrap(txt, cx + m, y + ts * 0.2f, tw, ts, 0xFFD8DEE6, 6);
         y += lines * ts * 1.3f + ui.dp(6);
         if (roles) {
             float bw = (tw - ui.dp(6) * 3) / 4, bh = ui.dp(32);
@@ -548,17 +558,22 @@ final class Tutorial {
         Ui ui = g0.ui;
         float a = Math.min(1, Math.min(tipT / 0.4f, 1));
         float ts = ui.dp(Ui.M);
-        float maxW = Math.min(g0.freeR - g0.freeL - ui.dp(24), ui.dp(460));
+        // clear of the minimap, the numbers and the key: beside them if there's room, else below them; up to three
+        // lines when the card is narrow (and a tap anywhere on it puts it away)
+        float full = g.textWidth(tipText, ts, false) + ui.dp(64);
+        float want = Math.min(Math.min(g0.freeR - g0.freeL - ui.dp(24), ui.dp(460)), full);
+        float[] spot = g0.clearSpot(want, ui.dp(220), ui.dp(16) + 3 * ts * 1.3f);
+        float maxW = spot[2];
         String line = Ui.fit(g, tipText, maxW - ui.dp(64), ts, false);
         int lines = 1;
-        if (g.textWidth(tipText, ts, false) > maxW - ui.dp(64)) lines = Math.min(2, Ui.lines(g, tipText, maxW - ui.dp(64), ts));
-        float bw = lines > 1 ? maxW : g.textWidth(line, ts, false) + ui.dp(64), bh = ui.dp(16) + lines * ts * 1.3f;
-        float x = (g0.freeL + g0.freeR - bw) / 2, y = g0.freeT + ui.dp(8);
+        if (g.textWidth(tipText, ts, false) > maxW - ui.dp(64)) lines = Math.min(3, Ui.lines(g, tipText, maxW - ui.dp(64), ts));
+        float bw = lines > 1 ? maxW : Math.min(maxW, g.textWidth(line, ts, false) + ui.dp(64)), bh = ui.dp(16) + lines * ts * 1.3f;
+        float x = spot[0] + (maxW - bw) / 2, y = spot[1];
         g.color(((int) (a * 235) << 24) | 0x1C2633);
         g.fillRoundRect(x, y, bw, bh, ui.dp(10));
         g.color(((int) (a * 255) << 24) | (RING & 0xFFFFFF));
         g.text("TIP", x + ui.dp(10), y + ui.dp(8) + ts, ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
-        if (lines > 1) ui.wrap(tipText, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, bw - ui.dp(54), ts, Ui.TEXT, 2);
+        if (lines > 1) ui.wrap(tipText, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, bw - ui.dp(54), ts, Ui.TEXT, 3);
         else {
             g.color(((int) (a * 255) << 24) | (Ui.TEXT & 0xFFFFFF));
             g.text(line, x + ui.dp(44), y + ui.dp(8) + ts * 0.9f, ts, Gfx.ALIGN_LEFT, false);

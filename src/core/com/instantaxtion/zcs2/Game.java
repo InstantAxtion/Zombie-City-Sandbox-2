@@ -160,6 +160,8 @@ public final class Game {
     private boolean gestHoriz, gestCaught;
     /** For tests: a clock (seconds) for touch samples instead of the real one; negative for the real one. */
     double fakeClock = -1;
+    /** When the touch being handled happened (seconds), if the platform says; negative for now. */
+    public double touchAt = -1;
 
     private Scroller newScroller() {
         Scroller s = new Scroller();
@@ -225,7 +227,7 @@ public final class Game {
     }
 
     private double clock() {
-        return fakeClock >= 0 ? fakeClock : System.nanoTime() / 1e9;
+        return fakeClock >= 0 ? fakeClock : touchAt >= 0 ? touchAt : System.nanoTime() / 1e9;
     }
 
     /** For tests: is any list still moving by itself? */
@@ -817,6 +819,7 @@ public final class Game {
         float off = mainScroll.pos;
         g.save();
         g.clip(0, y, land ? m + colW + ui.dp(8) : W, listH);
+        ui.clipHits(0, y, land ? m + colW + ui.dp(8) : W, listH);
         float cy = y - off;
         for (int i = 0; i < list.size(); i++) {
             Content.Scenario s = list.get(i);
@@ -825,6 +828,7 @@ public final class Game {
             cy += ch + ui.dp(6);
         }
         g.restore();
+        ui.unclipHits();
         // a card half scrolled out of the list mustn't take taps outside it: the tabs above go on top again, and
         // below the list nothing of it can be tapped
         for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
@@ -1939,6 +1943,45 @@ public final class Game {
     // the radio's slot, left and right
     private float stackX0, stackX1;
 
+    /**
+     * Where a card of up to this width and this height can sit at the top of the map without covering any of the
+     * HUD drawn this frame (the minimap, the numbers, the key's button...): {x, y, width}. It goes beside them if
+     * there is room for at least minW, else further down.
+     */
+    float[] clearSpot(float wantW, float minW, float h) {
+        float l0 = freeL + ui.dp(12), r0 = freeR - ui.dp(12), step = ui.dp(8);
+        for (float y = freeT + ui.dp(8); y + h < freeB - ui.dp(60); y += step) {
+            // the widest free stretch of this band, between the HUD's boxes that reach into it
+            float bestL = 0, bestW = -1;
+            float a = l0;
+            while (a < r0) {
+                float b = r0;
+                boolean inside = false;
+                for (int k = 0; k < hudKeepN; k++) {
+                    float x0 = hudKeep[k * 4] - ui.dp(6), y0 = hudKeep[k * 4 + 1], x1 = hudKeep[k * 4 + 2] + ui.dp(6), y1 = hudKeep[k * 4 + 3];
+                    if (y1 <= y || y0 >= y + h) continue;
+                    if (x0 <= a && x1 > a) {
+                        a = x1;
+                        inside = true;
+                        break;
+                    }
+                    if (x0 > a && x0 < b) b = x0;
+                }
+                if (inside) continue;
+                if (b - a > bestW) {
+                    bestW = b - a;
+                    bestL = a;
+                }
+                a = b;
+            }
+            if (bestW >= Math.min(wantW, minW)) {
+                float wdt = Math.min(wantW, bestW);
+                return new float[]{bestL + (bestW - wdt) / 2, y, wdt};
+            }
+        }
+        return new float[]{l0 + Math.max(0, (r0 - l0 - wantW) / 2), freeT + ui.dp(8), Math.min(wantW, r0 - l0)};
+    }
+
     private void keepHud(float x0, float y0, float x1, float y1) {
         if (hudKeepN >= 12) return;
         int k = hudKeepN++ * 4;
@@ -2169,6 +2212,7 @@ public final class Game {
 
     private final float[] arrowTip = new float[6];
     private final Dispatch.Incident[] alertPick = new Dispatch.Incident[3];
+    private final float[] alertXY = new float[6];
 
     /** Arrows at the edge of the map pointing to the biggest fights out of view; tap one to go there. */
     private void alertArrows(Gfx g) {
@@ -2187,16 +2231,36 @@ public final class Game {
                 }
             }
         }
-        float cx = (freeL + freeR) / 2, cy = (freeT + freeB) / 2, pad = ui.dp(26);
+        // they ride the very edge of the map, above the radio's lines, and slide along it so none covers another
+        float r = ui.dp(13), pad = r + ui.dp(5);
+        float bot = Math.min(freeB, stackTop > freeT + ui.dp(120) ? stackTop - ui.dp(4) : freeB) - pad;
+        float left = freeL + pad, right = freeR - pad, top = freeT + pad;
+        float cx = (left + right) / 2, cy = (top + bot) / 2;
+        int placed = 0;
         for (int k = 0; k < alertPick.length; k++) {
             Dispatch.Incident in = alertPick[k];
             if (in == null) continue;
             float dx = cam.toScreenX(in.x) - cx, dy = cam.toScreenY(in.y) - cy;
-            float hw = (freeR - freeL) / 2 - pad, hh = (freeB - freeT) / 2 - pad - ui.dp(30);
+            float hw = (right - left) / 2, hh = (bot - top) / 2;
             float t = Math.min(hw / Math.max(1e-3f, Math.abs(dx)), hh / Math.max(1e-3f, Math.abs(dy)));
             float ax = cx + dx * t, ay = cy + dy * t;
             float l = (float) Math.sqrt(dx * dx + dy * dy), ux = dx / l, uy = dy / l;
-            float r = ui.dp(13);
+            boolean side = Math.abs(ax - left) < 1 || Math.abs(ax - right) < 1;
+            for (int tries = 0; tries < 12; tries++) {
+                boolean clash = false;
+                for (int q = 0; q < placed; q++) {
+                    float ox = alertXY[q * 2] - ax, oy = alertXY[q * 2 + 1] - ay;
+                    if (ox * ox + oy * oy < (2 * r + ui.dp(8)) * (2 * r + ui.dp(8))) clash = true;
+                }
+                if (!clash) break;
+                // along the edge it sits on, away from the middle
+                float step = 2 * r + ui.dp(10);
+                if (side) ay = Math.max(top, Math.min(bot, ay + (ay < cy ? step : -step) * (tries % 2 == 0 ? 1 : -1) * (tries / 2 + 1)));
+                else ax = Math.max(left, Math.min(right, ax + (ax < cx ? step : -step) * (tries % 2 == 0 ? 1 : -1) * (tries / 2 + 1)));
+            }
+            alertXY[placed * 2] = ax;
+            alertXY[placed * 2 + 1] = ay;
+            placed++;
             int col = in.army ? 0xFFE0A030 : 0xFFE84040;
             g.color(0xE0101318);
             g.fillCircle(ax, ay, r + ui.dp(2));
@@ -3775,6 +3839,7 @@ public final class Game {
         float top = ui.dp(60), rh = ui.dp(46), sh = ui.dp(34);
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         float y = top - scroll, x = m;
         int col = 0;
         float colTop = y;
@@ -3809,6 +3874,7 @@ public final class Game {
         float ny = ui.wrap("More people in detail look better and cost more on a slow phone. The rest are still simulated, as counts.", m, y + ui.dp(16), W - m * 2, ui.dp(12), Ui.DIM, 3);
         if (dir.modMsg != null) ny += ui.dp(8) + ui.wrap(dir.modMsg, m, y + ny + ui.dp(30), W - m * 2, ui.dp(12.5f), dir.modOk ? Ui.GOOD : 0xFFFF8A70, 8);
         g.restore();
+        ui.unclipHits();
         maxScroll = Math.max(0, y + ny + ui.dp(30) + scroll - H);
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, ui.dp(54));
@@ -3916,6 +3982,7 @@ public final class Game {
         float m = ui.dp(16);
         textLayout(g, lines, W - m * 2);
         g.save();
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
         float y0 = ui.dp(76) - scroll, ts = ui.dp(13), hs = ui.dp(14);
         // only the lines on the screen are drawn
@@ -3932,6 +3999,7 @@ public final class Game {
             }
         }
         g.restore();
+        ui.unclipHits();
         maxScroll = Math.max(0, ui.dp(76) + tsEnd - H + ui.dp(30));
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, ui.dp(54));
@@ -3946,6 +4014,7 @@ public final class Game {
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, H);
         float m = ui.dp(12);
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
         float y = ui.dp(60) - scroll;
@@ -3974,6 +4043,7 @@ public final class Game {
             y += rh;
         }
         g.restore();
+        ui.unclipHits();
         maxScroll = Math.max(0, y + scroll - H + ui.dp(20));
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, ui.dp(54));
@@ -4005,6 +4075,7 @@ public final class Game {
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
+        ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         float m = ui.dp(14);
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
@@ -4233,6 +4304,7 @@ public final class Game {
             y += ui.wrap(s.fallen.get(i), m, y + ui.dp(12), W - m * 2, ui.dp(11.5f), 0xFFB8C0CA, 3) + ui.dp(4);
         }
         g.restore();
+        ui.unclipHits();
         maxScroll = Math.max(0, y + scroll - H + ui.dp(40));
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, ui.dp(54));
@@ -4815,7 +4887,7 @@ public final class Game {
 
     // ------------------------------------------------------------------ buttons
 
-    private void onButton(String id) {
+    void onButton(String id) {
         pf.playSound("click", 0.4f, 0); // (the mixer applies the sound setting)
         if (id.length() == 0) return;
         if (id.startsWith("sv:")) {
@@ -6153,6 +6225,18 @@ public final class Game {
         closeInspector();
         float reach = Math.max(ui.dp(16) / cam.zoom, 8);
         Ents e = w.e;
+        // a checkpoint: its squad's sheet, and what the checkpoint is doing
+        if (cam.zoom > 0.08f) {
+            for (Dispatch.Post p : w.disp.posts) {
+                float dx = p.x - x, dy = p.y - y;
+                if (dx * dx + dy * dy > reach * reach * 0.8f || !view.manned(p)) continue;
+                Squads.Squad s = w.sq.get(p.squad);
+                inspSquad = s;
+                String town = p.settlement >= 0 && p.settlement < w.r.settlements.size() ? w.r.settlements.get(p.settlement).name : "the town";
+                toast("Checkpoint: " + s.n + " officers of " + s.name + " hold the cordon round " + town + ", turning back the dead and anyone bitten trying to leave");
+                return;
+            }
+        }
         int best = -1;
         float bd = reach * reach;
         if (cam.zoom > 0.25f) {

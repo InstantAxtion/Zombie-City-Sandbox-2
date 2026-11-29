@@ -1052,7 +1052,9 @@ public final class WorldView {
                 // dark red rim, people round and pale, police a blue diamond, soldiers an olive square, both ringed
                 // white), so a crowd, a horde and the line holding it read apart at a glance
                 size = tokenSize(z);
-                tokens(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, size);
+                // the dead as filled dots under one shared rim (every rim first, then every fill): a crowd reads as a
+                // mass with one outline, not as chains of overlapping rings
+                dots(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, C_DEAD, DEAD_RIM, size * 0.8f);
                 tokens(g, cam, x0, y0, x1, y1, Ents.CIV, size);
                 tokens(g, cam, x0, y0, x1, y1, Ents.COP, size);
                 tokens(g, cam, x0, y0, x1, y1, Ents.SOLDIER, size);
@@ -1193,7 +1195,7 @@ public final class WorldView {
             if (e.loc[i] != Ents.FREE || e.kind[i] != kind || !w.aai.has(i) || (w.aai.bits[i] & ArmedAI.B_PERCHED) == 0) continue;
             float x = e.x[i], y = e.y[i];
             if (x < x0 || x > x1 || y < y0 || y > y1) continue;
-            perchMark(g, cam.toScreenX(x), cam.toScreenY(y), h + 2 * dp, cam.zoom >= 0.4f ? e.face[i] : Float.NaN);
+            perchMark(g, cam.toScreenX(x), cam.toScreenY(y), h + 2 * dp, i == inspectEnt && cam.zoom >= 0.4f ? e.face[i] : Float.NaN);
         }
     }
 
@@ -1309,7 +1311,7 @@ public final class WorldView {
             g.strokeCircle(sx, sy, r * 2.6f, 1.5f * dp);
         }
         // a marksman on a perch: a roof-chevron over them and the way they watch
-        if (!dead && kind != Ents.CIV && w.aai.has(i) && (w.aai.bits[i] & ArmedAI.B_PERCHED) != 0) perchMark(g, sx, sy, Math.max(r * 2.2f, 6 * dp), a);
+        if (!dead && kind != Ents.CIV && w.aai.has(i) && (w.aai.bits[i] & ArmedAI.B_PERCHED) != 0) perchMark(g, sx, sy, Math.max(r * 2.2f, 6 * dp), i == inspectEnt || z > 1.2f ? a : Float.NaN);
     }
 
     /**
@@ -1641,14 +1643,11 @@ public final class WorldView {
                 if (big && z > 0.06f) labelAlways(g, in.zombies >= 1000 ? (in.zombies / 1000) + "k" : in.zombies + "", sx, sy + 4 * dp, 11, 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
             }
         }
-        if (z > 0.2f) for (Dispatch.Post p : w.disp.posts) {
+        if (z > 0.3f) for (Dispatch.Post p : w.disp.posts) {
+            if (!manned(p)) continue;
             float sx = cam.toScreenX(p.x), sy = cam.toScreenY(p.y);
             if (sx < -30 * dp || sy < -30 * dp || sx > cam.sw + 30 * dp || sy > cam.sh + 30 * dp) continue;
-            float l = 9 * dp;
-            g.color(0xFF0A1430);
-            g.line(sx - p.fy * l, sy + p.fx * l, sx + p.fy * l, sy - p.fx * l, 4.5f * dp);
-            g.color(p.squad >= 0 ? 0xFF5A96FF : 0xFF5070A0);
-            g.line(sx - p.fy * l, sy + p.fx * l, sx + p.fy * l, sy - p.fx * l, 2.8f * dp);
+            checkpointBar(g, sx, sy, p.rx, p.ry, Math.max(6 * dp, 14 * z), dp);
         }
         // the selected squad's goal: a flag
         if (selected != null && selected.alive) {
@@ -1971,17 +1970,26 @@ public final class WorldView {
         // drones: a small quad orbiting over the one flying it
         if (z > 0.08f && !w.strategic) {
             ArmedAI ai = w.aai;
+            // what a drone watches is shown only for the squad or person picked: a faint outline, no fill (dozens of
+            // filled rings over a fight hid it)
+            float selX = Float.NaN, selY = 0;
+            if (selected != null && selected.alive) {
+                float[] p = w.sq.where(selected);
+                selX = p[0];
+                selY = p[1];
+            } else if (inspectEnt >= 0 && inspectEnt < w.e.top) {
+                selX = w.e.x[inspectEnt];
+                selY = w.e.y[inspectEnt];
+            }
+            boolean ringDrawn = false;
             for (int k = 0; k < ai.droneN; k++) {
-                // what it watches (the dead there are seen by the authorities and shown to the squad): a faint ring
                 float rr = DRONE_SEES * z;
-                if (z >= 0.3f && rr < Math.max(cam.sw, cam.sh)) {
+                float ddx = ai.drones[k * 2] - selX, ddy = ai.drones[k * 2 + 1] - selY;
+                if (!ringDrawn && selX == selX && ddx * ddx + ddy * ddy < 90 * 90 && z >= 0.3f && rr < Math.max(cam.sw, cam.sh) * 0.6f) {
                     float cx = cam.toScreenX(ai.drones[k * 2]), cy = cam.toScreenY(ai.drones[k * 2 + 1]);
-                    if (cx > -rr && cy > -rr && cx < cam.sw + rr && cy < cam.sh + rr) {
-                        g.color(0x1490C8FF);
-                        g.fillCircle(cx, cy, rr);
-                        g.color(0x9090C8FF);
-                        dashedCircle(g, cx, cy, rr, 1.3f * dp, 6 * dp);
-                    }
+                    g.color(0x5090C8FF);
+                    dashedCircle(g, cx, cy, rr, 1f * dp, 6 * dp);
+                    ringDrawn = true;
                 }
                 float a = time * 1.3f + k * 2.1f, orbit = Math.max(34, 16 * dp / z);
                 float dx = ai.drones[k * 2] + (float) Math.cos(a) * orbit, dy = ai.drones[k * 2 + 1] + (float) Math.sin(a) * orbit;
@@ -1992,14 +2000,11 @@ public final class WorldView {
         }
         // the precinct: its cordon posts from further out, and how long each call in its district has waited
         if (w.roles.role == Roles.PRECINCT && z > 0.04f) {
-            if (z <= 0.2f) for (Dispatch.Post p : w.disp.posts) {
+            if (z <= 0.3f && z > 0.08f) for (Dispatch.Post p : w.disp.posts) {
+                if (!manned(p)) continue;
                 float sx = cam.toScreenX(p.x), sy = cam.toScreenY(p.y);
                 if (sx < -30 * dp || sy < -30 * dp || sx > cam.sw + 30 * dp || sy > cam.sh + 30 * dp) continue;
-                float l = 6 * dp;
-                g.color(0xFF0A1430);
-                g.line(sx - p.fy * l, sy + p.fx * l, sx + p.fy * l, sy - p.fx * l, 4 * dp);
-                g.color(p.squad >= 0 ? 0xFF5A96FF : 0xFF5070A0);
-                g.line(sx - p.fy * l, sy + p.fx * l, sx + p.fy * l, sy - p.fx * l, 2.4f * dp);
+                checkpointBar(g, sx, sy, p.rx, p.ry, 5 * dp, dp);
             }
             for (Dispatch.Incident in : w.disp.incidents) {
                 if (!in.open || in.assigned > 0 || !w.roles.inDistrict(in.sector)) continue;
@@ -2956,6 +2961,35 @@ public final class WorldView {
 
     /** How far a drone sees round where it flies (ArmedAI.droneOver's reach), px: drawn as its ring. */
     static final float DRONE_SEES = 450;
+
+    /** Is someone actually at this cordon post (its squad, on foot, within a street of it)? Empty posts aren't drawn. */
+    boolean manned(Dispatch.Post p) {
+        if (p.squad < 0) return false;
+        Squads.Squad s = w.sq.get(p.squad);
+        if (s == null || !s.alive || s.n <= 0) return false;
+        float[] at = w.sq.where(s);
+        float dx = at[0] - p.x, dy = at[1] - p.y;
+        return dx * dx + dy * dy < 140 * 140;
+    }
+
+    /**
+     * A police checkpoint: a short striped barrier square across the road (its direction rx, ry), half-length l,
+     * with a dark edge. The officers manning it are drawn as themselves.
+     */
+    static void checkpointBar(Gfx g, float x, float y, float rx, float ry, float l, float dp) {
+        float nx = -ry, ny = rx; // across the road
+        g.color(0xFF0A1020);
+        g.line(x - nx * (l + dp), y - ny * (l + dp), x + nx * (l + dp), y + ny * (l + dp), 4 * dp);
+        for (int k = 0; k < 4; k++) {
+            float t0 = -l + k * l / 2, t1 = t0 + l / 2;
+            g.color((k & 1) == 0 ? 0xFFF2F2F2 : 0xFF3B6FD8);
+            g.line(x + nx * t0, y + ny * t0, x + nx * t1, y + ny * t1, 2.2f * dp);
+        }
+        // the posts at each end
+        g.color(0xFF0A1020);
+        g.fillCircle(x - nx * l, y - ny * l, 1.8f * dp);
+        g.fillCircle(x + nx * l, y + ny * l, 1.8f * dp);
+    }
 
     /** A dashed circle: dashes of about 'dash' pixels round it. */
     static void dashedCircle(Gfx g, float cx, float cy, float r, float lw, float dash) {

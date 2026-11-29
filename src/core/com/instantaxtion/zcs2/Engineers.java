@@ -616,21 +616,79 @@ public final class Engineers extends Module {
             if (cam.zoom > 0.12f) view.label(g, "Engineers: " + J_NAMES[j.kind] + (j.stopped ? " (stopped)" : j.squad < 0 ? " (on the way)" : ""), x, y - s - 8 * dp, 9.5f, 0xFFFFE8A0, Gfx.ALIGN_CENTER, false);
         }
         if (cam.zoom > 1.2f) return;
+        // field hospitals: through the same collision pass as the names. Ones that would overlap are folded into
+        // the first as one icon with a count; at the city zooms they're smaller; none covers a town's name
+        float fh = cam.zoom < 0.3f ? 5.5f * dp : h;
+        int n = 0;
         for (Region.Facility f : w.r.facilities) {
             if (f.kind != Region.F_FOB) continue;
             float x = cam.toScreenX(f.x), y = cam.toScreenY(f.y);
             if (x < -30 * dp || y < -30 * dp || x > cam.sw + 30 * dp || y > cam.sh + 30 * dp) continue;
-            boolean on = w.strat.online(f.id);
             // (packed up when the war was over: nothing left there)
-            if (!on && f.ammo == 0 && f.fuel == 0 && f.med == 0) continue;
+            if (!w.strat.online(f.id) && f.ammo == 0 && f.fuel == 0 && f.med == 0) continue;
+            int into = -1;
+            for (int k = 0; k < n; k++) {
+                float dx = fobXY[k * 2] - x, dy = fobXY[k * 2 + 1] - y;
+                if (Math.abs(dx) < fh * 3.2f && Math.abs(dy) < fh * 3.2f) into = k;
+            }
+            if (into >= 0) {
+                fobN[into]++;
+                continue;
+            }
+            if (n * 2 + 2 > fobXY.length) {
+                fobXY = java.util.Arrays.copyOf(fobXY, fobXY.length * 2);
+                fobN = java.util.Arrays.copyOf(fobN, fobN.length * 2);
+                fobOn = java.util.Arrays.copyOf(fobOn, fobOn.length * 2);
+                fobName = java.util.Arrays.copyOf(fobName, fobName.length * 2);
+            }
+            fobXY[n * 2] = x;
+            fobXY[n * 2 + 1] = y;
+            fobN[n] = 1;
+            fobOn[n] = w.strat.online(f.id);
+            fobName[n] = f.name;
+            n++;
+        }
+        for (int k = 0; k < n; k++) {
+            float x = fobXY[k * 2], y = fobXY[k * 2 + 1];
+            // off a town's name (placed before): nudged below it, else not drawn
+            if (!view.place(x - fh - 2 * dp, y - fh - 2 * dp, x + fh + 2 * dp, y + fh + 2 * dp)) {
+                boolean moved = false;
+                for (int t = 1; t <= 3 && !moved; t++) {
+                    float ny = y + t * fh * 2.4f;
+                    if (view.place(x - fh - 2 * dp, ny - fh - 2 * dp, x + fh + 2 * dp, ny + fh + 2 * dp)) {
+                        y = ny;
+                        moved = true;
+                    }
+                }
+                if (!moved) continue;
+            }
             g.color(0xE0000000);
-            g.fillRect(x - h - 1.5f * dp, y - h - 1.5f * dp, h * 2 + 3 * dp, h * 2 + 3 * dp);
-            g.color(on ? 0xFF8A8250 : 0xFF5A3030);
-            g.fillRect(x - h, y - h, h * 2, h * 2);
+            g.fillRect(x - fh - 1.5f * dp, y - fh - 1.5f * dp, fh * 2 + 3 * dp, fh * 2 + 3 * dp);
+            g.color(fobOn[k] ? 0xFF8A8250 : 0xFF5A3030);
+            g.fillRect(x - fh, y - fh, fh * 2, fh * 2);
             g.color(0xFFE04040);
-            g.fillRect(x - h * 0.65f, y - h * 0.2f, h * 1.3f, h * 0.4f);
-            g.fillRect(x - h * 0.2f, y - h * 0.65f, h * 0.4f, h * 1.3f);
-            if (cam.zoom > 0.3f) view.label(g, f.name, x, y + h + 13 * dp, 10, 0xFFF0F0F0, Gfx.ALIGN_CENTER, false);
+            g.fillRect(x - fh * 0.65f, y - fh * 0.2f, fh * 1.3f, fh * 0.4f);
+            g.fillRect(x - fh * 0.2f, y - fh * 0.65f, fh * 0.4f, fh * 1.3f);
+            if (fobN[k] > 1) {
+                // how many are folded in here: a small badge at the corner
+                float bx = x + fh, by = y - fh, br = 6.5f * dp;
+                g.color(0xFF101010);
+                g.fillCircle(bx, by, br + dp);
+                g.color(0xFFF0F0F0);
+                g.fillCircle(bx, by, br);
+                g.color(0xFF101010);
+                g.text("" + fobN[k], bx, by + 3.2f * dp, 9 * dp, Gfx.ALIGN_CENTER, true);
+            } else if (cam.zoom > 0.3f) {
+                String nm = fobName[k];
+                float tw = g.textWidth(nm, 10 * dp, false), ly = y + fh + 13 * dp;
+                if (view.place(x - tw / 2, ly - 10 * dp, x + tw / 2, ly + 3 * dp)) view.label(g, nm, x, ly, 10, 0xFFF0F0F0, Gfx.ALIGN_CENTER, false);
+            }
         }
     }
+
+    // the field hospitals drawn this frame, after folding together the ones that overlap
+    private float[] fobXY = new float[32];
+    private int[] fobN = new int[16];
+    private boolean[] fobOn = new boolean[16];
+    private String[] fobName = new String[16];
 }
