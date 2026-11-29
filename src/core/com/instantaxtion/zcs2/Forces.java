@@ -552,6 +552,7 @@ public final class Forces extends Module {
         Dispatch.Incident best = null;
         for (Dispatch.Incident in : w.disp.incidents) {
             if (!in.open || in.zombies < 25) continue;
+            if (w.base.inArea(in.x, in.y)) continue; // (a base held by the player holds out alone)
             float dx = in.x - f.hq.x, dy = in.y - f.hq.y;
             if (dx * dx + dy * dy > 3000 * 3000) continue;
             if (best == null || in.zombies > best.zombies) best = in;
@@ -585,6 +586,7 @@ public final class Forces extends Module {
                 int s = sy * sec.sw + sx;
                 int z = sec.zIn[s] + w.sp.secZ[s];
                 if (z < 150 || w.sp.secCiv[s] + w.sp.secCop[s] + w.sp.secSol[s] > 0) continue;
+                if (w.base.inArea(sec.cx(s), sec.cy(s))) continue;
                 // empty ground first; a street with people still sheltering only when the dead there far outnumber them
                 int people = sec.popIn[s];
                 if (people > 0 && z < people * 4) continue;

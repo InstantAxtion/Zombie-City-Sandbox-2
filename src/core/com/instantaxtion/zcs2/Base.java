@@ -109,6 +109,10 @@ public final class Base extends Module {
     public int defenders, startDefenders, defendersLost, peopleLost, saved, scavenged, kills, spentTotal, wavesHeld, trips, teamsLost;
     private int killsAtStart, lastDefenders;
     private float overrunT;
+    /** How long, in a wave, none of the defenders has been on the base's ground (lost out there, or stranded far off). */
+    private float awayT;
+    /** Seconds with nobody home in a wave before the base is taken. */
+    static final float AWAY_MAX = 30;
     /** Each wave as it ended: its number, size, defenders and people lost, night (1) or day (0). */
     public final List<int[]> history = new ArrayList<int[]>();
     private int lostAtWave;
@@ -335,6 +339,20 @@ public final class Base extends Module {
     }
 
     /** Defenders standing (on the street, armed). */
+    /** The defenders on the base's ground (not lost far out beyond it). */
+    int defendersHome() {
+        int n = 0;
+        for (int k = 0; k < squads.size(); k++) {
+            Squads.Squad s = squad(k);
+            if (s == null) continue;
+            for (int j = 0; j < s.n; j++) {
+                int m = s.mem[j];
+                if (w.e.loc[m] == Ents.FREE && w.e.armed(m) && inArea(w.e.x[m], w.e.y[m])) n++;
+            }
+        }
+        return n;
+    }
+
     public int countDefenders() {
         int n = 0;
         for (int k = 0; k < squads.size(); k++) {
@@ -540,19 +558,34 @@ public final class Base extends Module {
             overrun(dt);
         }
         if (phase != OVER && defenders == 0 && (people == 0 || phase == WAVE || supplies < ARM_COST)) finish(false, "Nobody is left to defend the base.");
+        // a defender stranded kilometres off, out of the waves' reach, doesn't hold the walls: with none of them on the
+        // base's ground for a while in a wave, the dead take it
+        awayT = phase == WAVE && defenders > 0 && defendersHome() == 0 ? awayT + dt : 0;
+        if (phase != OVER && awayT >= AWAY_MAX) finish(false, "Nobody is left at the base: the last defenders are lost out there.");
     }
 
     /** Within the base's ground: the base, and the ring where the waves gather. */
     public boolean inArea(float x, float y) {
+        if (!enabled) return false;
         float r = radius + SPAWN_OUT + 400, dx = x - cx, dy = y - cy;
         return dx * dx + dy * dy < r * r;
     }
 
     /**
      * The base holds out alone: police and soldiers who aren't its own (a station's patrols, an army column passing)
-     * are elsewhere, and leave its ground. (The machine-gun nests' gunners are the base's.)
+     * are elsewhere, and leave its ground. (The machine-gun nests' gunners are the base's.) So do their armed vehicles:
+     * a formation's tanks sent to the fighting have no crew to retire, and would hold the walls for an empty base.
      */
     private void keepOthersOut() {
+        Vehicles vh = w.veh;
+        for (int v = 0; v < vh.top; v++) {
+            if (vh.state[v] == Vehicles.V_NONE || vh.state[v] == Vehicles.V_WRECK || vh.role[v] == Vehicles.R_LIFE) continue;
+            Content.VType t = vh.type(v);
+            if (t.weapon == null || !"police".equals(t.faction) && !"army".equals(t.faction)) continue;
+            if (!inArea(vh.x[v], vh.y[v])) continue;
+            if (vh.squad[v] >= 0 && squads.contains(vh.squad[v])) continue;
+            vh.toPool(v);
+        }
         Ents e = w.e;
         for (int i = 0; i < e.top; i++) {
             if (e.loc[i] != Ents.FREE || !e.armed(i) || i == w.playerEnt) continue;
@@ -1134,6 +1167,7 @@ public final class Base extends Module {
                 killsAtStart, lastDefenders, lostAtWave};
         for (int v : nums) o.writeInt(v);
         o.writeFloat(overrunT);
+        o.writeFloat(awayT);
         o.writeInt(history.size());
         for (int[] h : history) for (int v : h) o.writeInt(v);
         o.writeInt(teams.size());
@@ -1213,6 +1247,7 @@ public final class Base extends Module {
         lastDefenders = in.readInt();
         lostAtWave = in.readInt();
         overrunT = in.readFloat();
+        awayT = in.readFloat();
         history.clear();
         int nh = in.readInt();
         for (int k = 0; k < nh; k++) history.add(new int[]{in.readInt(), in.readInt(), in.readInt(), in.readInt()});
