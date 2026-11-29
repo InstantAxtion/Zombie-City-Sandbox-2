@@ -1542,31 +1542,23 @@ public final class WorldView {
     private void people(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
         Ents e = w.e;
         float z = cam.zoom;
-        if (z < 0.6f) {
-            float size;
+        if (2 * PERSON_R * z < TRUE_MIN_PX) {
+            // too small to draw true to size (half a metre across): a marker of a fixed few px, never bigger than the
+            // street makes them. The dead and people as dots (the dead filled with no rim, so a horde reads as a
+            // mass), police and soldiers on top as small symbols from the town zoom in (a blue diamond, an olive
+            // square, ringed white), dots with a pale rim further out
+            float size = Math.round(Math.max(2, 1.6f * dp));
+            dots(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, z >= TOKEN_ZOOM ? C_DEAD : C_DEAD_FAR, 0, size);
+            dots(g, cam, x0, y0, x1, y1, Ents.CIV, C_CIV, LIVING_LINE, size);
             if (z >= TOKEN_ZOOM) {
-                // the middle zooms: a token of a few dp for each, a shape and a colour by kind (the dead round with a
-                // dark red rim, people round and pale, police a blue diamond, soldiers an olive square, both ringed
-                // white), so a crowd, a horde and the line holding it read apart at a glance
-                size = tokenSize(z);
-                // the dead as filled dots under one shared rim (every rim first, then every fill): a crowd reads as a
-                // mass with one outline, not as chains of overlapping rings
-                dots(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, C_DEAD, DEAD_RIM, size * 0.8f);
-                tokens(g, cam, x0, y0, x1, y1, Ents.CIV, size);
-                tokens(g, cam, x0, y0, x1, y1, Ents.COP, size);
-                tokens(g, cam, x0, y0, x1, y1, Ents.SOLDIER, size);
-                size *= 0.75f;
+                float ts = Math.round(Math.max(4, 3.2f * dp));
+                tokens(g, cam, x0, y0, x1, y1, Ents.COP, ts);
+                tokens(g, cam, x0, y0, x1, y1, Ents.SOLDIER, ts);
             } else {
-                // further out: dots, batched by colour: the dead first and lighter (filled, no rim, so a big crowd is
-                // a mass rather than a heap of rings; the glow of crowds under them), the living over them, police and
-                // soldiers on top with a pale outline so they don't vanish among the dead
-                // 2.4 dp from far out, growing to 4 dp where the tokens take over (5 dp), so nothing jumps
-                size = (2.4f + 1.6f * Math.max(0, Math.min(1, (z - 0.1f) / (TOKEN_ZOOM - 0.1f)))) * dp;
-                dots(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, C_DEAD_FAR, 0, size * 0.9f);
-                dots(g, cam, x0, y0, x1, y1, Ents.CIV, C_CIV, LIVING_LINE, size);
-                dots(g, cam, x0, y0, x1, y1, Ents.COP, C_COP, 0xFFF2F4F8, size * 1.3f);
-                dots(g, cam, x0, y0, x1, y1, Ents.SOLDIER, C_ARMY, 0xFFF2F4F8, size * 1.3f);
+                dots(g, cam, x0, y0, x1, y1, Ents.COP, C_COP, 0xFFF2F4F8, size * 1.2f);
+                dots(g, cam, x0, y0, x1, y1, Ents.SOLDIER, C_ARMY, 0xFFF2F4F8, size * 1.2f);
             }
+            size = Math.max(size * 2, 5 * dp);
             if (w.playerEnt >= 0 && e.loc[w.playerEnt] == Ents.FREE) {
                 g.color(0xFFFFE040);
                 g.strokeCircle(cam.toScreenX(e.x[w.playerEnt]), cam.toScreenY(e.y[w.playerEnt]), 9 * dp, 2 * dp);
@@ -1599,14 +1591,11 @@ public final class WorldView {
         }
     }
 
-    /** From this zoom up to the figures, people are drawn as tokens; below it as dots. */
-    static final float TOKEN_ZOOM = 0.25f;
+    /** Below this zoom squads are marked by a small unit symbol; above it the soldiers and vehicles show themselves. */
+    static final float SYMBOL_ZOOM = 0.12f;
 
-    /** A token's size in pixels: 5 dp at the token zoom, growing to 7 dp at 0.45 and on (the dead and people). */
-    private float tokenSize(float z) {
-        float t = Math.max(0, Math.min(1, (z - TOKEN_ZOOM) / (0.45f - TOKEN_ZOOM)));
-        return Math.round((5 + 2 * t) * dp);
-    }
+    /** From this zoom up to the figures, police and soldiers are drawn as small symbols; below it as dots. */
+    static final float TOKEN_ZOOM = 0.25f;
 
     // the token pictures, made for each size in pixels as it's needed (and again if the colours change)
     private final java.util.HashMap<Integer, GImage[]> tokenImg = new java.util.HashMap<Integer, GImage[]>();
@@ -1937,8 +1926,8 @@ public final class WorldView {
         if (colourBlind) body = dead ? C_DEAD : kind == Ents.COP ? C_COP : kind == Ents.SOLDIER ? C_ARMY : body;
         float a = e.face[i];
         float fx = (float) Math.cos(a), fy = (float) Math.sin(a);
-        // never smaller than the tokens of the zoom below (7 dp across, the head and outline included)
-        float r = Math.max(rad * z, rad / 4 * 2.6f * dp);
+        // true to size: half a metre across (the sizes in content.ini are footprints, 4 for an ordinary person)
+        float r = rad / 4 * PERSON_R * z;
         if (dead) {
             // the dead lurch
             float wob = (float) Math.sin(time * 5 + i * 1.3f) * r * 0.18f;
@@ -2093,6 +2082,44 @@ public final class WorldView {
     private int[] vdUid = new int[0];
     private float[] vdHead = new float[0], vdTur = new float[0], vdTread = new float[0], vdX = new float[0], vdY = new float[0];
     private int[] styleOf;
+    /** Each vehicle type's drawn length and width in world px at its real size (a tile is 4 m, 16 px). */
+    private float[] trueL, trueW;
+
+    /**
+     * A vehicle's real length and width in metres, by its type: the simulation's own sizes are rounder (they are its
+     * footprint for crowding and hits), the picture is drawn true to the streets. Anything not listed: its footprint
+     * scaled to a car's.
+     */
+    static float[] realSize(String id, float length, float width) {
+        if (id.equals("car") || id.equals("taxi")) return new float[]{4.5f, 1.8f};
+        if (id.equals("patrol_car")) return new float[]{4.9f, 1.9f};
+        if (id.equals("motorbike") || id.equals("police_bike")) return new float[]{2.2f, 0.8f};
+        if (id.equals("humvee")) return new float[]{4.9f, 2.2f};
+        if (id.equals("swat_van") || id.equals("riot_van") || id.equals("ambulance") || id.equals("delivery_van")) return new float[]{6, 2.2f};
+        if (id.equals("bus") || id.equals("city_bus") || id.equals("lorry") || id.equals("army_truck") || id.equals("supply_truck"))
+            return new float[]{12, 2.5f};
+        if (id.equals("fire_engine")) return new float[]{10, 2.5f};
+        if (id.equals("tank")) return new float[]{7, 3.5f};
+        if (id.equals("apc") || id.equals("sp_artillery")) return new float[]{7, 3.2f};
+        if (id.equals("armoured_dozer") || id.equals("engineer_vehicle")) return new float[]{8, 3.6f};
+        if (id.equals("tractor")) return new float[]{4, 2.4f};
+        if (id.equals("police_heli")) return new float[]{13, 12};
+        if (id.equals("gunship") || id.equals("transport_heli")) return new float[]{15, 15 * width / length};
+        if (id.equals("jet") || id.equals("attack_jet")) return new float[]{17, 17 * width / length};
+        if (id.equals("transport_plane")) return new float[]{30, 30 * width / length};
+        if (id.equals("armoured_train") || id.equals("evac_train")) return new float[]{20, 3};
+        if (id.equals("police_boat")) return new float[]{10, 3.4f};
+        if (id.equals("fast_boat")) return new float[]{9, 2.6f};
+        if (id.equals("gunboat")) return new float[]{25, 6};
+        if (id.equals("landing_craft")) return new float[]{20, 6.5f};
+        if (id.equals("destroyer")) return new float[]{150, 18};
+        return new float[]{length * 4.5f / 24, width * 1.8f / 12};
+    }
+
+    /** The smallest a thing is drawn true to size, in px; under it, a marker of a fixed few px. */
+    static final float TRUE_MIN_PX = 3;
+    /** A person's (and one of the dead's) radius in world px at their real size: 0.5 m across. */
+    static final float PERSON_R = 1;
     private int k9Squad = -2, trafficSquad = -2;
     private float frameDt, windX, windY;
 
@@ -2111,7 +2138,15 @@ public final class WorldView {
         art.night = night;
         if (styleOf == null) {
             styleOf = new int[w.c.vtypes.size()];
-            for (int k = 0; k < styleOf.length; k++) styleOf[k] = VehicleArt.style(w.c.vtypes.get(k).id);
+            trueL = new float[styleOf.length];
+            trueW = new float[styleOf.length];
+            for (int k = 0; k < styleOf.length; k++) {
+                Content.VType vt = w.c.vtypes.get(k);
+                styleOf[k] = VehicleArt.style(vt.id);
+                float[] m = realSize(vt.id, vt.length, vt.width);
+                trueL[k] = m[0] * Tile.SIZE / 4;
+                trueW[k] = m[1] * Tile.SIZE / 4;
+            }
             for (int k = 0; k < w.c.squads.size(); k++) {
                 String id = w.c.squads.get(k).id;
                 if (id.equals("k9")) k9Squad = k;
@@ -2169,9 +2204,13 @@ public final class WorldView {
                 if (sq != null && sq.template >= 0)
                     variant = sq.template == k9Squad ? VehicleArt.V_K9 : sq.template == trafficSquad ? VehicleArt.V_TRAFFIC : variant;
             }
-            // never smaller than a few dp: a car reads as a car
-            float k = Math.max(z, 9 * dp / Math.max(10, t.length));
-            float L = t.length * k * lf, W = t.width * k * wf;
+            // true to size against the streets; too small for that, a marker of a few px
+            float k = z;
+            float L = trueL[t.index] * k * lf, W = trueW[t.index] * k * wf;
+            if (L < TRUE_MIN_PX) {
+                vehicleMark(g, t, sx, sy, wreck, v.role[i] == Vehicles.R_LIFE);
+                continue;
+            }
             boolean detail = L >= 30;
             float lift = inAir ? v.alt[i] * 26 * k : 0;
             int sprite = inAir ? -1 : vehicleSprite(t, style, variant, col, L, W, head, wreck, night, v.siren[i] && !wreck, vdTur[i], vdTread[i] * k, detail);
@@ -2229,7 +2268,7 @@ public final class WorldView {
             }
             if (i == inspectVehicle) {
                 g.color(0xFFFFFFFF);
-                g.strokeCircle(sx, sy, L * 0.85f, 1.5f * dp);
+                g.strokeCircle(sx, sy, Math.max(L * 0.85f, 8 * dp), 1.5f * dp);
             }
             if (!wreck && z > 0.5f && v.hp[i] < t.hp * 0.5f) {
                 float ph = (time * 0.8f + i * 0.37f) % 1f;
@@ -2302,10 +2341,23 @@ public final class WorldView {
         return s;
     }
 
+    /** A vehicle too small on the screen to draw true to size: a square of a few px, coloured by side. */
+    private void vehicleMark(Gfx g, Content.VType t, float sx, float sy, boolean wreck, boolean traffic) {
+        float s = Math.round(Math.max(2, (traffic ? 1.4f : 2f) * dp));
+        int c = wreck ? 0xFF303030 : traffic ? 0xFFB8B4AC : t.faction.equals("police") ? 0xFF7FA8FF : t.faction.equals("army") ? 0xFFD8CC88 : 0xFFE3B21F;
+        float x = Math.round(sx - s / 2), y = Math.round(sy - s / 2);
+        if (!traffic) {
+            g.color(0xFF101010);
+            g.fillRect(x - 1, y - 1, s + 2, s + 2);
+        }
+        g.color(c);
+        g.fillRect(x, y, s, s);
+    }
+
     private void vehicleDots(Gfx g, Camera cam) {
         Vehicles v = w.veh;
         float z = cam.zoom;
-        float s = Math.max(4 * dp, Math.min(7 * dp, 30 * z));
+        float s = 3 * dp;
         float x0 = -s, y0 = -s, x1 = cam.sw + s, y1 = cam.sh + s;
         for (int i = 0; i < v.top; i++) {
             if (v.state[i] == Vehicles.V_NONE || v.state[i] == Vehicles.V_PARKED || v.role[i] == Vehicles.R_LIFE) continue;
@@ -2314,12 +2366,8 @@ public final class WorldView {
             if (sx < x0 || sy < y0 || sx > x1 || sy > y1) continue;
             boolean wreck = v.state[i] == Vehicles.V_WRECK;
             if (wreck && z < 0.12f) continue;
-            int c = wreck ? 0xFF303030 : t.faction.equals("police") ? 0xFF7FA8FF : t.faction.equals("army") ? 0xFFD8CC88 : 0xFFE3B21F;
-            if (v.siren[i] && !wreck) glow(g, ((int) (time * 6) & 1) == 0 ? glowRed : glowBlue, sx, sy, s * 3.5f, 0.7f);
-            g.color(0xFF101010);
-            g.fillRect(sx - s / 2 - 1, sy - s / 2 - 1, s + 2, s + 2);
-            g.color(c);
-            g.fillRect(sx - s / 2, sy - s / 2, s, s);
+            if (v.siren[i] && !wreck) glow(g, ((int) (time * 6) & 1) == 0 ? glowRed : glowBlue, sx, sy, s * 2.5f, 0.6f);
+            vehicleMark(g, t, sx, sy, wreck, false);
         }
     }
 
@@ -2513,8 +2561,8 @@ public final class WorldView {
             g.fillRect(30 * k, -6 * k, 40 * k, 12 * k);
             g.restore();
         }
-        // squads as unit symbols when far out
-        if (z < 0.3f) {
+        // squads as small unit symbols only when far out (closer in, the soldiers and their vehicles show themselves)
+        if (z < SYMBOL_ZOOM) {
             for (Squads.Squad s : w.sq.list) {
                 if (!s.alive) continue;
                 float[] p = w.sq.where(s);
@@ -2522,7 +2570,7 @@ public final class WorldView {
                 if (sx < -20 * dp || sy < -20 * dp || sx > cam.sw + 20 * dp || sy > cam.sh + 20 * dp) continue;
                 if (s.order == Squads.O_IDLE && z < 0.08f) continue;
                 int col = s.faction == Ents.COP ? 0xFF3B6FD8 : 0xFF8A8250;
-                float hw = 6 * dp, hh = 4 * dp;
+                float hw = 4 * dp, hh = 2.7f * dp;
                 g.color(0xFF0C0C0C);
                 g.fillRect(sx - hw - dp, sy - hh - dp, hw * 2 + 2 * dp, hh * 2 + 2 * dp);
                 g.color(col);
@@ -2569,8 +2617,8 @@ public final class WorldView {
             flag(g, gx, gy, 0xFFFFE040);
         }
         // the formations' symbols (drawn later, by Forces) keep their ground: names don't go under them
-        float fs = (z < 0.08f ? 6.5f : 7.5f) * dp, fhw = fs * 1.3f + 1.5f * dp, fhh = fs * 0.85f;
-        for (Forces.Formation f : w.forces.formations) {
+        float fs = Forces.symbolSize(dp), fhw = fs * 1.3f + 1.5f * dp, fhh = fs * 0.85f;
+        if (z < Forces.SYMBOL_ZOOM) for (Forces.Formation f : w.forces.formations) {
             if (!f.alive) continue;
             float sx = cam.toScreenX(f.hq.x), sy = cam.toScreenY(f.hq.y);
             if (sx < -fhw || sy < -fhh || sx > cam.sw + fhw || sy > cam.sh + fhh) continue;
@@ -2878,7 +2926,8 @@ public final class WorldView {
                 float dx = ai.drones[k * 2] + (float) Math.cos(a) * orbit, dy = ai.drones[k * 2 + 1] + (float) Math.sin(a) * orbit;
                 float sx = cam.toScreenX(dx), sy = cam.toScreenY(dy);
                 if (sx < -20 * dp || sy < -20 * dp || sx > cam.sw + 20 * dp || sy > cam.sh + 20 * dp) continue;
-                quad(g, sx, sy, Math.max(4.5f * dp, 9 * z), a);
+                // about a metre across (a few px further out)
+                quad(g, sx, sy, Math.max(1.5f * dp, 2 * z), a);
             }
         }
         // the precinct: its cordon posts from further out, and how long each call in its district has waited
