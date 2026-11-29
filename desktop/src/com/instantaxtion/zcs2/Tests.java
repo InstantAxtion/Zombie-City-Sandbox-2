@@ -808,8 +808,8 @@ public final class Tests {
             350794609727050026L, -194660480813946018L, -6916372190236208595L, 8371790037975010950L};
     static final int[] OLD_REGION_NAMES = {-432190659, -1698590290, 987147127, -170146497, 1805316018, -2130176824, -2143075508, -1708706981};
     // (re-recorded in P10: downtown blocks of one, two and four lattice cells, towers round plazas; again for the
-    // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs; and for smooth streets)
-    static final long[] OLD_NATION = {-6072594094243595184L, -1599870169958890584L, -9118755457437775208L, 1080923880863016083L};
+    // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs; and for smooth streets, then clean layouts, loops and park paths)
+    static final long[] OLD_NATION = {6017205072726976357L, -3262711747827684491L, 5885962794250485474L, -3218420136369643595L};
     static final int OLD_NAMES = 1579710398;
 
     static void dataMoved() throws Exception {

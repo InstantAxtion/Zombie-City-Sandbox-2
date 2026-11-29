@@ -409,11 +409,17 @@ public final class NationPainter {
     }
 
     /** A park's ground at a tile, as ChunkGen.parkTile (lawn, trees, winding paths, ponds away from the roads). */
+    private ChunkGen.Park parkOf;
+    private int parkSec = -1;
+
     private int parkColour(int tx, int ty) {
-        float v = ix.trees.value(tx / 27f + 300, ty / 27f - 90);
-        if (Math.abs(v) < 0.03f) return G[Tile.PLAZA];
-        if (ix.wob.value(tx / 17f + 90, ty / 17f + 33) > 0.7f) return MapPainter.waterColorAt(2.6f);
-        return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.16f ? G[Tile.TREE] : G[Tile.PARK];
+        int s = n.sector(tx, ty);
+        if (s != parkSec) {
+            parkSec = s;
+            parkOf = ChunkGen.park(n, s);
+        }
+        int k = ChunkGen.parkTileAt(n, ix, parkOf, tx, ty, 9);
+        return k == Tile.WATER ? MapPainter.waterColorAt(2.6f) : G[k];
     }
 
     /**
