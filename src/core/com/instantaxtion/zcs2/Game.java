@@ -341,6 +341,7 @@ public final class Game {
             frames = 0;
         }
         ui.begin(g, d());
+        modalY0 = modalY1 = -1;
         if (error != null) {
             errorScreen(g);
             return;
@@ -350,7 +351,7 @@ public final class Game {
             case S_NEW: newGame(g); break;
             case S_LOADING: loading(g, dt); break;
             case S_PLAY: play(g, dt); break;
-            case S_PAUSE: play(g, 0); pause(g); if (rulesSheet) rulesSheet(g); break;
+            case S_PAUSE: play(g, 0); pause(g); if (rulesSheet) modal(0, g.height()); if (rulesSheet) rulesSheet(g); break;
             case S_SETTINGS: settingsScreen(g); break;
             case S_REPORT: report(g); break;
             case S_RADIO: radio(g); break;
@@ -360,17 +361,40 @@ public final class Game {
             case S_EDITOR: dir.editor(g); break;
             case S_TIMELAPSE: dir.timelapse(g, dt); break;
             case S_REPLAYS: dir.replays(g); break;
-            case S_PLAYERS: play(g, 0); players(g); break;
+            case S_PLAYERS: play(g, 0); players(g); modal(0, g.height()); break;
             case S_HANDOFF: handoff(g); break;
             default:
         }
         dir.clipOverlay(g);
         tut.frame(g, dt);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
-        if (msg != null && msgT > 0) {
-            msgT -= dt;
-            toastBox(g);
+        // a note belongs to what it was about: a new tool or a new step of the tutorial ends it
+        toastAge += dt;
+        if (toastTool == null) {
+            // taken on the frame after the toast, so a tool set just after it (in the same tap) counts as its own
+            toastTool = tool;
+            toastStep = tut.step;
         }
+        if (msg != null && msgT > 0 && toastAge > 0.3f && (!tool.equals(toastTool) || tut.step != toastStep)) msgT = 0;
+        if (msg != null && msgT > 0) {
+            // over a menu the toast goes above or below its panel; with no room for it there it waits (its time
+            // doesn't run) until the menu closes, rather than covering the menu
+            toastLayout(g);
+            if (toastY >= 0) {
+                msgT -= dt;
+                toastBox(g);
+            }
+        }
+    }
+
+    /** The panel of a menu drawn over the game this frame (its top and bottom), which a toast must not cover. */
+    private float modalY0 = -1, modalY1 = -1;
+    /** The top of the notes stacked up from the map's foot, last frame. */
+    private float stackTop = -1;
+
+    private void modal(float y0, float y1) {
+        modalY0 = modalY0 < 0 ? y0 : Math.min(modalY0, y0);
+        modalY1 = Math.max(modalY1, y1);
     }
 
     private final java.util.List<String> toastLines = new java.util.ArrayList<String>();
@@ -410,10 +434,25 @@ public final class Game {
         toastH = th;
         toastX = (l + r - tw) / 2;
         toastY = Math.max(t + ui.dp(8), Math.min(b - th - ui.dp(8), t + (b - t) * 0.38f));
+        // on the map, clear of what's stacked up from its foot (the radio, the notes, the way to the outbreak)
+        if (onMap && stackTop > t) toastY = Math.max(t + ui.dp(8), Math.min(toastY, stackTop - th - ui.dp(10)));
+        // never over a strike being aimed: above its reticle, or below it if there's no room above
+        if (onMap && view != null && view.aimX >= 0) {
+            float ax = cam.toScreenX(view.aimX), ay = cam.toScreenY(view.aimY), ar = Math.max(view.aimR * cam.zoom, ui.dp(14)) + ui.dp(10);
+            if (toastY < ay + ar && toastY + th > ay - ar && toastX < ax + ar && toastX + tw > ax - ar) {
+                if (ay - ar - th >= t + ui.dp(8)) toastY = Math.min(ay - ar - th, Math.max(t + ui.dp(8), toastY));
+                else toastY = Math.min(b - th - ui.dp(8), ay + ar);
+            }
+        }
+        if (modalY1 >= 0) {
+            float H = g.height(), gap = ui.dp(12);
+            if (H - modalY1 >= th + gap * 2) toastY = modalY1 + (H - modalY1 - th) / 2;
+            else if (modalY0 >= th + gap * 2) toastY = (modalY0 - th) / 2;
+            else toastY = -1;
+        }
     }
 
     private void toastBox(Gfx g) {
-        toastLayout(g);
         float ts = ui.dp(13.5f), lh = ts * 1.35f;
         g.color(0xE6000000);
         g.fillRoundRect(toastX, toastY, toastW, toastH, ui.dp(10));
@@ -422,8 +461,15 @@ public final class Game {
             g.text(toastLines.get(k), (toastL + toastR) / 2, toastY + ui.dp(8) + lh * k + ts * 1.0f, ts, Gfx.ALIGN_CENTER, true);
     }
 
+    /** The tool and the tutorial's step a toast was shown under, and how long it has been up (real seconds). */
+    private String toastTool = "";
+    private int toastStep;
+    private float toastAge;
+
     void toast(String s) {
         msg = s;
+        toastTool = null;
+        toastAge = 0;
         // long enough to read
         msgT = 2.2f + Math.min(4, s.length() / 30f);
     }
@@ -644,7 +690,8 @@ public final class Game {
         ui.title("New game", m + ui.dp(84), ui.dp(35));
         y = ui.dp(56);
         float cw = (colW - ui.dp(6) * (TABS.length - 1)) / TABS.length;
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y, cw, ui.dp(38), TABS[i], ngMode == i, 13);
+        float tabTs = ui.rowSize(TABS, cw, 13);
+        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y, cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
         y += ui.dp(46);
         List<Content.Scenario> list = scenariosFor(ngMode);
         if (ngScenario >= list.size()) ngScenario = 0;
@@ -666,7 +713,7 @@ public final class Game {
         g.restore();
         // a card half scrolled out of the list mustn't take taps outside it: the tabs above go on top again, and
         // below the list nothing of it can be tapped
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, 13);
+        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
         ui.block(0, y + listH, land ? m + colW + ui.dp(8) : W, H - y - listH);
         if (list.isEmpty()) {
             g.color(Ui.DIM);
@@ -1559,8 +1606,11 @@ public final class Game {
             if (keep == null) palCat.remove(t);
             else palCat.put(t, keep);
         }
-        return ui.dp(rows == 0 ? 30 : 22) + ui.dp(46) * rows + ui.dp(rows == 0 ? 0 : 8);
+        return ui.dp(rows == 0 ? 30 : PAL_CAP) + ui.dp(PAL_ROW) * rows + ui.dp(rows == 0 ? 0 : 4);
     }
+
+    /** The portrait palette: a caption line, then each row of options as one strip that scrolls sideways when full. */
+    private static final float PAL_CAP = 20, PAL_ROW = 40;
 
     // ------------------------------------------------------------------ the HUD
 
@@ -1633,16 +1683,24 @@ public final class Game {
         y = alertBanner(g, y);
         // the map's key, under the bar on the left; the minimap on the right
         float ky = y + m;
+        legendB = -1;
         if (legendOpen || view.overlay > WorldView.OV_INFECTION) {
-            float lw = Math.min(ui.dp(230), (freeR - freeL) - ui.dp(140));
+            // sideways the screen is short: a wider key, in columns
+            float lw = Math.min(ui.dp(landscape ? 420 : 230), (freeR - freeL) - ui.dp(140));
             float lh = legendPanel(g, freeL + m, ky, lw);
             keepHud(freeL + m, ky, freeL + m + lw, ky + lh);
+            legendR = freeL + m + lw;
+            legendB = ky + lh;
             ky += lh + m;
         } else {
+            // the same dark square as the numbers' button under it
+            g.color(0xD0101318);
+            g.fillRoundRect(freeL + m, ky, ui.dp(36), ui.dp(36), ui.dp(10));
             ui.iconButton("legend", freeL + m, ky, ui.dp(36), ui.dp(36), "help", "", false);
             keepHud(freeL + m - ui.dp(2), ky - ui.dp(2), freeL + m + ui.dp(38), ky + ui.dp(38));
         }
-        boolean mm = settings.minimap && cam.zoom > 0.25f && !w.strategic;
+        // sideways, an open sheet takes the right of the screen: the minimap gives the map beside it back
+        boolean mm = settings.minimap && cam.zoom > 0.25f && !w.strategic && !(landscape && inspectorOpen());
         // the numbers: a panel that opens and closes, under the key's button (or the key)
         {
             float sy0 = legendOpen || view.overlay > WorldView.OV_INFECTION ? ky : ky + ui.dp(44);
@@ -1662,7 +1720,7 @@ public final class Game {
         bottomBars(g);
         if (replayBarShown()) dir.replayBar(g, freeL, freeB, freeR - freeL, dir.replayBarH(landscape));
         if (stickOn()) joystick(g);
-        survTop = survActX = -1;
+        survTop = survActX = survCardB = -1;
         if (survOn()) survivalHud(g);
         if (replay == null && (w.orders.possessing || w.orders.driven >= 0) && !w.surv.enabled) {
             // God's person or vehicle: the way back to watching, over the stick
@@ -1690,6 +1748,7 @@ public final class Game {
             top = by;
         }
         if (top < freeB) keepHud(stackX0, top - ui.dp(2), stackX1, freeB);
+        stackTop = top;
         if (settings.debug) {
             g.color(0xC0FFFFFF);
             g.text((int) fps + " fps  " + fmt(w.e.live) + " simulated  zoom " + String.format("%.3f", cam.zoom), freeL + m, freeB - ui.dp(6), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
@@ -1709,7 +1768,12 @@ public final class Game {
                 g.color(MapPainter.alpha(0xFFFF5040, (1 - p) * 0.9f));
                 g.strokeCircle(x, y, ui.dp(14 + p * 46), ui.dp(2.5f));
             }
-            if (cam.zoom > 0.1f) view.label(g, "It starts here", x, y - ui.dp(30), 12, 0xFFFFD0C8, Gfx.ALIGN_CENTER, true);
+            if (cam.zoom > 0.1f) {
+                // kept whole on the map when the place is near its edge
+                float tw = g.textWidth("It starts here", ui.dp(12), true) / 2 + ui.dp(6);
+                float lx = Math.max(freeL + tw, Math.min(freeR - tw, x));
+                view.label(g, "It starts here", lx, y - ui.dp(30), 12, 0xFFFFD0C8, Gfx.ALIGN_CENTER, true);
+            }
             return false;
         }
         int ro = w.roles.role;
@@ -1917,14 +1981,33 @@ public final class Game {
         if (legendOpen) {
             String[] marks = {"Pulsing ring: a 911 call", "Number in it: the dead there", "Blue bar: a police cordon", "Framed cross: a formation",
                     "Red bleed: where the dead are", "Striped bar: a holdout", "Flag: where you sent them"};
-            float lh = ui.dp(16), ph = marks.length * lh + ui.dp(30);
+            // who's who: the tokens people are drawn as from the middle zooms, two to a line
+            String[] who = {"The dead", "People", "Police", "Soldiers", "Perched", "Drone, view"};
+            boolean wide = wdt >= ui.dp(380);
+            int wc = wide ? 3 : 2, mc = wide ? 2 : 1;
+            float lh = ui.dp(16), wh = ui.dp(19), ph = ((who.length + wc - 1) / wc) * wh + ((marks.length + mc - 1) / mc) * lh + ui.dp(56);
             g.color(0xE0101318);
             g.fillRoundRect(x, yy + ui.dp(4), wdt, ph, ui.dp(8));
             g.color(0xFFFFFFFF);
-            g.text("The marks", x + ui.dp(8), yy + ui.dp(20), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            g.text("Who's who", x + ui.dp(8), yy + ui.dp(20), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            float half = (wdt - ui.dp(8)) / wc;
+            for (int k = 0; k < who.length; k++) {
+                float cx = x + ui.dp(16) + (k % wc) * half, cy = yy + ui.dp(33) + (k / wc) * wh;
+                if (k < 4) view.keyToken(g, k, cx, cy);
+                else if (k == 4) {
+                    view.keyToken(g, 2, cx, cy + ui.dp(3));
+                    view.perchMark(g, cx, cy + ui.dp(3), ui.dp(5), Float.NaN);
+                } else view.quad(g, cx, cy, ui.dp(5), 0.6f);
+                g.color(0xFFD0D0D0);
+                g.text(Ui.fit(g, who[k], half - ui.dp(26), ui.dp(Ui.S), false), cx + ui.dp(12), cy + ui.dp(4), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+            }
+            float my = yy + ui.dp(26) + ((who.length + wc - 1) / wc) * wh;
+            g.color(0xFFFFFFFF);
+            g.text("The marks", x + ui.dp(8), my + ui.dp(14), ui.dp(12), Gfx.ALIGN_LEFT, true);
             for (int k = 0; k < marks.length; k++) {
                 g.color(0xFFD0D0D0);
-                g.text(Ui.fit(g, marks[k], wdt - ui.dp(16), ui.dp(Ui.S), false), x + ui.dp(8), yy + ui.dp(38) + k * lh, ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                float colW = (wdt - ui.dp(8)) / mc;
+                g.text(Ui.fit(g, marks[k], colW - ui.dp(12), ui.dp(Ui.S), false), x + ui.dp(8) + (k % mc) * colW, my + ui.dp(32) + (k / mc) * lh, ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
             }
             yy += ph + ui.dp(4);
         }
@@ -1982,9 +2065,13 @@ public final class Game {
     }
 
     /** The last few messages over the bottom of the map: what matters, and the latest routine call, dimmer. */
+    /** The open key's right edge and foot this frame (-1 when it's shut): the radio keeps beside it if it reaches down. */
+    private float legendR, legendB = -1;
+
     private float radioFeed(Gfx g, int W) {
         float m = ui.dp(8);
         float x0 = freeL + m, x1 = freeR - m;
+        if (legendB > freeB - ui.dp(80)) x0 = legendR + m;
         // beside the survivor's stick, not over it
         if (stickOn()) x0 = joyCX + ui.dp(64);
         float ry = freeB - ui.dp(6);
@@ -1994,6 +2081,8 @@ public final class Game {
             ry = Math.min(ry, survTop - ui.dp(4));
         }
         if (survActX >= 0) x1 = Math.min(x1, survActX - m);
+        // sideways the card reaches down to the radio's lines: they go beside it
+        if (survCardB >= 0 && survCardB > ry - ui.dp(3 * 22 + 50)) x0 = Math.max(x0, survCardR + m);
         stackX0 = x0;
         stackX1 = x1;
         if (view.aimX >= 0) ry -= ui.dp(60);
@@ -2360,6 +2449,9 @@ public final class Game {
         }
     }
 
+    /** Rows no longer wrap: each is a strip that scrolls sideways (two short strips beat four tall rows). */
+    private static final boolean STRIPS = true;
+
     /** The palette's rows as drawn: a row too long for the width wraps onto more rows (labels never shrink). */
     private java.util.List<String[]> wrapped(String[][] rows, float wdt) {
         java.util.List<String[]> out = new java.util.ArrayList<String[]>();
@@ -2368,7 +2460,7 @@ public final class Game {
         float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(44);
         for (String[] row : rows) {
             if (row.length == 0) continue;
-            if (g == null || landscape) {
+            if (g == null || landscape || STRIPS) {
                 out.add(row);
                 continue;
             }
@@ -2449,6 +2541,9 @@ public final class Game {
     /** The tools (a bar along the bottom, or a rail down the left side), and the current tool's options. */
     private void bottomBars(Gfx g) {
         int W = g.width(), H = g.height();
+        stripN = 0;
+        stripItem.clear();
+        stripOfItem.clear();
         String[] ts = tools();
         if (landscape) {
             g.color(Ui.BAR);
@@ -2494,11 +2589,113 @@ public final class Game {
         String cap = paletteCaption();
         if (cap != null) {
             g.color(Ui.DIM);
-            g.text(Ui.fit(g, cap, W - ui.dp(20), ui.dp(Ui.S + 0.5f), false), ui.dp(10), py + ui.dp(16), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, false);
+            g.text(Ui.fit(g, cap, W - ui.dp(20), ui.dp(Ui.S + 0.5f), false), ui.dp(10), py + ui.dp(14.5f), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, false);
         }
-        float rh = ui.dp(46);
+        float rh = ui.dp(PAL_ROW);
         java.util.List<String[]> wr = wrapped(rows, W - ui.dp(8));
-        for (int r = 0; r < wr.size(); r++) paletteRow(g, wr.get(r), ui.dp(4), py + ui.dp(22) + r * rh, W - ui.dp(8), rh - ui.dp(6));
+        for (int r = 0; r < wr.size(); r++) stripRow(g, tool + ":" + palKey() + ":" + r, wr.get(r), ui.dp(4), py + ui.dp(PAL_CAP) + r * rh, W - ui.dp(8), rh - ui.dp(6));
+    }
+
+    /** Which of a tool's categories is open (each keeps its own scroll). */
+    private String palKey() {
+        String c = palCat.get(tool);
+        return c == null ? "" : c;
+    }
+
+    // the strips drawn this frame: where they are, how far each can scroll, and where each option sits in its strip
+    private final java.util.HashMap<String, Float> stripOff = new java.util.HashMap<String, Float>();
+    private final java.util.HashMap<String, float[]> stripItem = new java.util.HashMap<String, float[]>();
+    private final java.util.HashMap<String, String> stripOfItem = new java.util.HashMap<String, String>();
+    private final float[] stripR = new float[8 * 5];
+    private final String[] stripKey = new String[8];
+    private int stripN, stripDown = -1;
+    private boolean stripDrag;
+
+    /**
+     * One row of options as a strip: each as wide as its label wants. If they fit they fill the width (in proportion,
+     * like before); if not they keep their widths and the strip scrolls sideways under a finger, with a fade and an
+     * arrow at the edge that has more.
+     */
+    private void stripRow(Gfx g, String key, String[] row, float x, float y, float wdt, float h) {
+        int n = row.length / 2;
+        if (n == 0) return;
+        float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(STRIP_MIN);
+        float want = 0;
+        for (int i = 0; i < n; i++) want += Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(16));
+        want += gap * (n - 1);
+        // a short row (the brush sizes) fits as a segmented row with narrower buttons
+        if (want <= wdt) {
+            paletteRow(g, row, x, y, wdt, h);
+            return;
+        }
+        float max = want - wdt;
+        Float o = stripOff.get(key);
+        float off = Math.max(0, Math.min(max, o == null ? 0 : o));
+        stripOff.put(key, off);
+        if (stripN < stripKey.length) {
+            stripKey[stripN] = key;
+            int k = stripN * 5;
+            stripR[k] = x;
+            stripR[k + 1] = y - ui.dp(3);
+            stripR[k + 2] = wdt;
+            stripR[k + 3] = h + ui.dp(6);
+            stripR[k + 4] = max;
+            stripN++;
+        }
+        g.save();
+        g.clip(x, y - ui.dp(3), wdt, h + ui.dp(6));
+        float bx = x - off;
+        for (int i = 0; i < n; i++) {
+            float bw = Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(16));
+            stripItem.put(row[i * 2], new float[]{bx + off - x, bw, wdt});
+            stripOfItem.put(row[i * 2], key);
+            // only what is on screen takes taps (one cut by the edge still does, inside the strip)
+            if (bx + bw > x && bx < x + wdt) option(row[i * 2], row[i * 2 + 1], bx, y, bw, h);
+            bx += bw + gap;
+        }
+        g.restore();
+        // more to one side: a fade over the edge and a small arrow
+        float fw = ui.dp(26);
+        if (off > 1) stripEdge(g, x, y, fw, h, true);
+        if (off < max - 1) stripEdge(g, x + wdt - fw, y, fw, h, false);
+        ui.block(x - ui.dp(4), y - ui.dp(3), ui.dp(4), h + ui.dp(6));
+    }
+
+    /** The narrowest a strip's option gets (a touch target still 34 dp tall and at least this wide). */
+    private static final float STRIP_MIN = 36;
+
+    private void stripEdge(Gfx g, float x, float y, float fw, float h, boolean left) {
+        for (int s = 0; s < 6; s++) {
+            float a = (left ? 6 - s : s + 1) / 6f;
+            g.color(MapPainter.alpha(0xFF121820, Math.min(1, a * 1.1f)));
+            g.fillRect(x + s * fw / 6, y - ui.dp(3), fw / 6 + 0.5f, h + ui.dp(6));
+        }
+        float cx = left ? x + ui.dp(8) : x + fw - ui.dp(8), cy = y + h / 2, d = ui.dp(4) * (left ? -1 : 1);
+        g.color(Ui.TEXT);
+        g.line(cx - d * 0.6f, cy - ui.dp(5), cx + d * 0.6f, cy, ui.dp(2));
+        g.line(cx + d * 0.6f, cy, cx - d * 0.6f, cy + ui.dp(5), ui.dp(2));
+    }
+
+    /** Scrolls the strip that holds this option so it is in view (scripted taps; a picked option kept in sight). */
+    boolean reveal(String id) {
+        String key = stripOfItem.get(id);
+        float[] it = stripItem.get(id);
+        if (key == null || it == null) return false;
+        Float o = stripOff.get(key);
+        float off = o == null ? 0 : o;
+        if (it[0] < off) off = it[0] - ui.dp(30);
+        else if (it[0] + it[1] > off + it[2]) off = it[0] + it[1] - it[2] + ui.dp(30);
+        stripOff.put(key, Math.max(0, off));
+        return true;
+    }
+
+    /** The strip under a point, from the last frame, or -1. */
+    private int stripAt(float x, float y) {
+        for (int i = 0; i < stripN; i++) {
+            int k = i * 5;
+            if (x >= stripR[k] && y >= stripR[k + 1] && x < stripR[k] + stripR[k + 2] && y < stripR[k + 1] + stripR[k + 3]) return i;
+        }
+        return -1;
     }
 
     private void toolButton(String t, float x, float y, float w2, float h) {
@@ -2521,7 +2718,7 @@ public final class Game {
     private void paletteRow(Gfx g, String[] row, float x, float y, float wdt, float h) {
         int n = row.length / 2;
         if (n == 0) return;
-        float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(44);
+        float ts = ui.dp(12.5f), gap = ui.dp(4), min = ui.dp(STRIP_MIN);
         float want = 0;
         for (int i = 0; i < n; i++) want += Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(18));
         // each as wide as its label wants, in proportion: a long name gets the room it needs
@@ -2560,22 +2757,32 @@ public final class Game {
                 if (row.length > 2) labelW = Math.max(labelW, g.textWidth(row[i + 1], ts, true) + ui.dp(18));
         float availH = H - topH - ui.dp(8) - ui.dp(22) - ui.dp(10);
         String cap = paletteCaption();
-        float best = base;
+        float best = base, lastCapH = 0;
+        int lastLines = 1, lastGroups = 0;
         for (int cols = 2; cols <= 4; cols++) {
             float wdt = Math.max(cols == 2 ? base : 0, cols * labelW + (cols - 1) * ui.dp(8) + ui.dp(16));
             if (wdt > W * 0.5f && cols > 2) break;
             float capH = cap == null ? 0 : Math.min(3, Ui.lines(g, cap, wdt - ui.dp(20), ui.dp(Ui.S + 0.5f))) * ui.dp(Ui.S + 0.5f) * 1.3f + ui.dp(6);
-            int lines = 0;
-            for (String[] row : rows) lines += (row.length / 2 + cols - 1) / cols;
+            int lines = 0, groups = 0;
+            for (String[] row : rows) {
+                if (row.length == 0) continue;
+                lines += (row.length / 2 + rowCols(g, row, cols, wdt) - 1) / rowCols(g, row, cols, wdt);
+                groups++;
+            }
             for (int hi = 0; hi < 2; hi++) {
                 float bh = ui.dp(hi == 0 ? 40 : 34), gap = ui.dp(hi == 0 ? 6 : 4);
                 // the last that still fits across is kept if nothing fits down
                 sideCols = cols;
                 sideBh = bh;
                 best = Math.min(wdt, W * 0.5f);
-                if (capH + lines * (bh + gap) <= availH) return best;
+                if (capH + lines * (bh + gap) + Math.max(0, groups - 1) * ui.dp(SIDE_GROUP) <= availH) return best;
             }
+            lastCapH = capH;
+            lastLines = Math.max(1, lines);
+            lastGroups = groups;
         }
+        // nothing fits down even at the lower height: lower still, so the last option isn't under the screen's edge
+        sideBh = Math.max(ui.dp(28), (availH - lastCapH - Math.max(0, lastGroups - 1) * ui.dp(SIDE_GROUP)) / lastLines - ui.dp(4));
         return best;
     }
 
@@ -2593,11 +2800,16 @@ public final class Game {
         g.text(toolName(tool), x + ui.dp(10), yy + ui.dp(16), ui.dp(Ui.L), Gfx.ALIGN_LEFT, true);
         yy += ui.dp(22);
         if (cap != null) yy += ui.wrap(cap, x + ui.dp(10), yy + ui.dp(10), wdt - ui.dp(20), ui.dp(Ui.S + 0.5f), Ui.DIM, 3) + ui.dp(6);
-        int cols = Math.max(2, sideCols);
         float bh = sideBh > 0 ? sideBh : ui.dp(40), gap = bh < ui.dp(40) ? ui.dp(4) : ui.dp(6);
-        float bw = (wdt - ui.dp(16) - (cols - 1) * ui.dp(8)) / cols;
-        int k = 0;
+        boolean first = true;
         for (String[] row : rows) {
+            if (row.length == 0) continue;
+            // each row of options is a group of its own (the kinds, then the sizes), a little apart from the last
+            if (!first) yy += ui.dp(SIDE_GROUP);
+            first = false;
+            int cols = rowCols(g, row, Math.max(2, sideCols), wdt);
+            float bw = (wdt - ui.dp(16) - (cols - 1) * ui.dp(8)) / cols;
+            int k = 0;
             for (int i = 0; i < row.length / 2; i++) {
                 // a lone option, or a label longer than a column, takes the whole line
                 boolean wide = row.length == 2 || g.textWidth(row[i * 2 + 1], ui.dp(12.5f), true) > bw - ui.dp(12);
@@ -2605,8 +2817,19 @@ public final class Game {
                 option(row[i * 2], row[i * 2 + 1], x + ui.dp(8) + (k % cols) * (bw + ui.dp(8)), yy + (k / cols) * (bh + gap), wide ? wdt - ui.dp(16) : bw, bh);
                 k += wide ? cols : 1;
             }
-            if (k % cols != 0) k += cols - k % cols;
+            yy += ((k + cols - 1) / cols) * (bh + gap);
         }
+    }
+
+    /** The space between the side palette's groups of options. */
+    private static final float SIDE_GROUP = 10;
+
+    /** A side palette row's columns: short labels (the brush sizes) go four across, the rest as the panel's. */
+    private int rowCols(Gfx g, String[] row, int cols, float wdt) {
+        if (cols >= 4 || row.length < 8) return cols;
+        float bw = (wdt - ui.dp(16) - 3 * ui.dp(8)) / 4;
+        for (int i = 1; i < row.length; i += 2) if (g.textWidth(row[i], ui.dp(12.5f), true) > bw - ui.dp(12)) return cols;
+        return 4;
     }
 
     // ------------------------------------------------------------------ the inspector
@@ -2675,8 +2898,9 @@ public final class Game {
                 Content.ZType t = w.ztypeOf(i);
                 inspIcon = "dead";
                 inspIconCol = 0xFFFF7A6A;
-                sub = e.loc[i] == Ents.BODY ? "Destroyed" : title.equals(t.name) ? "One of the dead" : t.name;
-                bar("Health", hp, 0xFFB03030, (int) Math.max(0, e.hp[i]) + " of " + (int) e.maxHp[i]);
+                sub = e.loc[i] == Ents.BODY ? "Put down" + (title.equals(t.name) ? "" : ", " + t.name) : title.equals(t.name) ? "One of the dead" : t.name;
+                // a body has no health to show
+                if (e.loc[i] != Ents.BODY) bar("Health", hp, 0xFFB03030, (int) Math.max(0, e.hp[i]) + " of " + (int) e.maxHp[i]);
                 if ((e.flags[i] & Ents.F_HELMET) != 0) body.append("Wearing a helmet. ");
                 if (t.smash) body.append("Smashes through things. ");
             } else {
@@ -2685,8 +2909,8 @@ public final class Game {
                 inspIconCol = e.kind[i] == Ents.COP ? 0xFF7FA8FF : e.kind[i] == Ents.SOLDIER ? WorldView.C_ARMY : WorldView.C_CIV;
                 sub = u.name + (u.agency.length() > 0 ? ", " + u.agency : "");
                 if (e.loc[i] == Ents.BODY) sub = "Killed. " + sub;
-                bar("Health", hp, healthCol(hp), (int) Math.max(0, e.hp[i]) + " of " + (int) e.maxHp[i]);
-                if (u.weapon != null) bar("Ammo", e.ammo[i] / (float) Math.max(1, u.weapon.ammo), 0xFFE0C040, e.ammo[i] + " rounds, " + u.weapon.name);
+                if (e.loc[i] != Ents.BODY) bar("Health", hp, healthCol(hp), (int) Math.max(0, e.hp[i]) + " of " + (int) e.maxHp[i]);
+                if (u.weapon != null && e.loc[i] != Ents.BODY) bar("Ammo", e.ammo[i] / (float) Math.max(1, u.weapon.ammo), 0xFFE0C040, e.ammo[i] + " rounds, " + u.weapon.name);
                 if (e.armed(i)) {
                     String doing = w.aai.doing(i);
                     if (e.loc[i] == Ents.FREE && doing.length() > 0) sub = doing + ". " + sub;
@@ -2696,7 +2920,7 @@ public final class Game {
                     }
                     if (w.stats.rec.traceLength(i) > 0) inspTrace = i;
                 }
-                if (e.kills[i] > 0) body.append(e.kills[i]).append(" kills. ");
+                if (e.kills[i] > 0) body.append(e.kills[i]).append(e.kills[i] == 1 ? " kill. " : " kills. ");
                 if ((e.flags[i] & Ents.F_INFECTED) != 0) body.append("Bitten and infected. ");
                 if (e.squad[i] >= 0) {
                     Squads.Squad s = w.sq.get(e.squad[i]);
@@ -2704,15 +2928,20 @@ public final class Game {
                 }
                 if (e.kind[i] == Ents.CIV && i != w.playerEnt) {
                     String[] st = {"Out and about", "Fleeing", "Heading for shelter", "Evacuating", "Going home", ""};
-                    body.append(st[Math.min(5, e.state[i])]).append(". ");
+                    // (no line at all for a state with no words, rather than a lone full stop)
+                    String what = st[Math.min(5, e.state[i])];
+                    if (what.length() > 0) body.append(what).append(". ");
                 }
             }
             boolean squadable = e.squad[i] >= 0 && w.mode != World.MODE_SURVIVOR;
             // God can take over anyone living (the stick moves them; Release gives them back)
             boolean god = w.roles.role == Roles.GOD && replay == null && e.loc[i] == Ents.FREE && e.kind[i] != Ents.ZOMBIE && w.playerEnt < 0;
             java.util.List<String> acts = new java.util.ArrayList<String>();
-            acts.add("i:follow");
-            acts.add(cam.follow == i ? "Stop following" : "Follow");
+            // nothing to follow on a body
+            if (e.loc[i] != Ents.BODY) {
+                acts.add("i:follow");
+                acts.add(cam.follow == i ? "Stop following" : "Follow");
+            }
             if (squadable) {
                 acts.add("i:squad");
                 acts.add("Orders");
@@ -2740,7 +2969,7 @@ public final class Game {
             bar("Condition", cond, healthCol(cond), (int) (cond * 100) + "%");
             bar("Fuel", vs.fuel[v], 0xFFC08040, (int) (vs.fuel[v] * 100) + "%");
             if (t.seats > 0) bar("Aboard", vs.crewN[v] / (float) t.seats, 0xFF7FA8FF, vs.crewN[v] + " of " + t.seats);
-            if (vs.kills[v] > 0) body.append(vs.kills[v]).append(" kills. ");
+            if (vs.kills[v] > 0) body.append(vs.kills[v]).append(vs.kills[v] == 1 ? " kill. " : " kills. ");
             if (vs.squad[v] >= 0) {
                 Squads.Squad s = w.sq.get(vs.squad[v]);
                 body.append(s.name).append(": ").append(Squads.ORDER_NAMES[s.order]).append(". ");
@@ -2973,6 +3202,8 @@ public final class Game {
     private double survNoteSeen = -1;
     /** The top of the survival card and the left edge of its buttons (the radio keeps clear of both). */
     private float survTop = -1, survActX = -1;
+    /** The survival card's right edge and foot this frame (-1 without one): the radio keeps beside it if it reaches down. */
+    private float survCardR, survCardB = -1;
     /** Where the survival card goes: under the key's and the numbers' buttons, top left, clear of the person in the middle. */
     private float survCardY = -1;
 
@@ -3050,13 +3281,15 @@ public final class Game {
             cols.add(0xFFFF7A6A);
         }
         if (l == Ents.INSIDE) {
-            String st = s.barricaded() ? "Barricaded " + Math.round(s.doorStrength() * 100) + "%" : "Door open";
+            // a reinforced barricade is stronger than a whole one: as many times as strong, not over 100%
+            float ds = s.doorStrength();
+            String st = !s.barricaded() ? "Door open" : ds > 1.05f ? "Barricaded \u00d7" + Math.round(ds * 10) / 10f : "Barricaded " + Math.round(ds * 100) + "%";
             lines.add("Inside · " + st + (s.resting ? " · resting" : ""));
             cols.add(s.deadInside > 0 ? 0xFFFF7A6A : 0xFFFFE08A);
         } else if (l == Ents.ABOARD && s.car >= 0) {
             int v = s.car;
             boolean mob = w.veh.mobbed(v) || w.sp.zombiesNear(e, w.veh.x[v], w.veh.y[v], 26, 7) >= 5;
-            lines.add((mob ? "Mobbed! " : "Car · ") + "fuel " + Math.round(w.veh.fuel[v] * 100) + "% · " + Math.round(w.veh.hp[v] * 100 / w.veh.type(v).hp) + "%");
+            lines.add((mob ? "Mobbed! " : "Car · ") + "fuel " + Math.round(w.veh.fuel[v] * 100) + "% · body " + Math.round(w.veh.hp[v] * 100 / w.veh.type(v).hp) + "%");
             cols.add(mob || w.veh.fuel[v] < 0.1f ? 0xFFFF7A6A : 0xFF9EC4FF);
         }
         // the way to safety
@@ -3083,6 +3316,8 @@ public final class Game {
         g.fillRoundRect(x, y, cw, ch, ui.dp(10));
         ui.block(x, y, cw, ch);
         keepHud(x, y, x + cw, y + ch);
+        survCardR = x + cw;
+        survCardB = y + ch;
         float yy = y + pad + bh / 2;
         float iw = cw - pad * 2;
         needBar(g, "Health", e.hp[p] / Math.max(1, e.maxHp[p]), 0xFFE05A50, x + pad, yy, iw);
@@ -3279,17 +3514,26 @@ public final class Game {
         }
         // the campaign: how it stands, and the days
         boolean goal = goalShown();
-        int cols = land ? (goal ? 4 : 3) : 2;
-        if (land && goal) pw = Math.min(W - ui.dp(32), ui.dp(680));
+        // sideways: four across, so every button is on the screen (three left the last row under the edge)
+        int cols = land ? 4 : 2;
+        if (land) pw = Math.min(W - ui.dp(32), ui.dp(680));
         int rows = (items.length + cols - 1) / cols;
         float iw = pw - ui.dp(28);
         float ts = ui.dp(12.5f);
         int gl = goal ? Math.min(3, Ui.lines(g, goalText(), iw - ui.dp(20), ts)) : 0;
         float goalH = goal ? ui.dp(44) + gl * ts * 1.3f + ui.dp(10) : 0;
-        float ph = ui.dp(66) + goalH + ui.dp(56) + gap + rows * (bh + gap) + ui.dp(8);
-        ph = Math.min(ph, H - ui.dp(16));
+        float resumeH = ui.dp(52);
+        float ph = ui.dp(66) + goalH + resumeH + ui.dp(4) + gap + rows * (bh + gap) + ui.dp(8);
+        if (ph > H - ui.dp(16)) {
+            // a short screen: lower buttons (down to 36 dp, Resume to 42) rather than any cut off
+            resumeH = ui.dp(42);
+            float fixed = ui.dp(66) + goalH + resumeH + ui.dp(4) + gap + ui.dp(8);
+            bh = Math.max(ui.dp(36), Math.min(bh, (H - ui.dp(16) - fixed) / rows - gap));
+            ph = Math.min(fixed + rows * (bh + gap), H - ui.dp(16));
+        }
         float x = (W - pw) / 2, y = (H - ph) / 2;
         ui.panel(x, y, pw, ph);
+        modal(y, y + ph);
         g.color(Ui.TEXT);
         g.text("Paused", x + pw / 2, y + ui.dp(30), ui.dp(Ui.XL), Gfx.ALIGN_CENTER, true);
         g.color(Ui.DIM);
@@ -3318,15 +3562,17 @@ public final class Game {
             yy += goalH;
         }
         // the main thing: carry on
-        ui.bigButton("resume", ix, yy, iw, ui.dp(52), "Resume", Ui.ON);
-        yy += ui.dp(52) + gap + ui.dp(4);
+        ui.bigButton("resume", ix, yy, iw, resumeH, "Resume", Ui.ON);
+        yy += resumeH + gap + ui.dp(4);
         float cw = (iw - gap * (cols - 1)) / cols;
         for (int k = 0; k < items.length; k++) {
             boolean quit = items[k][0].equals("tomenu");
-            ui.button(items[k][0], ix + (k % cols) * (cw + gap), yy + (k / cols) * (bh + gap), cw, bh, items[k][1], false, 13);
+            // the last one alone on its line takes the whole line (no hole beside it)
+            float bw = k == items.length - 1 && k % cols == 0 ? iw : cw;
+            ui.button(items[k][0], ix + (k % cols) * (cw + gap), yy + (k / cols) * (bh + gap), bw, bh, items[k][1], false, 13);
             if (quit) {
                 g.color(0x60E0453A);
-                g.fillRect(ix + (k % cols) * (cw + gap) + ui.dp(6), yy + (k / cols) * (bh + gap) + bh - ui.dp(2), cw - ui.dp(12), ui.dp(2));
+                g.fillRect(ix + (k % cols) * (cw + gap) + ui.dp(6), yy + (k / cols) * (bh + gap) + bh - ui.dp(2), bw - ui.dp(12), ui.dp(2));
             }
         }
     }
@@ -3580,9 +3826,9 @@ public final class Game {
         // friends' results for the same challenge
         if (replay == null) {
             float hb = (W - m * 2 - ui.dp(8)) / 2;
-            ui.button("shareresult", m, y + ui.dp(4), hb, ui.dp(34), "Share my result", false, 12);
-            ui.button("addresult", m + hb + ui.dp(8), y + ui.dp(4), hb, ui.dp(34), "Add a friend's result", false, 12);
-            y += ui.dp(44);
+            ui.button("shareresult", m, y + ui.dp(10), hb, ui.dp(34), "Share my result", false, 12);
+            ui.button("addresult", m + hb + ui.dp(8), y + ui.dp(10), hb, ui.dp(34), "Add a friend's result", false, 12);
+            y += ui.dp(50);
             java.util.List<String[]> board = board(code);
             if (!board.isEmpty()) {
                 g.color(Ui.ACCENT);
@@ -3627,7 +3873,7 @@ public final class Game {
             g.color(k == 0 ? 0x60FFFFFF : 0x22FFFFFF);
             g.fillRect(gx, ly, gw, 1);
             g.color(0xFF7A8490);
-            g.text(k == 0 ? "0" : k == 1 ? "½" : "peak", gx - ui.dp(4), ly + ui.dp(4), ui.dp(Ui.S - 1), Gfx.ALIGN_RIGHT, false);
+            g.text(k == 0 ? "0" : k == 1 ? "½" : "peak", gx - ui.dp(4), ly + ui.dp(4), ui.dp(Ui.S), Gfx.ALIGN_RIGHT, false);
         }
         g.color(0x60FFFFFF);
         g.fillRect(gx, gy, 1, gh2);
@@ -3647,7 +3893,7 @@ public final class Game {
                     int hr = (int) ((World.START_HOUR + t / 60) % 24 + 0.01f);
                     int mn = (int) (((World.START_HOUR * 60 + t) % 60 + 60.01f) % 60);
                     String lab = stepMin >= 60 * 24 || hr == 0 && mn == 0 ? "Day " + (1 + (int) ((World.START_HOUR + t / 60 + 0.01f) / 24)) : (hr < 10 ? "0" : "") + hr + (mn < 10 ? ":0" : ":") + mn;
-                    g.text(lab, tx, gy + gh2 + ui.dp(14), ui.dp(Ui.S - 1), Gfx.ALIGN_CENTER, false);
+                    g.text(lab, tx, gy + gh2 + ui.dp(14), ui.dp(Ui.S), Gfx.ALIGN_CENTER, false);
                 }
             }
             series(g, s.tAlive, s.tTime, n, maxA, gx, gy, gw, gh2, 0xFFE8E0C8, t0, span);
@@ -3691,6 +3937,8 @@ public final class Game {
             }
             g.color(kc[k]);
             g.fillRoundRect(kx, y - ui.dp(k >= 4 ? 7 : 8), ui.dp(14), ui.dp(k >= 4 ? 2 : 4), ui.dp(1));
+            // the words lighter than the line, so the dimmer colours still read on the dark page
+            g.color(MapPainter.mix(kc[k] | 0xFF000000, 0xFFFFFFFF, 0.3f));
             g.text(keys[k], kx + ui.dp(18), y, ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, true);
             kx += kw;
         }
@@ -3841,7 +4089,7 @@ public final class Game {
         g.fillRoundRect(x0, top, ui.dp(4), h, ui.dp(2));
         float bw = ui.dp(84), cw = ui.dp(30);
         g.color(MapPainter.alpha(0xFFFFC070, a));
-        g.text("SLOWED TO 1x FOR", x0 + ui.dp(12), top + ui.dp(16), ui.dp(Ui.S - 1), Gfx.ALIGN_LEFT, true);
+        g.text("SLOWED TO 1x FOR", x0 + ui.dp(12), top + ui.dp(16), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
         g.color(MapPainter.alpha(0xFFFFFFFF, a));
         float ts = ui.dp(12.5f);
         g.text(Ui.fit(g, alertText, x1 - x0 - bw - cw - ui.dp(28), ts, true), x0 + ui.dp(12), top + ui.dp(34), ts, Gfx.ALIGN_LEFT, true);
@@ -3925,12 +4173,12 @@ public final class Game {
             g.fillCircle(pts[cnt * 2 - 2], pts[cnt * 2 - 1], ui.dp(2.2f));
         }
         g.color(0xFFFFD0C8);
-        g.textHalo("the dead " + WorldView.people(w.totalZombies()), sx + ui.dp(4), sy + ui.dp(11), ui.dp(Ui.S - 1.5f), Gfx.ALIGN_LEFT, true, 0xE0101318, ui.dp(1.5f));
+        g.textHalo("the dead " + WorldView.people(w.totalZombies()), sx + ui.dp(4), sy + ui.dp(11), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true, 0xE0101318, ui.dp(1.5f));
         float yy = sy + sparkH + ui.dp(6);
         for (int k = 0; k < rowsN; k++) {
             if (k == rowsFixed && topsH > 0) {
                 g.color(Ui.ACCENT);
-                g.text("TOP UNITS", x + pad, yy + ui.dp(12), ui.dp(Ui.S - 1), Gfx.ALIGN_LEFT, true);
+                g.text("TOP UNITS", x + pad, yy + ui.dp(12), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
                 yy += topsH;
             }
             float vw = g.textWidth(rowV[k], ts, true);
@@ -3991,13 +4239,13 @@ public final class Game {
             g.fillRect(bx + ui.dp(2), y + ui.dp(2) + ch - ui.dp(2.5f), Math.max(ui.dp(1), (cw - ui.dp(4)) * sm[1] / 100f), ui.dp(2));
             if (sm[2] > 0) {
                 g.color(0xFFFFFFFF);
-                g.text(sm[2] > 9 ? "9+" : sm[2] + "", bx + cw / 2, y + ui.dp(13), ui.dp(9.5f), Gfx.ALIGN_CENTER, true);
+                g.text(sm[2] > 9 ? "9+" : sm[2] + "", bx + cw / 2, y + ui.dp(13), ui.dp(Ui.S), Gfx.ALIGN_CENTER, true);
             }
         }
         if (last != null) {
             String t = "Then: " + last[2] + " of the dead close, " + last[3] + " with them, " + last[4] + " rounds" + (last[5] >= 0 ? ", target " + last[5] / 16 + " m off" : ", no target");
             g.color(0xFFB0B8C4);
-            g.text(Ui.fit(g, t, wdt, ui.dp(Ui.S - 0.5f), false), x, y + ui.dp(32), ui.dp(Ui.S - 0.5f), Gfx.ALIGN_LEFT, false);
+            g.text(Ui.fit(g, t, wdt, ui.dp(Ui.S), false), x, y + ui.dp(32), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
         }
     }
 
@@ -4996,6 +5244,8 @@ public final class Game {
                 String hit = ui.at(x, y);
                 toUi = hit != null;
                 ui.pressed = hit;
+                stripDown = screen == S_PLAY && !landscape ? stripAt(x, y) : -1;
+                stripDrag = false;
                 if (screen == S_PLAY && w != null && stickOn() && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
                     joyPtr = id;
                     toUi = true;
@@ -5025,6 +5275,15 @@ public final class Game {
             }
             if (Math.abs(x - downX) + Math.abs(y - downY) > ui.dp(10)) moved = true;
             if (toUi) {
+                if (stripDown >= 0 && stripDown < stripN && (stripDrag || moved && Math.abs(x - downX) > Math.abs(y - downY))) {
+                    // a sideways drag on a strip of options scrolls it instead of pressing what it started on
+                    stripDrag = true;
+                    ui.pressed = null;
+                    String key = stripKey[stripDown];
+                    Float o = stripOff.get(key);
+                    stripOff.put(key, Math.max(0, Math.min(stripR[stripDown * 5 + 4], (o == null ? 0 : o) - (x - ox))));
+                    return;
+                }
                 if (isScrollScreen() && moved) {
                     ui.pressed = null;
                     scroll = Math.max(0, Math.min(maxScroll, scroll - (y - oy)));

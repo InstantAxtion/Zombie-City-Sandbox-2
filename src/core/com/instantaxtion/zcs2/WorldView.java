@@ -189,6 +189,13 @@ public final class WorldView {
     public void labelAlways(Gfx g, String s, float x, float y, float sizeDp, int color, int align, boolean bold) {
         justPlaced = false;
         if (noLabels) return;
+        // never under the interface's own slots (the radio, a note, the minimap): it would read through them
+        if (hudN > 0) {
+            float sz = sizeDp * dp, tw = g.textWidth(s, sz, bold);
+            float x0 = align == Gfx.ALIGN_CENTER ? x - tw / 2 : align == Gfx.ALIGN_RIGHT ? x - tw : x, ly0 = y - sz * 0.95f, ly1 = y + sz * 0.35f;
+            for (int k = 0; k < hudN * 4; k += 4)
+                if (x0 < placed[k + 2] && x0 + tw > placed[k] && ly0 < placed[k + 3] && ly1 > placed[k + 1]) return;
+        }
         if (deferLabels && lqN < lqText.length) {
             // while the map's marks are still being drawn, the words wait, so no dot, symbol or badge lands on them
             int k = lqN++;
@@ -228,6 +235,8 @@ public final class WorldView {
     private float areaX0 = -1e9f, areaY0 = -1e9f, areaX1 = 1e9f, areaY1 = 1e9f;
     private final float[] keep = new float[4 * 16];
     private int keepN;
+    /** This frame's areas of the interface: the first of the placed rectangles (labels drawn regardless skip them). */
+    private int hudN;
 
     /** For the next frame drawn only: labels stay inside this screen rectangle. */
     public void labelArea(float x0, float y0, float x1, float y1) {
@@ -1037,14 +1046,28 @@ public final class WorldView {
         Ents e = w.e;
         float z = cam.zoom;
         if (z < 0.6f) {
-            // dots, batched by colour: the dead first and lighter (filled, a dark rim only from fairly close, so a
-            // big crowd is a mass rather than a heap of rings), the living over them, police and soldiers on top
-            // with a pale outline so they don't vanish among the dead
-            float size = Math.max(2.4f * dp, Math.min(4.2f * dp, 8 * z));
-            dots(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, z > 0.4f ? C_DEAD : C_DEAD_FAR, z > 0.4f ? DEAD_RIM : 0, size * 0.9f);
-            dots(g, cam, x0, y0, x1, y1, Ents.CIV, C_CIV, LIVING_LINE, size);
-            dots(g, cam, x0, y0, x1, y1, Ents.COP, C_COP, 0xFFF2F4F8, size * 1.3f);
-            dots(g, cam, x0, y0, x1, y1, Ents.SOLDIER, C_ARMY, 0xFFF2F4F8, size * 1.3f);
+            float size;
+            if (z >= TOKEN_ZOOM) {
+                // the middle zooms: a token of a few dp for each, a shape and a colour by kind (the dead round with a
+                // dark red rim, people round and pale, police a blue diamond, soldiers an olive square, both ringed
+                // white), so a crowd, a horde and the line holding it read apart at a glance
+                size = tokenSize(z);
+                tokens(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, size);
+                tokens(g, cam, x0, y0, x1, y1, Ents.CIV, size);
+                tokens(g, cam, x0, y0, x1, y1, Ents.COP, size);
+                tokens(g, cam, x0, y0, x1, y1, Ents.SOLDIER, size);
+                size *= 0.75f;
+            } else {
+                // further out: dots, batched by colour: the dead first and lighter (filled, no rim, so a big crowd is
+                // a mass rather than a heap of rings; the glow of crowds under them), the living over them, police and
+                // soldiers on top with a pale outline so they don't vanish among the dead
+                // 2.4 dp from far out, growing to 4 dp where the tokens take over (5 dp), so nothing jumps
+                size = (2.4f + 1.6f * Math.max(0, Math.min(1, (z - 0.1f) / (TOKEN_ZOOM - 0.1f)))) * dp;
+                dots(g, cam, x0, y0, x1, y1, Ents.ZOMBIE, C_DEAD_FAR, 0, size * 0.9f);
+                dots(g, cam, x0, y0, x1, y1, Ents.CIV, C_CIV, LIVING_LINE, size);
+                dots(g, cam, x0, y0, x1, y1, Ents.COP, C_COP, 0xFFF2F4F8, size * 1.3f);
+                dots(g, cam, x0, y0, x1, y1, Ents.SOLDIER, C_ARMY, 0xFFF2F4F8, size * 1.3f);
+            }
             if (w.playerEnt >= 0 && e.loc[w.playerEnt] == Ents.FREE) {
                 g.color(0xFFFFE040);
                 g.strokeCircle(cam.toScreenX(e.x[w.playerEnt]), cam.toScreenY(e.y[w.playerEnt]), 9 * dp, 2 * dp);
@@ -1074,6 +1097,103 @@ public final class WorldView {
                 int m = selected.mem[k];
                 if (e.loc[m] == Ents.FREE) g.strokeCircle(cam.toScreenX(e.x[m]), cam.toScreenY(e.y[m]), Math.max(9 * z, 6 * dp), 1.5f * dp);
             }
+        }
+    }
+
+    /** From this zoom up to the figures, people are drawn as tokens; below it as dots. */
+    static final float TOKEN_ZOOM = 0.25f;
+
+    /** A token's size in pixels: 5 dp at the token zoom, growing to 7 dp at 0.45 and on (the dead and people). */
+    private float tokenSize(float z) {
+        float t = Math.max(0, Math.min(1, (z - TOKEN_ZOOM) / (0.45f - TOKEN_ZOOM)));
+        return Math.round((5 + 2 * t) * dp);
+    }
+
+    // the token pictures, made for each size in pixels as it's needed (and again if the colours change)
+    private final java.util.HashMap<Integer, GImage[]> tokenImg = new java.util.HashMap<Integer, GImage[]>();
+    private int tokenStamp;
+
+    private GImage[] tokenSet(int px) {
+        int stamp = C_DEAD ^ C_CIV * 31 ^ C_COP * 17 ^ C_ARMY * 7 ^ DEAD_RIM;
+        if (stamp != tokenStamp) {
+            for (GImage[] set : tokenImg.values()) for (GImage im : set) im.recycle();
+            tokenImg.clear();
+            tokenStamp = stamp;
+        }
+        GImage[] set = tokenImg.get(px);
+        if (set == null) {
+            int big = Math.round(px * 1.3f);
+            set = new GImage[]{token(px, 0), token(px, 1), token(big, 2), token(big, 3)};
+            tokenImg.put(px, set);
+        }
+        return set;
+    }
+
+    /**
+     * One token, anti-aliased by coverage (4 x 4 samples a pixel): 0 the dead (round, a dark red rim), 1 a person
+     * (round, a dark line), 2 police (a diamond, ringed white), 3 a soldier (a rounded square, ringed white).
+     */
+    private GImage token(int n, int kind) {
+        int[] px = new int[n * n];
+        int fill = kind == 0 ? C_DEAD : kind == 1 ? C_CIV : kind == 2 ? C_COP : C_ARMY;
+        int line = kind == 0 ? MapPainter.mix(DEAD_RIM, 0xFFFF3030, 0.35f) : kind == 1 ? LIVING_LINE : 0xFFF2F4F8;
+        // a dark edge outside everything (so a token reads on pale roofs and dark roads alike), then the line, about
+        // 1.2 dp whatever the size, then the fill
+        float ew = Math.max(0.8f, 0.5f * dp) / (n / 2f), lw = Math.max(1.3f, (kind == 1 ? 0.8f : 1.2f) * dp) / (n / 2f);
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                int cf = 0, cl = 0, cd = 0, ce = 0;
+                for (int sy = 0; sy < 4; sy++)
+                    for (int sx = 0; sx < 4; sx++) {
+                        float ux = ((x + (sx + 0.5f) / 4) - n / 2f) / (n / 2f), uy = ((y + (sy + 0.5f) / 4) - n / 2f) / (n / 2f);
+                        // a distance-like measure: 1 at the shape's outer edge
+                        float d;
+                        if (kind == 2) d = (Math.abs(ux) + Math.abs(uy)) / 0.98f;
+                        else if (kind == 3) {
+                            // a rounded square 0.82 across from the middle, corners of 0.3: 1 + the signed distance
+                            float qx = Math.abs(ux) - 0.52f, qy = Math.abs(uy) - 0.52f;
+                            float ax = Math.max(0, qx), ay = Math.max(0, qy);
+                            d = 1 + (float) Math.sqrt(ax * ax + ay * ay) + Math.min(Math.max(qx, qy), 0) - 0.3f;
+                        } else d = (float) Math.sqrt(ux * ux + uy * uy) / 0.92f;
+                        if (d > 1) continue;
+                        if (d > 1 - ew) ce++;
+                        else if (d > 1 - ew - lw) cl++;
+                        else if (kind == 0 && ux * 0.6f + uy * 0.8f > 0.25f) cd++; // the dead shaded on one side
+                        else cf++;
+                    }
+                int tot = cf + cl + cd + ce;
+                if (tot == 0) continue;
+                int dark = MapPainter.shade(fill, 0.78f), edge = 0xFF0E0C0A;
+                int r = (((fill >> 16) & 255) * cf + ((line >> 16) & 255) * cl + ((dark >> 16) & 255) * cd + ((edge >> 16) & 255) * ce) / tot;
+                int gg = (((fill >> 8) & 255) * cf + ((line >> 8) & 255) * cl + ((dark >> 8) & 255) * cd + ((edge >> 8) & 255) * ce) / tot;
+                int b = ((fill & 255) * cf + (line & 255) * cl + (dark & 255) * cd + (edge & 255) * ce) / tot;
+                px[y * n + x] = (tot * 255 / 16) << 24 | r << 16 | gg << 8 | b;
+            }
+        GImage img = pf.newImage(n, n);
+        img.setPixels(px, n, n);
+        return img;
+    }
+
+    private void tokens(Gfx g, Camera cam, float x0, float y0, float x1, float y1, byte kind, float size) {
+        Ents e = w.e;
+        GImage[] set = tokenSet((int) size);
+        int k = kind == Ents.ZOMBIE ? 0 : kind == Ents.CIV ? 1 : kind == Ents.COP ? 2 : 3;
+        GImage img = set[k];
+        float s = img.width(), h = s / 2;
+        for (int i = 0; i < e.top; i++) {
+            if (e.loc[i] != Ents.FREE || e.kind[i] != kind) continue;
+            float x = e.x[i], y = e.y[i];
+            if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+            // whole pixels, so the token stays crisp
+            g.image(img, Math.round(cam.toScreenX(x) - h), Math.round(cam.toScreenY(y) - h), s, s);
+        }
+        if (k < 2) return;
+        // marksmen on their perches, over the tokens
+        for (int i = 0; i < e.top; i++) {
+            if (e.loc[i] != Ents.FREE || e.kind[i] != kind || !w.aai.has(i) || (w.aai.bits[i] & ArmedAI.B_PERCHED) == 0) continue;
+            float x = e.x[i], y = e.y[i];
+            if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+            perchMark(g, cam.toScreenX(x), cam.toScreenY(y), h + 2 * dp, cam.zoom >= 0.4f ? e.face[i] : Float.NaN);
         }
     }
 
@@ -1121,7 +1241,8 @@ public final class WorldView {
         if (colourBlind) body = dead ? C_DEAD : kind == Ents.COP ? C_COP : kind == Ents.SOLDIER ? C_ARMY : body;
         float a = e.face[i];
         float fx = (float) Math.cos(a), fy = (float) Math.sin(a);
-        float r = Math.max(rad * z, rad / 4 * 1.9f * dp);
+        // never smaller than the tokens of the zoom below (7 dp across, the head and outline included)
+        float r = Math.max(rad * z, rad / 4 * 2.6f * dp);
         if (dead) {
             // the dead lurch
             float wob = (float) Math.sin(time * 5 + i * 1.3f) * r * 0.18f;
@@ -1187,16 +1308,38 @@ public final class WorldView {
             g.color(0xFFFFFFFF);
             g.strokeCircle(sx, sy, r * 2.6f, 1.5f * dp);
         }
-        // a marksman on a perch: a small roof-chevron over them
-        if (!dead && kind != Ents.CIV && w.aai.has(i) && (w.aai.bits[i] & ArmedAI.B_PERCHED) != 0) {
-            float cy = sy - r * 2.4f, cw = Math.max(5 * dp, r * 1.2f);
-            g.color(0xFF0C0C0C);
-            g.line(sx - cw, cy + cw * 0.55f, sx, cy, 3.2f * dp);
-            g.line(sx, cy, sx + cw, cy + cw * 0.55f, 3.2f * dp);
-            g.color(0xFFFFE070);
-            g.line(sx - cw, cy + cw * 0.55f, sx, cy, 1.6f * dp);
-            g.line(sx, cy, sx + cw, cy + cw * 0.55f, 1.6f * dp);
+        // a marksman on a perch: a roof-chevron over them and the way they watch
+        if (!dead && kind != Ents.CIV && w.aai.has(i) && (w.aai.bits[i] & ArmedAI.B_PERCHED) != 0) perchMark(g, sx, sy, Math.max(r * 2.2f, 6 * dp), a);
+    }
+
+    /**
+     * A marksman holding a high place (overwatch: better aim and reach): a yellow roof-chevron over them, and from
+     * fairly close a short fan the way they face. Drawn at the token zooms too, so a perch reads from further out.
+     */
+    void perchMark(Gfx g, float sx, float sy, float lift, float face) {
+        float cw = 4.5f * dp, cy = sy - lift - cw * 0.3f;
+        if (face == face) {
+            float fx = (float) Math.cos(face), fy = (float) Math.sin(face), reach = 26 * dp;
+            for (int k = -1; k <= 1; k += 2) {
+                float ax = (float) Math.cos(face + k * 0.35f), ay = (float) Math.sin(face + k * 0.35f);
+                g.color(0x70FFE070);
+                dashedLine(g, sx + fx * 6 * dp, sy + fy * 6 * dp, sx + ax * reach, sy + ay * reach, 1.2f * dp, 3 * dp);
+            }
         }
+        g.color(0xFF0C0C0C);
+        g.line(sx - cw, cy + cw * 0.6f, sx, cy, 3.4f * dp);
+        g.line(sx, cy, sx + cw, cy + cw * 0.6f, 3.4f * dp);
+        g.color(0xFFFFE070);
+        g.line(sx - cw, cy + cw * 0.6f, sx, cy, 1.8f * dp);
+        g.line(sx, cy, sx + cw, cy + cw * 0.6f, 1.8f * dp);
+    }
+
+    /** A token for the key: 0 the dead, 1 a person, 2 police, 3 a soldier, centred at (x, y). */
+    void keyToken(Gfx g, int kind, float x, float y) {
+        GImage[] set = tokenSet(Math.round(7 * dp));
+        GImage img = set[kind];
+        float s = img.width();
+        g.image(img, Math.round(x - s / 2), Math.round(y - s / 2), s, s);
     }
 
     /** Ordinary clothes: warm, muted. */
@@ -1401,7 +1544,7 @@ public final class WorldView {
         float z = cam.zoom;
         // the interface's own areas are taken before any label
         for (int i = 0; i < keepN * 4; i++) placed[i] = keep[i];
-        placedN = keepN;
+        placedN = hudN = keepN;
         keepN = 0;
         layers(g, cam);
         // what just happened takes its place first; then what the simulation knows but didn't show
@@ -1586,10 +1729,13 @@ public final class WorldView {
                 float sx = cam.toScreenX(f.x), sy = cam.toScreenY(f.y);
                 if (sx < -30 * dp || sy < -30 * dp || sx > cam.sw + 30 * dp || sy > cam.sh + 30 * dp) continue;
                 boolean on = w.strat.online[f.id];
-                float s = (z < 0.12f ? 7.5f : 9.5f) * dp;
+                // from close in the building itself shows: the icon shrinks, then gives way to the name alone, so it
+                // never sits on the people at its door (where the fights are)
+                float s = (z < 0.12f ? 7.5f : z < 0.4f ? 9.5f : 7) * dp;
+                if (z >= 0.6f) s = 0;
                 // an icon only where it doesn't cover a name (or another icon)
-                if (!place(sx - s - dp, sy - s - dp, sx + s + dp, sy + s + dp)) continue;
-                facilityIcon(g, f.kind, sx, sy, on, s);
+                if (s > 0 && !place(sx - s - dp, sy - s - dp, sx + s + dp, sy + s + dp)) continue;
+                if (s > 0) facilityIcon(g, f.kind, sx, sy, on, s);
                 if (z > 0.35f && names) {
                     String fn = on ? f.name : f.name + " (overrun)";
                     float tw = g.textWidth(fn, 10.5f * dp, false), ly = sy + s + 12 * dp;
@@ -1826,11 +1972,22 @@ public final class WorldView {
         if (z > 0.08f && !w.strategic) {
             ArmedAI ai = w.aai;
             for (int k = 0; k < ai.droneN; k++) {
-                float a = time * 1.3f + k * 2.1f, orbit = 34;
+                // what it watches (the dead there are seen by the authorities and shown to the squad): a faint ring
+                float rr = DRONE_SEES * z;
+                if (z >= 0.3f && rr < Math.max(cam.sw, cam.sh)) {
+                    float cx = cam.toScreenX(ai.drones[k * 2]), cy = cam.toScreenY(ai.drones[k * 2 + 1]);
+                    if (cx > -rr && cy > -rr && cx < cam.sw + rr && cy < cam.sh + rr) {
+                        g.color(0x1490C8FF);
+                        g.fillCircle(cx, cy, rr);
+                        g.color(0x9090C8FF);
+                        dashedCircle(g, cx, cy, rr, 1.3f * dp, 6 * dp);
+                    }
+                }
+                float a = time * 1.3f + k * 2.1f, orbit = Math.max(34, 16 * dp / z);
                 float dx = ai.drones[k * 2] + (float) Math.cos(a) * orbit, dy = ai.drones[k * 2 + 1] + (float) Math.sin(a) * orbit;
                 float sx = cam.toScreenX(dx), sy = cam.toScreenY(dy);
                 if (sx < -20 * dp || sy < -20 * dp || sx > cam.sw + 20 * dp || sy > cam.sh + 20 * dp) continue;
-                quad(g, sx, sy, Math.max(5 * dp, 9 * z), a);
+                quad(g, sx, sy, Math.max(4.5f * dp, 9 * z), a);
             }
         }
         // the precinct: its cordon posts from further out, and how long each call in its district has waited
@@ -1986,7 +2143,7 @@ public final class WorldView {
         lqN = 0;
         deferLabels = true;
         for (int i = 0; i < keepN * 4; i++) placed[i] = keep[i];
-        placedN = keepN;
+        placedN = hudN = keepN;
         keepN = 0;
         nationLabels(g, cam);
         flushLabels(g);
@@ -2795,6 +2952,18 @@ public final class WorldView {
             spacedSb.append(s.charAt(i));
         }
         return spacedSb.toString();
+    }
+
+    /** How far a drone sees round where it flies (ArmedAI.droneOver's reach), px: drawn as its ring. */
+    static final float DRONE_SEES = 450;
+
+    /** A dashed circle: dashes of about 'dash' pixels round it. */
+    static void dashedCircle(Gfx g, float cx, float cy, float r, float lw, float dash) {
+        int n = Math.max(8, Math.min(96, (int) (Math.PI * 2 * r / dash / 2) * 2));
+        for (int k = 0; k < n; k += 2) {
+            double a0 = Math.PI * 2 * k / n, a1 = Math.PI * 2 * (k + 1) / n;
+            g.line(cx + (float) Math.cos(a0) * r, cy + (float) Math.sin(a0) * r, cx + (float) Math.cos(a1) * r, cy + (float) Math.sin(a1) * r, lw);
+        }
     }
 
     static void dashedLine(Gfx g, float x1, float y1, float x2, float y2, float lw, float dash) {
