@@ -1494,7 +1494,8 @@ public final class Tests {
                 // TRAFFIC_OFF=1: with the rules of the road and the traffic unit at checkpoints off, the state is exactly
                 // what it was before them (GOLDEN_STATE_PRE_TRAFFIC)
                 boolean trafficOff = System.getenv("TRAFFIC_OFF") != null;
-                if (trafficOff) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
+                // (the services came before the rules of the road: SERVICES_OFF turns both off)
+                if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
                 for (int k = 0; k < GOLDEN.length; k++) {
                     long[][] got = golden(k);
                     if (off || trafficOff) {
@@ -1516,7 +1517,7 @@ public final class Tests {
                 }
                 SectorIndex.paranoid = false;
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 1);
-                if (trafficOff) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
+                if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
                 check(bad.length() == 0, "outcomes changed:" + bad);
             }
         });
@@ -1941,8 +1942,10 @@ public final class Tests {
                         if (k == 1) for (Region.Facility f : w.r.facilities) if (f.kind == Region.F_PHONE) w.strat.online[f.id] = false;
                         play(w, 1, t % 10 == 0);
                         if (t == 14) check(w.command.repZ[c.id] < w.stats.zBySettlement[c.id], "the reports caught up instantly");
+                        // what they knew while it was growing (the first half minute): later on, as the dead are put down,
+                        // the reports lag the other way, and how far they lag then is about the fight, not the phones
+                        if (t >= 5 && t < 35) seen[k] += w.command.repZ[c.id] / Math.max(1, w.stats.zBySettlement[c.id]);
                     }
-                    seen[k] = w.command.repZ[c.id] / Math.max(1, w.stats.zBySettlement[c.id]);
                     check(w.command.repZ[c.id] > 0, "nothing was ever reported");
                     w.shutdown();
                 }
