@@ -576,6 +576,27 @@ Every phase merges with `./test.sh` green and a working APK. National maps stay 
 - **Left**: trains don't pass the capital's centre on the default map (NationGen: the nearest railway is 1.3 km from it
   and its one station 7.5 km); soldiers' spacing on arrival.
 
+**P10c. Map leftovers** (as built)
+- **Small towns** (villages, and towns under 15,000: `NationGen.smallPlace`) are laid out whole rather than pruned:
+  no ragged edge, no cul-de-sac ends, every sector edge kept (a road round every block of sectors and round the town),
+  parks still whole; a fringe sector of a small town with a core gets no streets of its own (its houses face the edge
+  road; one with a facility block keeps its streets).
+- **Coasts**: the coarse water (ChunkGen `K`/`D`, NationPainter `kw`/`kd`) is blurred over 5 x 5 cells
+  (`ChunkGen.softWater`, wet cells kept at least 0.65 and dry ones at most 0.35, so every cell's middle stays what it was)
+  and read with Catmull-Rom (`ChunkGen.smooth`), the same in chunks and pictures; ChunkGen's window is 16 cells.
+- **Islands** off a coast sink towards the map's edge (`islandHeight`); the Archipelago's island off the edge stays.
+- **Power lines** follow a search on sectors (`powerWay`): towns 40, water about 12 a wet cell (a cable only where
+  there's no way round), country-road sectors 3; smoothed, a pylon every 75 tiles.
+- **Loops** see the loops laid before them (no two cross).
+- **Railways**: every city's central station has a line out of each end of its yard where there's anything that way
+  (a station, else a junction with the nearest line); a line to the north or south leaves by the end fewer lines use.
+  Inside its own town a line keeps square to the grid (`gridLeg`: along the middle of the yard's blocks, then across the
+  streets, eased corners). `crossings()`: where a railway or highway crosses a town's minor street, the street stops
+  either side (unless that cut something off); a road between places meets the streets it crosses at junctions.
+  `RoadGraph.removeEdges` (before `finish`) drops edges and maps landmark edges.
+- **Speed**: `Sea.route` searches a box round the crossing first (the wide one only if needed) and straightens in
+  linear time.
+
 **P11 (optional). Retire `RegionGen`**: move the remaining 768/1024 tests to small `NationGen` maps.
 
 **Normal-day life (alongside P9b)**
