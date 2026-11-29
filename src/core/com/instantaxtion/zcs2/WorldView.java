@@ -3648,7 +3648,9 @@ public final class WorldView {
                     } else {
                         align = Gfx.ALIGN_CENTER;
                         int cc = c - around;
-                        float by = sy + (cc == 0 ? 0 : (cc % 2 == 1 ? -1 : 1) * ((cc + 1) / 2) * (size + 18) * dp);
+                        // (on a national map, just past the marks, the name eases down from where it sat over its mark)
+                        float lift = nat != null && cc == 0 ? (1 - clamp01((z - 0.05f) / 0.04f)) * (2.5f * dp + (two ? sub : 0) + descent) : 0;
+                        float by = sy - lift + (cc == 0 ? 0 : (cc % 2 == 1 ? -1 : 1) * ((cc + 1) / 2) * (size + 18) * dp);
                         x0 = sx - tw / 2;
                         y0 = by - size * dp;
                         h = size * dp + (two ? (size * 0.4f + 14) * dp : 3 * dp);
