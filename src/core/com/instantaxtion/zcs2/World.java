@@ -79,6 +79,8 @@ public final class World {
      * their saves are exactly as before.
      */
     public final Survival surv;
+    /** Hold the base (Base): a module only in games of that mode (enableBase), so other games are exactly as before. */
+    public final Base base;
     /** Helicopters, ambulances, checkpoints, corridors, rescues, aid, seizures, strains, flights (Services). */
     public final Services services;
     /** What decisions cost and lead to (Stakes): a module only once a game is started with it (Actions.STAKES). */
@@ -216,6 +218,7 @@ public final class World {
         modules.add(stats.rec); // reads the world, changes nothing: last
         surv = new Survival(this);
         stakes = new Stakes(this);
+        base = new Base(this);
         combat = new Combat(this);
         par = new Parallel(threads);
     }
@@ -674,6 +677,12 @@ public final class World {
     public void enableSurvival() {
         if (!modules.contains(surv)) modules.add(surv);
         surv.enabled = true;
+    }
+
+    /** The base joins the modules (last: it reads what the step did). Once; a save with its part calls it too. */
+    public void enableBase() {
+        if (!modules.contains(base)) modules.add(base);
+        base.enabled = true;
     }
 
     /** The person the player plays is alive: on the street, in a vehicle or hiding in a building. */

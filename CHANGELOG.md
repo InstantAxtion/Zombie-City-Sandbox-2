@@ -24,6 +24,7 @@ The whole country, simpler to play.
 - New kinds of country: islands with bridges and ferries, desert, swamp and frozen north.
 - A cleaner, friendlier screen: Play starts a game in one tap, simpler words everywhere, tools grouped by what they do, and a text size setting.
 - Learn to play: a short guided game, and a tip the first time you pick each tool.
+- Hold the base: a new mode. Pick a place, build walls, guns, watchtowers and floodlights, and hold off waves of zombies, day and night. Send scavengers out, take in survivors, and see how many waves you last.
 - Survive as one person: hide, search buildings for food and weapons, drive, and bring up to three friends.
 - More help in the fight: helicopters, ambulances, fire crews, engineers who build walls, and boats.
 - Boats you command: police patrol boats, army gunboats, landing craft and a navy fast boat. They stay on the water, land troops on islands, rescue people from the shore and can stop a ferry.

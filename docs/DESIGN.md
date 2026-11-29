@@ -367,6 +367,38 @@ The dead brush goes to 250,000: up to 1,500 as individuals (`Tools.MASS_INDIVIDU
 of the sectors round about. The tests replay a session using every new verb, save and load it, and check that a
 machine-gun nest kills and razor wire holds the dead back.
 
+## Holding a base
+
+A mode of its own (`Base`, a module only in its games, like `Survival`; `BaseScreens` is its interface). The
+starts are scenarios made in code (`Base.addScenarios`, mode `base`, kept out of content.ini's fingerprint): a
+police station, a farm, a mall, a prison, and "pick anywhere" (a kind of place, town square, compound, farm,
+police station, mall, prison or island, near a point tapped on the preview). The choices (waves to survive or
+endless, the difficulty, the place) go into a copy of the scenario with its own id, so the replay header carries
+them. The player is the Base commander (`Roles.BASE`): Build, Orders, Look, Map.
+
+- Setup clears the people round the base (they left the country), puts the defenders down as the base's squads
+  and plans the first wave. Police and soldiers not the base's leave its ground, and its calls aren't the
+  dispatchers': the base holds out alone.
+- Building is `Actions.BASE` (`Base.OP_BUILD`): walls, barricades and gates are tiles paid per tile laid (gates
+  open between waves, shut during them); the rest are `Defences`, with three new kinds: the watchtower (aim x1.25,
+  a marksman x1.5, range x1.4 on its platform), the floodlight (cancels the dark's aim x0.6 in its pool, only with
+  power) and the generator (powers lights within its cables' reach; a night's fuel). A base's MG nest comes with a
+  belt of 900 rounds; repairs (one verb, priced by the damage) rebuild broken sections, clear the dents, restock
+  wire, guns and fuel and find a new gunner.
+- Waves: size 10 + 5n + 1.1n^2 + 0.09n^3 (x1.45 at night, x0.7 easy, x1.35 hard), from 1 side (waves 1-2), 2
+  (3-5), 3 (6-9) or 4, gathering 560 px beyond the edge and coming in over 30 s; runners, dogs, brutes, the
+  armoured, bruisers and giants as the waves grow. Everything comes from the seed and the wave number. A wave ends
+  when its dead are down, or after 260 s with a quarter left (the stragglers out beyond the walls drift away).
+- Between waves (150 s; 240 before the first): scavenging teams (a trip of 100 s; the risk grows with the wave,
+  the distance and the night, the yield falls as the area runs dry), survivors at the gate to take in, volunteers
+  armed for 30 supplies; hold the walls (towers, sandbags, then the side the waves come from), fall back to the
+  keep, sortie. The dead in the keep with no defender to stop them take the people sheltering there.
+- It falls when nobody is left to defend it. Score (endless): 100 a wave, 20 a person saved, 2 a kill, -25 a loss.
+
+Balance (BaseTests.main: a bot that builds a ring with walls facing the waves, sandbags, wire, then an MG, a
+tower, a generator and lights, crates; repairs, takes in, arms and scavenges; the 1024 test map, normal, two
+seeds each, capped at 16): farm 11 and 10 waves, prison 8 and 10, mall 12 and 16, police station 16 and 16.
+
 ## Director mode: replays are exact
 
 Every change the player makes goes through `Actions`, which records it in `Director` with the tick it happens

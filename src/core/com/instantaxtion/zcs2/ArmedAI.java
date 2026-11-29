@@ -163,13 +163,18 @@ final class ArmedAI {
         if ((b & B_PERCHED) != 0) m *= 1.15f;
         if ((b & B_COVER) != 0 && docOf[w.e.type[i]] != D_ARMY) m *= 1.08f;
         if (w.defs.count[Defences.SANDBAGS] > 0 && w.defs.sandbagged(w.e.x[i], w.e.y[i])) m *= 1.12f;
+        if (w.defs.count[Defences.TOWER] > 0 && w.defs.inTower(w.e.x[i], w.e.y[i])) m *= "marksman".equals(w.unitOf(i).role) ? Base.TOWER_MARKSMAN : Base.TOWER_AIM;
+        // holding a base at night: hard to hit what you can't see, unless a floodlight is on
+        if (w.base.enabled && w.night() && !w.defs.lit(w.e.x[i], w.e.y[i])) m *= Base.DARK_AIM;
         // shaky hands
         if (nerve[i] < 0.35f) m *= 0.85f + 0.4f * nerve[i];
         return m;
     }
 
     float rangeMul(int i) {
-        return has(i) && (bits[i] & B_PERCHED) != 0 ? 1.2f : 1;
+        float m = has(i) && (bits[i] & B_PERCHED) != 0 ? 1.2f : 1;
+        if (w.defs.count[Defences.TOWER] > 0 && w.defs.inTower(w.e.x[i], w.e.y[i])) m *= Base.TOWER_RANGE;
+        return m;
     }
 
     /** A round fired: one fewer in the magazine. */

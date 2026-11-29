@@ -15,7 +15,7 @@ public final class Actions {
             DEFENCE = 31, BUILD = 32, VEH_ORDER = 33, DRIVE = 34, POSSESS = 35, STANCE = 36, SQ_ORDER = 37, MOUNT = 38,
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
             ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52,
-            UNDO = 53, DECIDE = 54, STAKES = 55;
+            UNDO = 53, DECIDE = 54, STAKES = 55, BASE = 56;
 
     /** How many of the player's last actions can be taken back. */
     public static final int UNDO_MAX = 8;
@@ -414,6 +414,7 @@ public final class Actions {
             case ADMIT: w.services.setAdmitBitten(i[0], i[1] != 0, true); return null;
             case CORRIDOR: return w.services.openCorridor(i[0], true);
             case UNDO: return applyUndo(w, f, i);
+            case BASE: return i.length > 0 ? w.base.act(i[0], f, i) : Boolean.FALSE;
             default:
                 return null;
         }
@@ -719,6 +720,16 @@ public final class Actions {
 
     public static boolean survival(World w, int op) {
         return survival(w, op, 0, 0);
+    }
+
+    /** Hold the base: one of the commander's verbs (Base.OP_*), with its argument (an item, a team's size) at a place. */
+    public static Object base(World w, int op, int arg, float x, float y) {
+        return exec(w, BASE, new float[]{x, y}, new int[]{op, arg}, null);
+    }
+
+    public static boolean base(World w, int op) {
+        Object r = base(w, op, 0, 0, 0);
+        return r instanceof Boolean ? (Boolean) r : r instanceof Integer && (Integer) r > 0;
     }
 
     public static void generalCommands(World w, boolean on) {

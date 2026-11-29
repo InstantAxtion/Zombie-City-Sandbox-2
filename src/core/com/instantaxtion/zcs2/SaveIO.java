@@ -502,6 +502,7 @@ public final class SaveIO {
             if (id.equals(w.surv.id())) w.enableSurvival();
             // (stakes too: a module only in games started with them)
             if (id.equals(w.stakes.id()) && !w.modules.contains(w.stakes)) w.modules.add(w.stakes);
+            if (id.equals(w.base.id())) w.enableBase();
             for (Module m : w.modules)
                 if (m.id().equals(id)) m.load(new DataInputStream(new java.io.ByteArrayInputStream(data)));
         }

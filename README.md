@@ -99,6 +99,17 @@ changed in each version: [`CHANGELOG.md`](CHANGELOG.md).
   coast, retake a fallen state, protect the capital from hordes of tens of thousands. A campaign's progress (and
   the days left) is a line under the top bar and a section of the pause menu. Survival: as a survivor or on patrol
   as an officer.
+- **Hold the base.** A mode of its own (Custom game, Hold the base): a police station, a farm, a mall, a prison, or
+  any kind of place (a town square, a compound, a farm, a police station, a mall, a prison, an island) picked on the
+  map. A budget of supplies and a few defenders (police, soldiers or armed survivors, by the place); walls,
+  barricades, gates, sandbags, razor wire, machine-gun nests, watchtowers (further, steadier shots), floodlights and
+  the generators they need, ammunition crates and medkits, each for its price. Waves of the dead come from the
+  edges, bigger each time, from more sides, with runners, dogs, brutes and giants among them; the next one's
+  direction and countdown are shown while you build, and nights are harder (nobody aims well in the dark outside a
+  lit floodlight). Between waves: repair, send scavengers out (some don't come back), take in survivors and arm
+  them, and tell the defenders to hold the walls, fall back to the keep or sortie. Survive 8, 10 or 12 waves, or
+  play endless for a score; the report has the base's own section. Every order is a recorded input, so a game
+  replays and saves exactly (`Base`, `BaseScreens`).
 - **Director mode.** Every game records what the player did and where the camera looked; save a replay from the
   pause menu (a few kilobytes) and it rebuilds the whole outbreak from its start, exactly, and you can take over
   when it ends. A timelapse plays the country back hour by hour. Under a replay, a scrubber goes to any moment

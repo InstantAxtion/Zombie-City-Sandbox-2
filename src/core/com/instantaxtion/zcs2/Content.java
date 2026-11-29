@@ -190,7 +190,16 @@ public final class Content {
         } catch (RuntimeException e) {
             throw new IOException(c.where + ": " + e);
         }
+        // the hold-the-base starts are made in code (kept out of the fingerprint: they change nothing a save holds)
+        Base.addScenarios(c);
         return c;
+    }
+
+    /** A scenario made in code (Base's starts). */
+    void addBuilt(Scenario sc) {
+        sc.index = scenarios.size();
+        scenarios.add(sc);
+        scById.put(sc.id, sc);
     }
 
     /** Where the loader is (a section and its line), for its error messages. */

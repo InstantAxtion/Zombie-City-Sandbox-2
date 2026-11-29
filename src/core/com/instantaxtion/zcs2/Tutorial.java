@@ -553,7 +553,7 @@ final class Tutorial {
                 tipT = 6.5f;
             }
         }
-        if (tipT <= 0 || tipText == null) return;
+        if (tipT <= 0 || tipText == null || g0.baseUi.tip >= 0) return; // (the base's own tips come first)
         tipT -= dt;
         Ui ui = g0.ui;
         float a = Math.min(1, Math.min(tipT / 0.4f, 1));

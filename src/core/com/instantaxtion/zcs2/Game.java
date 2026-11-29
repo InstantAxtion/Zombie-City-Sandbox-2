@@ -21,6 +21,8 @@ public final class Game {
     final Settings settings = new Settings();
     final Ui ui = new Ui();
     final Camera cam = new Camera();
+    /** Hold the base: its choices, HUD, palettes, tips and report (BaseScreens). */
+    final BaseScreens baseUi = new BaseScreens(this);
     /** What's heard (and the captions, vibration and screen shake that go with it): reads the world, never changes it. */
     final AudioDirector audio;
     Content content;
@@ -982,14 +984,15 @@ public final class Game {
 
     // ------------------------------------------------------------------ new game
 
-    static final String[] TABS = {"Sandbox", "Campaigns", "Survive", "Yours"};
+    static final String[] TABS = {"Sandbox", "Campaigns", "Survive", "Hold the base", "Yours"};
 
     /** The scenarios under a New Game tab: sandbox, the commander campaigns, survival, the player's own. */
     List<Content.Scenario> scenariosFor(int tab) {
         List<Content.Scenario> out = new java.util.ArrayList<Content.Scenario>();
-        String m = tab == 0 ? "sandbox" : tab == 1 ? "commander" : "survivor";
+        String m = tab == 0 ? "sandbox" : tab == 1 ? "commander" : tab == 2 ? "survivor" : "base";
         for (Content.Scenario s : content.scenarios) {
-            if (tab == 3 ? s.custom : !s.custom && s.mode.equals(m)) out.add(s);
+            // (the base tab: its starts, not the copies with a game's choices that replays bring back)
+            if (tab == 4 ? s.custom : !s.custom && s.mode.equals(m) && (tab != 3 || BaseScreens.preset(s.id))) out.add(s);
         }
         return out;
     }
@@ -1002,6 +1005,7 @@ public final class Game {
     /** The roles offered for the chosen scenario. */
     int[] rolesFor(Content.Scenario sc) {
         if (sc != null && sc.mode.equals("survivor")) return new int[]{Roles.SURVIVOR, Roles.OFFICER};
+        if (sc != null && sc.mode.equals("base")) return new int[]{Roles.BASE};
         return new int[]{Roles.GOD, Roles.PRESIDENT, Roles.MILITARY, Roles.INCIDENT, Roles.PRECINCT, Roles.SQUAD, Roles.OFFICER, Roles.SURVIVOR};
     }
 
@@ -1096,6 +1100,27 @@ public final class Game {
         }
     }
 
+    /** The mode tabs: one row when every name fits whole, else two (three, then two); returns their height. */
+    private float modeTabs(Gfx g, float m, float y, float colW) {
+        float gap = ui.dp(6), h = ui.dp(38);
+        float cw = (colW - gap * (TABS.length - 1)) / TABS.length;
+        boolean one = true;
+        for (String t : TABS) if (g.textWidth(t, ui.dp(13), true) > cw - ui.dp(10)) one = false;
+        if (one) {
+            float ts = ui.rowSize(TABS, cw, 13);
+            for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + gap), y, cw, h, TABS[i], ngMode == i, ts);
+            return h + ui.dp(8);
+        }
+        int first = 3;
+        float c1 = (colW - gap * (first - 1)) / first, c2 = (colW - gap * (TABS.length - first - 1)) / (TABS.length - first);
+        for (int i = 0; i < TABS.length; i++) {
+            boolean top = i < first;
+            float x = top ? m + i * (c1 + gap) : m + (i - first) * (c2 + gap);
+            ui.button("mode:" + i, x, top ? y : y + h + gap, top ? c1 : c2, h, TABS[i], ngMode == i, 13);
+        }
+        return h * 2 + gap + ui.dp(8);
+    }
+
     private void newGame(Gfx g) {
         int W = g.width(), H = g.height();
         g.color(Ui.SCREEN);
@@ -1109,14 +1134,12 @@ public final class Game {
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
         ui.title("Custom game", m + ui.dp(84), ui.dp(35));
         y = ui.dp(56);
-        float cw = (colW - ui.dp(6) * (TABS.length - 1)) / TABS.length;
-        float tabTs = ui.rowSize(TABS, cw, 13);
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y, cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
-        y += ui.dp(46);
+        float tabsH = modeTabs(g, m, y, colW);
+        y += tabsH;
         List<Content.Scenario> list = scenariosFor(ngMode);
         if (ngScenario >= list.size()) ngScenario = 0;
         // the list: a fixed area (so nothing below jumps between tabs), cards as tall as their text, scrolling
-        float listH = land ? H - y - m : Math.max(ui.dp(150), H * 0.3f);
+        float listH = land ? H - y - m : ngMode == 3 ? Math.max(ui.dp(120), H * 0.17f) : Math.max(ui.dp(150), H * 0.3f);
         float total = 0;
         for (Content.Scenario s : list) total += ui.cardH(s.desc, colW) + ui.dp(6);
         maxScroll = Math.max(0, total - listH);
@@ -1137,7 +1160,7 @@ public final class Game {
         ui.unclipHits();
         // a card half scrolled out of the list mustn't take taps outside it: the tabs above go on top again, and
         // below the list nothing of it can be tapped
-        for (int i = 0; i < TABS.length; i++) ui.button("mode:" + i, m + i * (cw + ui.dp(6)), y - ui.dp(46), cw, ui.dp(38), TABS[i], ngMode == i, tabTs);
+        modeTabs(g, m, y - tabsH, colW);
         ui.block(0, y + listH, land ? m + colW + ui.dp(8) : W, H - y - listH);
         if (list.isEmpty()) {
             g.color(Ui.DIM);
@@ -1154,6 +1177,9 @@ public final class Game {
         Content.Scenario sc = chosenScenario();
         int role = chosenRole();
         float rh = ui.dp(48);
+        boolean baseMode = sc != null && "base".equals(sc.mode);
+        if (baseMode) ry = baseUi.options(g, sc, rightX, ry, rightW) + ui.dp(4);
+        else {
         ui.button("rolesheet", rightX, ry, rightW, rh, "", false);
         g.color(0xFF2A3644);
         g.fillCircle(rightX + ui.dp(24), ry + rh / 2, ui.dp(15));
@@ -1168,6 +1194,7 @@ public final class Game {
         float dh = Ui.lines(g, Roles.DESC[role], rightW, ui.dp(12)) * ui.dp(12) * 1.3f;
         ui.wrap(Roles.DESC[role], rightX, ry + ui.dp(16), rightW, ui.dp(12), Ui.DIM, 5);
         ry += Math.min(dh, ui.dp(12) * 1.3f * 5) + ui.dp(12);
+        }
         // the map
         float bw = (rightW - ui.dp(16)) / 3;
         ui.dropdown("preset", rightX, ry, bw, ui.dp(40), Data.presetName(ngPreset));
@@ -1194,10 +1221,14 @@ public final class Game {
             float px = rightX + rightW + m, pw = W - px - m;
             float ps = Math.min(pw, H - ui.dp(20));
             drawPreview(g, px + (pw - ps) / 2, (H - ps) / 2, ps);
+            baseUi.preview(g, sc, px + (pw - ps) / 2, (H - ps) / 2, ps);
         } else {
             float avail = codeY - ry - ui.dp(24);
             float ps = Math.min(rightW, avail);
-            if (ps > ui.dp(60)) drawPreview(g, rightX + (rightW - ps) / 2, ry, ps);
+            if (ps > ui.dp(60)) {
+                drawPreview(g, rightX + (rightW - ps) / 2, ry, ps);
+                baseUi.preview(g, sc, rightX + (rightW - ps) / 2, ry, ps);
+            }
         }
         if (roleSheet) roleSheet(g, sc);
         if (rulesSheet) rulesSheet(g);
@@ -1467,7 +1498,7 @@ public final class Game {
 
     private void start() {
         final List<Content.Scenario> list = scenariosFor(ngMode);
-        final Content.Scenario sc = list.isEmpty() ? null : list.get(Math.min(ngScenario, list.size() - 1));
+        final Content.Scenario sc = baseUi.scenarioFor(list.isEmpty() ? null : list.get(Math.min(ngScenario, list.size() - 1)));
         final int size = ngMapSize(), preset = ngPreset;
         final long seed = ngSeed;
         final int role = chosenRole();
@@ -1662,6 +1693,7 @@ public final class Game {
             case Roles.PRECINCT: return "send";
             case Roles.OFFICER:
             case Roles.SURVIVOR: return "look";
+            case Roles.BASE: return "build";
             default: return "orders";
         }
     }
@@ -1819,6 +1851,7 @@ public final class Game {
             sinceAutosave = 0;
             achieved = 0;
             if (w.scenario != null && w.tick < 5) toast(w.scenario.name);
+            if (w.base.enabled && replay == null) baseUi.maybeTips();
             if (w.tick < 5 && w.roles.role == Roles.SURVIVOR && w.playerEnt >= 0) {
                 // where the outbreak is, from here
                 float dx = outbreakX - w.e.x[w.playerEnt], dy = outbreakY - w.e.y[w.playerEnt];
@@ -2170,6 +2203,7 @@ public final class Game {
             y += hh + m * 0.5f;
         }
         y = alertBanner(g, y);
+        if (baseUi.on() && !w.ended) y = baseUi.hud(g, y);
         // the map's key, under the bar on the left; the minimap on the right
         float ky = y + m;
         legendB = -1;
@@ -2274,7 +2308,7 @@ public final class Game {
 
     /** For the first hours: where it started, pulsing, and a way back there if it's out of view. */
     private boolean outbreakMarker(Gfx g) {
-        if (replay != null || w.time > 120 || startX <= 0) return false;
+        if (replay != null || w.time > 120 || startX <= 0 || w.base.enabled) return false;
         float x = cam.toScreenX(startX), y = cam.toScreenY(startY);
         float pulse = (view.time * 0.8f) % 1f;
         boolean in = x > freeL && x < freeR && y > freeT && y < freeB;
@@ -2340,6 +2374,10 @@ public final class Game {
             }
         }
         return new float[]{l0 + Math.max(0, (r0 - l0 - wantW) / 2), freeT + ui.dp(8), Math.min(wantW, r0 - l0)};
+    }
+
+    void keepHudArea(float x0, float y0, float x1, float y1) {
+        keepHud(x0, y0, x1, y1);
     }
 
     private void keepHud(float x0, float y0, float x1, float y1) {
@@ -2790,6 +2828,7 @@ public final class Game {
             case Roles.SQUAD: return new String[]{"look", "orders", "build", "map"};
             case Roles.OFFICER:
             case Roles.SURVIVOR: return new String[]{"look", "fire", "kit", "map"};
+            case Roles.BASE: return new String[]{"look", "build", "orders", "map"};
             default: return new String[]{"look", "dead", "police", "army", "build", "strike", "erase", "orders", "town", "map"};
         }
     }
@@ -2848,7 +2887,7 @@ public final class Game {
         switch (tool) {
             case "kit": return w.surv.enabled ? kitCaption() : null;
             case "dead": return brush >= 10000 ? "Drag to add " + fmt(brush) + " zombies" : "Pick a kind and how many, then drag on the map";
-            case "build": return buildCaption();
+            case "build": return baseUi.on() ? baseUi.buildCaption() : buildCaption();
             case "police": return placeTemplate != null ? "Tap the map to send this squad" : placeVehicle != null ? "Tap a road to place the vehicle" : "Pick who to send, then tap the map";
             case "army": return placeTemplate != null ? "Tap the map to send this squad" : placeVehicle != null ? "Tap a road to place the vehicle" : "Pick who to send, then tap the map";
             case "strike": return "Pick a strike, tap where to aim, then tap Fire";
@@ -2868,6 +2907,7 @@ public final class Game {
                             : fpMode == Orders.FP_ATTACK ? "tap where to attack" : fpMode == Orders.FP_DEFEND ? "tap where to defend" : fpMode == Orders.FP_SCREEN ? "tap where to screen" : "tap where to hold");
                 if (inspSquad != null && inspSquad.alive) return Names.readable(inspSquad.name) + ": " + orderCaption();
                 if (generalToggle()) return w.forces.generalCommands ? "The general leads the army. Tap a unit to take it back" : "Tap a unit, then where it should go";
+                if (baseUi.on()) return baseUi.ordersCaption();
                 return w.roles.commandsFormations() ? "Tap a unit, then where it should go" : "Tap your squad, then where it should go";
             default: return null;
         }
@@ -2893,7 +2933,7 @@ public final class Game {
             case "army":
                 return forcePalette(tool.equals("police"));
             case "build":
-                return buildPalette();
+                return baseUi.on() ? baseUi.buildPalette() : buildPalette();
             case "strike":
                 return new String[][]{{"s:air", "Air strike" + (w.stakes.on ? " · " + w.stakes.strikes + " left" : w.mil.strikesLeft >= 0 ? " (" + w.mil.strikesLeft + " left)" : ""), "s:art", "Artillery" + tag(Actions.ARTILLERY, null), "s:bridge", "Blow up bridge" + tag(Actions.BRIDGE, null)}};
             case "town": {
@@ -2968,6 +3008,7 @@ public final class Game {
                     return new String[][]{modes, stance, rest};
                 }
                 if (generalToggle()) return new String[][]{{"o:general", "Let the general lead"}};
+                if (baseUi.on()) return baseUi.ordersPalette();
                 return new String[][]{{}};
             case "erase":
                 return new String[][]{{"b:10", "Small", "b:50", "Medium", "b:250", "Large", "cl:town", "A town's zombies"},
@@ -3163,6 +3204,7 @@ public final class Game {
     }
 
     private boolean paletteOn(String id) {
+        if (id.startsWith("bb:") || id.startsWith("bo:")) return baseUi.on() && baseUi.paletteOn(id);
         if (id.startsWith("sv:eq:")) {
             int k = Integer.parseInt(id.substring(6));
             return k == w.surv.gun || k == w.surv.melee;
@@ -4898,6 +4940,7 @@ public final class Game {
             g.text("Contained after " + duration(w.roles.containedAt), m, y + ui.dp(14), ui.dp(11.5f), Gfx.ALIGN_LEFT, false);
             y += ui.dp(16);
         }
+        if (w.base.enabled) y = baseUi.report(g, y, m, W);
         y = reportMoments(g, s, y, m, W);
         // the timeline: each line against its own peak (named in the key), days along the bottom
         float gx = m + ui.dp(30), gw = W - m - gx, gh = ui.dp(160);
@@ -6112,6 +6155,7 @@ public final class Game {
             default:
         }
         if (dir.onButton(id)) return;
+        if (baseUi.onButton(id)) return;
         if (id.startsWith("mode:")) {
             ngMode = Integer.parseInt(id.substring(5));
             ngScenario = 0;
@@ -6909,6 +6953,7 @@ public final class Game {
 
     /** A Build choice laid by dragging: barricades, walls, roads, clearing. */
     private boolean groundBuild() {
+        if (baseUi.on()) return baseUi.groundItem();
         return buildItem.equals("bd:barricade") || buildItem.equals("bd:wall") || buildItem.equals("bd:road") || buildItem.equals("bd:clear");
     }
 
@@ -6949,7 +6994,8 @@ public final class Game {
         }
         if (tool.equals("build")) {
             view.brushColor = 0xC0E0C060;
-            Actions.build(w, buildKind(), x, y);
+            if (baseUi.on()) baseUi.build(x, y, true);
+            else Actions.build(w, buildKind(), x, y);
             return;
         }
         // a horde goes down once a stroke, not again at every step of the drag
@@ -7000,6 +7046,10 @@ public final class Game {
         }
         switch (tool) {
             case "build": {
+                if (baseUi.on()) {
+                    baseUi.build(x, y, false);
+                    return;
+                }
                 if (buildItem.startsWith("bu:")) {
                     Content.Unit u = w.c.unit(buildItem.substring(3));
                     int n = u != null && u.weapon != null ? 3 : 6;

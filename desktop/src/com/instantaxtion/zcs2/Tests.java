@@ -1252,8 +1252,12 @@ public final class Tests {
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    static void loadContent() throws Exception {
         content = Content.load(new FileInputStream("assets/content.ini"));
+    }
+
+    public static void main(String[] args) throws Exception {
+        loadContent();
         define();
         String only = System.getenv("ONLY");
         if (args.length > 0) only = args[0];
@@ -1486,7 +1490,7 @@ public final class Tests {
                 for (Content.Unit u : content.units)
                     check(u.kind == Content.CIV || u.weapon != null, u.id + " is armed with nothing");
                 for (Content.VType v : content.vtypes) check(v.speed > 0 && v.hp > 0, v.id);
-                for (Content.Scenario s : content.scenarios) check(s.mode.matches("sandbox|commander|survivor"), s.id + " mode");
+                for (Content.Scenario s : content.scenarios) check(s.mode.matches("sandbox|commander|survivor|base"), s.id + " mode");
                 boolean threw = false;
                 try {
                     Content.load(new ByteArrayInputStream("[spaceship x]\nspeed = 1\n".getBytes("UTF-8")));
@@ -1774,7 +1778,7 @@ public final class Tests {
                     camOver(w, Setup.originX, Setup.originY);
                     play(w, 30, true);
                     if (sc.mode.equals("survivor")) check(w.playerEnt >= 0, "no player in " + sc.id);
-                    if (sc.zombies > 0) check(w.stats.zombiesMade > 0 || w.totalZombies() > 0, sc.id + " has no dead");
+                    if (sc.zombies > 0 && !sc.mode.equals("base")) check(w.stats.zombiesMade > 0 || w.totalZombies() > 0, sc.id + " has no dead");
                     w.shutdown();
                 }
             }
@@ -4309,6 +4313,7 @@ public final class Tests {
         lifeTests();
         ServicesTests.define();
         VehicleTests.define();
+        BaseTests.define();
         ScrollTests.define();
         GuideTests.define();
         ReleaseTests.define();
