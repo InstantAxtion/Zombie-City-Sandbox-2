@@ -168,7 +168,7 @@ public final class Survival extends Module {
 
     /**
      * (A national map) where the rescue helicopter will put down for the survivor, and from when it waits there (game
-     * seconds); lzFrom -1: none. The nearest safe place on a national map is usually many kilometres off (17 km on the
+     * minutes); lzFrom -1: none. The nearest safe place on a national map is usually many kilometres off (17 km on the
      * default map), out of reach of anyone on foot: on the radio at the start, the survivor is told of a landing zone
      * about survRescueDist away (a junction on a road from here, with as few of the dead round it as can be found), and
      * the helicopter waits there from survRescueAfter on. Someone who only waits where they are never gets there.
@@ -182,14 +182,14 @@ public final class Survival extends Module {
         int from = g.nearestNode(px, py, 4000);
         if (from < 0) return;
         int best = -1;
-        float bs = Float.MAX_VALUE;
+        float bs = -1; // (the score of the last candidate turned down: the next is the best one above it)
         for (int pass = 0; pass < 6 && best < 0; pass++) {
             // the candidates from best to worst, one at a time: one the roads reach
             int pick = -1;
             float ps = Float.MAX_VALUE;
             for (int n = 0; n < g.nodeCount; n++) {
                 float dx = g.nx[n] - px, dy = g.ny[n] - py, d = (float) Math.sqrt(dx * dx + dy * dy);
-                if (d < want * 0.75f || d > want * 1.25f || !g.nodeLive(n) || !w.r.walkablePx(g.nx[n], g.ny[n])) continue;
+                if (d < want * 0.75f || d > want * 1.25f || !g.nodeLive(n)) continue;
                 int s = w.r.sectorOfPx(g.nx[n], g.ny[n]);
                 float sc = (w.sec.zIn[s] + w.sp.secZ[s]) * 10 + Math.abs(d - want) / want + Rng.unit(w.seed, n, 77) * 0.01f;
                 if (sc < ps && sc > bs) {
@@ -204,8 +204,8 @@ public final class Survival extends Module {
         if (best < 0) return;
         lzX = g.nx[best];
         lzY = g.ny[best];
-        lzFrom = w.time + w.rule("survRescueAfter", 14400);
-        int mins = (int) (w.rule("survRescueAfter", 14400) / 60);
+        lzFrom = w.time + w.rule("survRescueAfter", 240);
+        int mins = (int) w.rule("survRescueAfter", 240);
         w.news.radio("Radio: a rescue helicopter will put down for survivors " + String.format("%.1f km", Math.hypot(lzX - px, lzY - py) / Content.km(1))
                 + " from you, in " + (mins >= 60 ? (mins / 60) + " h" : mins + " min") + ". Get there", lzX, lzY, News.COMMAND);
     }

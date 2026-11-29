@@ -823,7 +823,9 @@ public final class ScaleProbe {
         java.util.List<java.lang.management.GarbageCollectorMXBean> gcs = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
         long gc0 = 0;
         for (java.lang.management.GarbageCollectorMXBean b : gcs) gc0 += b.getCollectionTime();
-        long worst = 0, total = 0;
+        long worst = 0, total = 0, worstCpu = 0;
+        int cpuOver60 = 0;
+        java.lang.management.ThreadMXBean tmx = java.lang.management.ManagementFactory.getThreadMXBean();
         int n = 0, over40 = 0, over60 = 0, over100 = 0;
         double t0 = w.time;
         String worstAt = "";
@@ -865,11 +867,14 @@ public final class ScaleProbe {
             dog.start();
         }
         while (!w.ended && w.time - t0 < days * 1440) {
-            long s0 = System.nanoTime();
+            long s0 = System.nanoTime(), c0 = tmx.getCurrentThreadCpuTime();
             stepStart[0] = s0;
             w.step();
             stepStart[0] = 0;
             long d = System.nanoTime() - s0;
+            long cd = tmx.getCurrentThreadCpuTime() - c0;
+            if (cd > worstCpu) worstCpu = cd;
+            if (cd > 60e6) cpuOver60++;
             total += d;
             n++;
             if (d > 40e6) over40++;
@@ -891,8 +896,8 @@ public final class ScaleProbe {
         }
         long gc = 0;
         for (java.lang.management.GarbageCollectorMXBean b : gcs) gc += b.getCollectionTime();
-        System.out.printf("%-9s seed %d %s: %s on %s, %d steps, mean %.1f ms, worst %.0f ms (%s), over 40 ms %d, over 60 ms %d, over 100 ms %d; GC %d ms%n", scen, seed, good ? "good" : "idle",
-                w.ended ? (w.won ? "won" : "lost") : "going", w.clock(), n, total / 1e6 / Math.max(1, n), worst / 1e6, worstAt, over40, over60, over100, gc - gc0);
+        System.out.printf("%-9s seed %d %s: %s on %s, %d steps, mean %.1f ms, worst %.0f ms (%s), over 40 ms %d, over 60 ms %d, over 100 ms %d; GC %d ms; main thread CPU: worst %.0f ms, over 60 ms %d%n", scen, seed, good ? "good" : "idle",
+                w.ended ? (w.won ? "won" : "lost") : "going", w.clock(), n, total / 1e6 / Math.max(1, n), worst / 1e6, worstAt, over40, over60, over100, gc - gc0, worstCpu / 1e6, cpuOver60);
         if (slowSteps > 0) {
             java.util.List<String> names = new java.util.ArrayList<String>(partSum.keySet());
             final java.util.Map<String, Long> ps = partSum;
