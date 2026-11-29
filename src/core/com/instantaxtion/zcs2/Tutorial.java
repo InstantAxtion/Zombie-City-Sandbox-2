@@ -325,7 +325,7 @@ final class Tutorial {
                 return;
             case "tut:back": go(step - 1); return;
             case "tut:leave": end(false); return;
-            case "tut:new": end(true); g0.screen = Game.S_NEW; g0.scroll = 0; return;
+            case "tut:new": end(true); g0.screen = Game.S_NEW; g0.resetScroll(); return;
             default:
         }
     }

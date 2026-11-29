@@ -84,22 +84,44 @@ final class DirectorScreens {
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
         float m = ui.dp(14);
+        // the list is read from storage now and then, not every frame (a file check per replay per frame was slow)
+        long now = System.currentTimeMillis();
+        if (rpIds == null || now - rpRead > 1500) {
+            java.util.ArrayList<String> ids = new java.util.ArrayList<String>(), titles = new java.util.ArrayList<String>();
+            for (String n : allReplays()) {
+                if (!g0.pf.exists(n)) continue;
+                String title = g0.pf.pref("replay.title." + n, "");
+                ids.add("rp:" + n);
+                titles.add(title.length() > 0 ? title : n + " (copied in)");
+            }
+            rpIds = ids.toArray(new String[0]);
+            rpTitles = titles.toArray(new String[0]);
+            rpRead = now;
+        }
+        float top = ui.dp(64);
+        if (rpIds.length == 0) {
+            ui.wrap("No replays yet. In a game, open the pause menu and choose Save replay: the whole outbreak, from its start, "
+                    + "is kept in a few kilobytes and plays back exactly.", m, top + ui.dp(20), W - m * 2, ui.dp(13), Ui.DIM, 6);
+            g0.setScrollMax(0);
+        } else {
+            g.save();
+            g.clip(0, ui.dp(54), W, H - ui.dp(54));
+            float y = top - g0.scroll;
+            for (int i = 0; i < rpIds.length; i++) {
+                if (y + ui.dp(66) > ui.dp(54) && y < H) ui.card(rpIds[i], m, y, W - m * 2, ui.dp(66), "Replay", rpTitles[i], false);
+                y += ui.dp(74);
+            }
+            g.restore();
+            g0.setScrollMax(top + rpIds.length * ui.dp(74) + ui.dp(20) - H);
+        }
+        g.color(0xFF0E1116);
+        g.fillRect(0, 0, W, ui.dp(54));
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
         ui.title("Replays", m + ui.dp(84), ui.dp(34));
-        float y = ui.dp(64);
-        String[] names = allReplays();
-        if (names.length == 0) {
-            ui.wrap("No replays yet. In a game, open the pause menu and choose Save replay: the whole outbreak, from its start, "
-                    + "is kept in a few kilobytes and plays back exactly.", m, y + ui.dp(20), W - m * 2, ui.dp(13), Ui.DIM, 6);
-            return;
-        }
-        for (String n : names) {
-            if (!g0.pf.exists(n)) continue;
-            String title = g0.pf.pref("replay.title." + n, "");
-            ui.card("rp:" + n, m, y, W - m * 2, ui.dp(66), "Replay", title.length() > 0 ? title : n + " (copied in)", false);
-            y += ui.dp(74);
-        }
     }
+
+    private String[] rpIds, rpTitles;
+    private long rpRead;
 
     // ------------------------------------------------------------------ the replay's controls
 
@@ -739,25 +761,49 @@ final class DirectorScreens {
         for (int k = 0; k < TABS.length; k++) ui.button("ed:tab:" + k, m + k * tw, y, tw - tg, tabH, TABS[k], k == edTab, tabTs);
         y += tabH + ui.dp(8);
         String[][] rows = rows();
-        float rh = ui.dp(land ? 34 : 38), bwid = Math.min(ui.dp(170), colW * 0.46f);
+        float rh = ui.dp(land ? 34 : 38), bwid = Math.min(ui.dp(170), colW * 0.46f), lh = ui.dp(26);
+        int nt = edTab == 4 ? edTrig.size() : 0;
+        float content = rows.length * rh + nt * lh;
+        // the tab's rows scroll in their own area when they don't fit (leaving the map below its room in portrait)
+        float room = land ? H - y - startH - ui.dp(24) : H - y - startH - ui.dp(42) - Math.max(ui.dp(140), (W - m * 2) * 0.45f);
+        float listH = Math.min(content, Math.max(rh * 3, room));
+        Scroller sc = g0.scroller("ed:tab:" + edTab);
+        sc.setMax(content - listH);
+        float listY = y;
+        g0.scrollArea(sc, 0, listY, m + colW + ui.dp(4), listH, false);
+        g.save();
+        g.clip(0, listY, m + colW + ui.dp(4), listH);
+        y = listY - sc.pos;
+        String picked = "ed:" + pickName();
         for (String[] r : rows) {
-            g.color(Ui.TEXT);
-            if (r[1].length() > 0)
-                g.text(Ui.fit(g, r[1], colW - bwid - ui.dp(10), ui.dp(12.5f), false), m, y + rh / 2 + ui.dp(5), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
-            boolean on = r[0].equals("ed:" + pickName());
-            ui.button(r[0], m + colW - bwid, y + ui.dp(3), bwid, rh - ui.dp(6), r[2], on, 12);
+            if (y + rh > listY && y < listY + listH) {
+                g.color(Ui.TEXT);
+                if (r[1].length() > 0)
+                    g.text(Ui.fit(g, r[1], colW - bwid - ui.dp(10), ui.dp(12.5f), false), m, y + rh / 2 + ui.dp(5), ui.dp(12.5f), Gfx.ALIGN_LEFT, false);
+                ui.button(r[0], m + colW - bwid, y + ui.dp(3), bwid, rh - ui.dp(6), r[2], r[0].equals(picked), 12);
+            }
             y += rh;
         }
-        if (edTab == 4 && !edTrig.isEmpty()) {
-            // the triggers made so far, each with a way to take it out
-            float lh = ui.dp(26);
-            for (int k = 0; k < edTrig.size(); k++) {
+        // the triggers made so far, each with a way to take it out
+        for (int k = 0; k < nt; k++) {
+            if (y + lh > listY && y < listY + listH) {
                 g.color(0xFFFFE08A);
                 g.text(Ui.fit(g, (k + 1) + ". " + triggerText(edTrig.get(k)), colW - ui.dp(44), ui.dp(Ui.S), false), m, y + lh / 2 + ui.dp(4), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
                 ui.button("ed:tdel:" + k, m + colW - ui.dp(36), y + ui.dp(2), ui.dp(36), lh - ui.dp(4), "x", false, 12);
-                y += lh;
             }
+            y += lh;
         }
+        g.restore();
+        // the tabs go on top again (a row scrolled up under them mustn't take their taps)
+        for (int k = 0; k < TABS.length; k++) ui.button("ed:tab:" + k, m + k * tw, ui.dp(52), tw - tg, tabH, TABS[k], k == edTab, tabTs);
+        if (content > listH) {
+            // a scroll bar, and nothing of a cut row can be tapped outside the list
+            float th = listH * listH / content, f = Math.max(0, Math.min(1, sc.pos / (content - listH)));
+            g.color(0x60FFFFFF);
+            g.fillRoundRect(m + colW + ui.dp(1), listY + (listH - th) * f, ui.dp(3), th, ui.dp(1.5f));
+            ui.block(0, listY + listH, m + colW + ui.dp(4), ui.dp(2));
+        }
+        y = listY + listH;
         String hint = hint();
         float ps;
         if (land) {
