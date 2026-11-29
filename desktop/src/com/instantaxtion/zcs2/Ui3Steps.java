@@ -25,7 +25,7 @@ final class Ui3Steps {
         Ui3Shot.frames(2);
         Ui3Shot.shot("c04c-custom-go");
         UiShot.tapPick(-1);
-        g().ngStakes = 2;
+        g().ngStakesPick = 2;
         g().ngStep = 1;
         Ui3Shot.frames(2);
     }

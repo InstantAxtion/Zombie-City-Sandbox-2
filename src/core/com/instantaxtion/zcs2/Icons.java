@@ -181,6 +181,24 @@ final class Icons {
                 g.line(x + h * 0.85f, y + h * 0.7f, x, y - h * 0.8f, lw);
                 g.text("!", x, y + h * 0.55f, h, Gfx.ALIGN_CENTER, true);
                 break;
+            case "fuel": // a jerrycan
+                g.fillRoundRect(x - h * 0.6f, y - h * 0.45f, h * 1.2f, h * 1.25f, h * 0.2f);
+                g.fillRect(x - h * 0.45f, y - h * 0.8f, h * 0.35f, h * 0.35f);
+                break;
+            case "shell": // a shell standing up
+                g.fillRect(x - h * 0.35f, y - h * 0.2f, h * 0.7f, h);
+                g.fillCircle(x, y - h * 0.2f, h * 0.35f);
+                g.fillRect(x - h * 0.12f, y - h * 0.85f, h * 0.24f, h * 0.4f);
+                break;
+            case "undo": { // an arrow curling back to the left
+                g.strokeCircle(x + h * 0.15f, y + h * 0.1f, h * 0.55f, lw);
+                g.color(0xFF101418);
+                g.fillRect(x - h * 0.6f, y + h * 0.12f, h * 0.72f, h * 0.7f);
+                g.color(c);
+                g.line(x - h * 0.4f, y + h * 0.1f, x - h * 0.75f, y - h * 0.3f, lw);
+                g.line(x - h * 0.4f, y + h * 0.1f, x + h * 0.02f, y - h * 0.22f, lw);
+                break;
+            }
             case "more": // three dots
                 g.fillCircle(x - h * 0.6f, y, h * 0.16f);
                 g.fillCircle(x, y, h * 0.16f);

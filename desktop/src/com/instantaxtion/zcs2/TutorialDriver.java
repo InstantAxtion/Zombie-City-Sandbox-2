@@ -418,6 +418,8 @@ final class TutorialDriver {
 
     void tips() throws Exception {
         pf.setPref("tut.offered", "true");
+        // (outside the guided game the tips pop up only with every pop-up wanted: Settings, Pop-ups, All)
+        game.settings.popups = 2;
         frames(2);
         tap("new");
         frames(2);

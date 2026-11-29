@@ -75,6 +75,14 @@ public final class Alerts {
         unread = Math.min(CAP, unread + 1);
     }
 
+    /** A note the interface would once have popped over the map (Settings.popups): kept here, counted on the bell. */
+    public static final int NOTE = 98;
+
+    public void note(String text, String when) {
+        if (text == null || duplicate(text)) return;
+        push(new Item(text, when, -1, -1, NOTE));
+    }
+
     /** How many came since the drawer was last opened. */
     public int unread() {
         return unread;

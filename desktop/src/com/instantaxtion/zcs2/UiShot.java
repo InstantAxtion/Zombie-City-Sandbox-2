@@ -1368,7 +1368,7 @@ public final class UiShot {
         tap("cat:army:units");
         frames(2);
         shot("t08-army-soldiers");
-        tap("tool:build");
+        tapAny("tool:build");
         frames(2);
         shot("t09-build-defences");
         game.cam.follow = -1;
@@ -1557,7 +1557,7 @@ public final class UiShot {
         game.cam.cx = Setup.originX;
         game.cam.cy = Setup.originY;
         game.cam.zoom = 1.0f;
-        tap("tool:build");
+        tapAny("tool:build");
         frames(2);
         tap("bd:eng_wall");
         frames(2);

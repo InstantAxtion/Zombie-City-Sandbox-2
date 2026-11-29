@@ -2535,11 +2535,24 @@ public final class WorldView {
             float ly = Math.max(Math.max(areaY0, 0) + 13 * dp, sy - rad - 5 * dp);
             label(g, hl, lx, ly, 12, 0xFFFFD0D0, Gfx.ALIGN_CENTER, true);
         }
-        // refugee columns
+        // refugee columns: ones close together on the screen are one marker (with their people added up)
+        refN = 0;
         for (Strategic.Column c : w.strat.columns) {
             if (!c.alive) continue;
             float sx = cam.toScreenX(c.x), sy = cam.toScreenY(c.y);
             float rad = Math.max(5 * dp, 14 * z);
+            int near = -1;
+            for (int q = 0; q < refN; q++)
+                if (Math.abs(refXY[q * 2] - sx) < rad * 3 && Math.abs(refXY[q * 2 + 1] - sy) < rad * 3) near = q;
+            if (near >= 0) {
+                refCount[near] += c.count;
+                continue;
+            }
+            if (refN < refCount.length) {
+                refXY[refN * 2] = sx;
+                refXY[refN * 2 + 1] = sy;
+                refCount[refN++] = c.count;
+            }
             g.color(0xFF0A1830);
             g.fillCircle(sx, sy, rad + dp);
             g.color(0xFFF0E6D0);
@@ -2562,6 +2575,7 @@ public final class WorldView {
             g.restore();
         }
         // squads as small unit symbols only when far out (closer in, the soldiers and their vehicles show themselves)
+        symN = 0;
         if (z < SYMBOL_ZOOM) {
             for (Squads.Squad s : w.sq.list) {
                 if (!s.alive) continue;
@@ -2569,6 +2583,19 @@ public final class WorldView {
                 float sx = cam.toScreenX(p[0]), sy = cam.toScreenY(p[1]);
                 if (sx < -20 * dp || sy < -20 * dp || sx > cam.sw + 20 * dp || sy > cam.sh + 20 * dp) continue;
                 if (s.order == Squads.O_IDLE && z < 0.08f) continue;
+                // one on top of another: a single symbol, with how many under it
+                int on = -1;
+                for (int q = 0; q < symN; q++)
+                    if (Math.abs(symXY[q * 2] - sx) < 14 * dp && Math.abs(symXY[q * 2 + 1] - sy) < 10 * dp) on = q;
+                if (on >= 0 && s != selected) {
+                    symCount[on]++;
+                    continue;
+                }
+                if (symN < symCount.length) {
+                    symXY[symN * 2] = sx;
+                    symXY[symN * 2 + 1] = sy;
+                    symCount[symN++] = 1;
+                }
                 int col = s.faction == Ents.COP ? 0xFF3B6FD8 : 0xFF8A8250;
                 float hw = 4 * dp, hh = 2.7f * dp;
                 g.color(0xFF0C0C0C);
@@ -2583,6 +2610,8 @@ public final class WorldView {
                 }
             }
         }
+        for (int q = 0; q < symN; q++)
+            if (symCount[q] > 1) labelAlways(g, "\u00D7" + symCount[q], symXY[q * 2] + 8 * dp, symXY[q * 2 + 1] + 4 * dp, 9.5f, 0xFFFFFFFF, Gfx.ALIGN_LEFT, true);
         // calls and the cordon
         if (z < 0.55f && z > 0.04f) {
             // close in the fight itself shows; further out a pulsing ring marks each call, the dead counted there
@@ -2594,7 +2623,8 @@ public final class WorldView {
                 int col = in.army ? 0xFFE0A030 : 0xFFFF4848;
                 boolean big = in.zombies > 0;
                 float rr = (big ? 9 + pulse * 3 : 5 + pulse * 2) * dp;
-                if (!place(sx - rr, sy - rr, sx + rr, sy + rr)) continue;
+                // (with a margin, so a place name below keeps clear of the count)
+                if (!place(sx - rr - 3 * dp, sy - rr - 3 * dp, sx + rr + 3 * dp, sy + rr + 6 * dp)) continue;
                 g.color(MapPainter.alpha(col, 0.25f + pulse * 0.2f));
                 g.fillCircle(sx, sy, rr);
                 g.color(col);
@@ -2659,13 +2689,10 @@ public final class WorldView {
             utilities(g, cam);
         }
         if (overlay == OV_SUPPLY) supplies(g, cam);
-        if (z < 0.6f) for (Strategic.Column c : w.strat.columns) {
-            if (!c.alive) continue;
-            // (from far out only the bigger columns are numbered: a road of little ones is a ladder of labels)
-            if (nat != null && c.count < (z < 0.02f ? 40 : z < 0.06f ? 12 : 0)) continue;
-            float sx = cam.toScreenX(c.x), sy = cam.toScreenY(c.y);
-            float rad = Math.max(5 * dp, 14 * z);
-            label(g, people(c.count) + " refugees", sx, sy - rad - 4 * dp, 10.5f, 0xFFE8F0FF, Gfx.ALIGN_CENTER, false);
+        // the refugees' counts: only close in, as a small badge on each marker (further out the dots say enough)
+        if (z >= 0.3f && z < 0.6f) for (int q = 0; q < refN; q++) {
+            float sx = refXY[q * 2], sy = refXY[q * 2 + 1], rad = Math.max(5 * dp, 14 * z);
+            label(g, people(refCount[q]), sx + rad, sy - rad, 9, 0xFFE8F0FF, Gfx.ALIGN_LEFT, true);
         }
         stateNames(g, cam);
     }
@@ -2737,6 +2764,18 @@ public final class WorldView {
 
     /** Seconds (real) a callout stays up; the last of it fades. */
     static final float CALLOUT_LIFE = 4.5f;
+    /** This frame's refugee markers (merged columns): where on the screen, and how many people. */
+    private final float[] refXY = new float[512];
+    private final int[] refCount = new int[256];
+    private int refN;
+    /** This frame's unit symbols from far out: where, and how many are stacked into each. */
+    private final float[] symXY = new float[512];
+    private final int[] symCount = new int[256];
+    private int symN;
+    /** Callouts everywhere (Settings.popups All); otherwise only close in round the selected unit. */
+    public boolean calloutsAll = true;
+    /** The quarantine zones are drawn (the Town tool, or a town's sheet open); -1 for none, -2 every one, else one town. */
+    public int zonesShown = -2;
     private final String[] coText = new String[24], coShown = new String[24], coShownText = new String[24];
     private final int[] coShownCount = new int[24];
     private final float[] coX = new float[24], coY = new float[24], coBorn = new float[24];
@@ -2793,6 +2832,12 @@ public final class WorldView {
             if (time - coBorn[k] >= CALLOUT_LIFE) {
                 coText[k] = null;
                 continue;
+            }
+            // unless every pop-up is wanted, only close in, round the unit picked
+            if (!calloutsAll) {
+                if (z < 0.6f || selected == null || !selected.alive) continue;
+                float[] sp = w.sq.where(selected);
+                if (Math.abs(coX[k] - sp[0]) > 400 || Math.abs(coY[k] - sp[1]) > 400) continue;
             }
             // from far out only the big things (a town, a facility, a horde, a blast)
             int prio = Records.C_PRIO[coKind[k]];

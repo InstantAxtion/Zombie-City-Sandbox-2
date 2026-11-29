@@ -547,7 +547,8 @@ final class Tutorial {
             tipWorld = g0.w;
             tipTool = key;
             String tip = tipFor(key);
-            if (g0.settings.tips && tip != null && g0.pf.pref("tip." + key, null) == null) {
+            // (outside the guided game only with every pop-up on: otherwise the "?" key has the help)
+            if (g0.settings.tips && (active || g0.settings.popups >= 2) && tip != null && g0.pf.pref("tip." + key, null) == null) {
                 g0.pf.setPref("tip." + key, "seen");
                 tipText = tip;
                 tipT = 6.5f;

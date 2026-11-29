@@ -30,6 +30,9 @@ public final class Settings {
     public int autoSlow = 2;
     /** A line of help the first time each tool is picked (each shown once). */
     public boolean tips = true;
+    /** What may pop up over the map while playing: 0 nothing, 1 only what changes the game (a town lost, an error), 2 all. */
+    public int popups = 1;
+    public static final String[] POPUP_NAMES = {"Off", "Important only", "All"};
     /** Lower the detail by itself when frames stay slow (FrameWatch). */
     public boolean autoDetail = true;
     /** Fewer moving things: no screen shake, no drifting menu map, no pulsing rings. */
@@ -86,6 +89,7 @@ public final class Settings {
         colourBlind = b(p, "colourBlind", colourBlind);
         autoSlow = Math.max(0, Math.min(2, i(p, "autoSlow", autoSlow)));
         tips = b(p, "tips", tips);
+        popups = Math.max(0, Math.min(2, i(p, "popups", popups)));
         autoDetail = b(p, "autoDetail", autoDetail);
         reduceMotion = b(p, "reduceMotion", reduceMotion);
         uiSize = Math.max(0, Math.min(SIZE_NAMES.length - 1, uiSize));
@@ -116,6 +120,7 @@ public final class Settings {
         p.setPref("colourBlind", "" + colourBlind);
         p.setPref("autoSlow", "" + autoSlow);
         p.setPref("tips", "" + tips);
+        p.setPref("popups", "" + popups);
         p.setPref("autoDetail", "" + autoDetail);
         p.setPref("reduceMotion", "" + reduceMotion);
     }

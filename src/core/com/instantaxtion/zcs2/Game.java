@@ -141,7 +141,16 @@ public final class Game {
     boolean rulesSheet;
     final int[] ngRules = Rules.DEFAULTS.clone();
     /** Stakes for the new game: 0 off, else Stakes.EASY..HARD + 1 (Normal by default). */
-    int ngStakes = 2;
+    /** The difficulty picked on the New Game screen, or -1 for the role's own: off for God (a sandbox), Normal for the rest. */
+    int ngStakesPick = -1;
+
+    int ngStakesDefault() {
+        return chosenRole() == Roles.GOD ? 0 : 2;
+    }
+
+    int ngStakes() {
+        return ngStakesPick >= 0 ? ngStakesPick : ngStakesDefault();
+    }
     static final String[] STAKES_CHOICES = {"Off (pure sandbox)", "Easy", "Normal", "Hard"};
     /** The last frame's drawing surface (the palette's rows wrap by their labels' widths). */
     private Gfx lastG;
@@ -838,7 +847,12 @@ public final class Game {
             l = 0;
             r = g.width();
         }
-        float ts = ui.dp(13.5f), maxW = Math.min(r - l - ui.dp(32), ui.dp(420));
+        if (onMap && toastTop && r - l > ui.dp(300)) {
+            // at the top edge, between the map's buttons on the left and the minimap on the right
+            l += ui.dp(52);
+            r -= settings.minimap ? ui.dp(120) : ui.dp(56);
+        }
+        float ts = ui.dp(toastTop ? 12.5f : 13.5f), maxW = Math.min(r - l - ui.dp(toastTop ? 8 : 32), ui.dp(420));
         toastLines.clear();
         StringBuilder line = new StringBuilder();
         for (String word : msg.split(" ")) {
@@ -868,7 +882,8 @@ public final class Game {
         toastX = (l + r - tw) / 2;
         toastY = Math.max(t + ui.dp(8), Math.min(b - th - ui.dp(8), t + (b - t) * 0.38f));
         // on the map, clear of what's stacked up from its foot (the radio, the notes, the way to the outbreak)
-        if (onMap && stackTop > t) toastY = Math.max(t + ui.dp(8), Math.min(toastY, stackTop - th - ui.dp(10)));
+        if (onMap && toastTop) toastY = t + ui.dp(4);
+        else if (onMap && stackTop > t) toastY = Math.max(t + ui.dp(8), Math.min(toastY, stackTop - th - ui.dp(10)));
         // never over a strike being aimed: above its reticle, or below it if there's no room above
         if (onMap && view != null && view.aimX >= 0) {
             float ax = cam.toScreenX(view.aimX), ay = cam.toScreenY(view.aimY), ar = Math.max(view.aimR * cam.zoom, ui.dp(14)) + ui.dp(10);
@@ -886,7 +901,7 @@ public final class Game {
     }
 
     private void toastBox(Gfx g) {
-        float ts = ui.dp(13.5f), lh = ts * 1.35f;
+        float ts = ui.dp(toastTop ? 12.5f : 13.5f), lh = ts * 1.35f;
         g.color(0xE6000000);
         g.fillRoundRect(toastX, toastY, toastW, toastH, ui.dp(10));
         g.color(0xFFFFFFFF);
@@ -899,7 +914,21 @@ public final class Game {
     private int toastStep;
     private float toastAge;
 
+    /** The toast goes at the very top edge of the map, one compact line (an important one while playing). */
+    private boolean toastTop;
+    private String lastError;
+
     void toast(String s) {
+        toastTop = false;
+        if (screen == S_PLAY && w != null && !tut.active && settings.popups < 2) {
+            // while playing nothing pops over the map: a note goes to the alerts' drawer (the bell counts it);
+            // only an error shows, once, compactly at the top edge
+            boolean error = s.startsWith("Couldn't") || s.startsWith("Could not") || s.startsWith("Error");
+            alerts.note(Names.readable(s), w.clock());
+            if (!error || settings.popups == 0 || s.equals(lastError)) return;
+            lastError = s;
+            toastTop = true;
+        }
         msg = Names.readable(s);
         toastTool = null;
         toastAge = 0;
@@ -1339,8 +1368,8 @@ public final class Game {
                     ui.dropdown("bg:diff", x + lw, y, colW - lw, rh - ui.dp(6), BaseScreens.DIFFS[baseUi.diff], baseUi.diff != 1);
                     desc = BaseScreens.DIFF_DESC[baseUi.diff];
                 } else {
-                    ui.dropdown("stakes", x + lw, y, colW - lw, rh - ui.dp(6), STAKES_CHOICES[ngStakes], ngStakes != 2);
-                    desc = ngStakes == 0 ? "No stakes: nothing costs anything and there is no way to lose." : Stakes.DIFF_DESC[ngStakes - 1];
+                    ui.dropdown("stakes", x + lw, y, colW - lw, rh - ui.dp(6), STAKES_CHOICES[ngStakes()], ngStakesPick >= 0 && ngStakesPick != ngStakesDefault());
+                    desc = ngStakes() == 0 ? "No stakes: nothing costs anything and there is no way to lose." : Stakes.DIFF_DESC[ngStakes() - 1];
                 }
                 y += rh;
                 y += ui.wrap(desc, x, y + ui.dp(12), colW, ui.dp(Ui.M), Ui.DIM, 5) + ui.dp(14);
@@ -1361,7 +1390,7 @@ public final class Game {
                     y += summaryRow(g, 3, "Difficulty", BaseScreens.DIFFS[baseUi.diff] + (ngRulesChanged() ? ", rules changed" : ""), x, y, colW);
                 } else {
                     y += summaryRow(g, 2, "Play as", role, x, y, colW);
-                    y += summaryRow(g, 3, "Difficulty", STAKES_CHOICES[ngStakes] + (ngRulesChanged() ? ", rules changed" : ""), x, y, colW);
+                    y += summaryRow(g, 3, "Difficulty", STAKES_CHOICES[ngStakes()] + (ngRulesChanged() ? ", rules changed" : ""), x, y, colW);
                 }
                 String best = bestText(challengeCode());
                 g.color(best != null ? Ui.GOOD : 0xFF8A94A0);
@@ -1687,7 +1716,7 @@ public final class Game {
                     // the rules sheet's choices, as recorded inputs (a replay plays by the same rules)
                     for (int r = 0; r < Rules.KEYS; r++) Actions.rule(nw, r, ngRules[r]);
                     // stakes: what decisions cost and lead to (a recorded input, so a replay plays with them too)
-                    if (ngStakes > 0 && (sc == null || !"base".equals(sc.mode))) Actions.stakes(nw, ngStakes - 1); // (a base has its own difficulty)
+                    if (ngStakes() > 0 && (sc == null || !"base".equals(sc.mode))) Actions.stakes(nw, ngStakes() - 1); // (a base has its own difficulty)
                     loadingText = "Putting everyone in place...";
                     startX = Setup.originX;
                     startY = Setup.originY;
@@ -2324,6 +2353,13 @@ public final class Game {
         return "Day " + day + "  " + (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
     }
 
+    /** The undo icon's label: what it was for, and its seconds left; the icon's top this frame (-1: none). */
+    private String undoSeen;
+    /** The radio's lines over the map: one (shut) or three. */
+    boolean radioOpen;
+    private int undoSeenN;
+    private float undoShowT, undoTop = -1;
+
     private void hud(Gfx g) {
         int W = g.width(), H = g.height();
         float m = ui.dp(8);
@@ -2348,6 +2384,8 @@ public final class Game {
             }
             if (cordonAX >= 0) view.flag(g, cam.toScreenX(cordonAX), cam.toScreenY(cordonAY), 0xFF60A0FF);
         }
+        view.calloutsAll = settings.popups >= 2;
+        view.zonesShown = tool.equals("town") ? -2 : inspSettle >= 0 ? inspSettle : -1;
         alertArrows(g);
         boolean goLive = outbreakMarker(g);
         topBar(g, W);
@@ -2358,16 +2396,21 @@ public final class Game {
             headlineItem = hl;
             headlineSeen = System.currentTimeMillis();
         }
-        if (hl != null && System.currentTimeMillis() - headlineSeen < 6000 && w.time - hl.time < 60) {
-            float hh = ui.dp(28), x0 = freeL + m, x1 = freeR - m;
+        // (only with every pop-up on: otherwise the headlines go to the bell and the radio's log)
+        if (settings.popups >= 2 && hl != null && System.currentTimeMillis() - headlineSeen < 6000 && w.time - hl.time < 60) {
+            float x0 = freeL + m, x1 = freeR - m, ts = ui.dp(12.5f);
+            // a long headline wraps onto a second line rather than being cut short
+            String[] hls = Ui.wrapped(g, Names.readable(hl.text), x1 - x0 - ui.dp(20), ts).lines;
+            int nl = Math.min(2, hls.length);
+            float hh = ui.dp(12) + ts * 1.3f * nl;
             float a = Math.min(1, (6000 - (System.currentTimeMillis() - headlineSeen)) / 600f);
             g.color(MapPainter.alpha(0xFF5A1414, 0.92f * a));
             g.fillRoundRect(x0, y + m * 0.5f, x1 - x0, hh, ui.dp(8));
             g.color(MapPainter.alpha(0xFFFF8A70, a));
             g.fillRoundRect(x0, y + m * 0.5f, ui.dp(4), hh, ui.dp(2));
             g.color(MapPainter.alpha(0xFFFFEDE6, a));
-            float ts = ui.dp(12.5f);
-            g.text(Ui.fit(g, Names.readable(hl.text), x1 - x0 - ui.dp(20), ts, true), x0 + ui.dp(12), y + m * 0.5f + hh / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
+            for (int k = 0; k < nl; k++)
+                g.text(Ui.fit(g, hls[k], x1 - x0 - ui.dp(20), ts, true), x0 + ui.dp(12), y + m * 0.5f + ui.dp(6) + ts * 1.3f * k + ts * 0.98f, ts, Gfx.ALIGN_LEFT, true);
             ui.area("radio", x0, y + m * 0.5f, x1 - x0, hh);
             keepHud(x0, y + m * 0.5f, x1, y + m * 0.5f + hh);
             y += hh + m * 0.5f;
@@ -2468,13 +2511,33 @@ public final class Game {
         }
         String undoL = replay == null && !w.ended ? Actions.undoLabel(w) : null;
         if (undoL != null) {
-            // the last placement, paint or order taken back: one tap, it replays exactly (Actions.UNDO)
-            String lab = "\u21B6 Undo " + undoL;
-            float bh = ui.dp(36), bw = Math.min(stackX1 - stackX0, g.textWidth(lab, ui.dp(Ui.M), true) + ui.dp(28));
-            float by = top - bh - ui.dp(8);
-            ui.button("undo", stackX0 + ui.dp(4), by, bw, bh, lab, false, Ui.M);
+            // the last placement, paint or order taken back (it replays exactly, Actions.UNDO): a small icon on the
+            // right, clear of the radio's line; what it would take back is named beside it for a few seconds after
+            // each new action, and again on a tap of the icon (a tap on the name undoes)
+            if (w.undo.size() != undoSeenN || !undoL.equals(undoSeen)) {
+                undoSeenN = w.undo.size();
+                undoSeen = undoL;
+                undoShowT = 4;
+            }
+            undoShowT -= 0.016f;
+            float bs = ui.dp(36), bx = stackX1 - bs - ui.dp(4), by = top - bs - ui.dp(8);
+            g.color(0xD0101318);
+            g.fillRoundRect(bx, by, bs, bs, ui.dp(10));
+            ui.iconButton(undoShowT > 0 ? "undo" : "undo:show", bx, by, bs, bs, "undo", "", false);
+            if (undoShowT > 0) {
+                String lab = Ui.fit(g, "Undo: " + undoL, stackX1 - stackX0 - bs - ui.dp(24), ui.dp(Ui.S + 0.5f), true);
+                float a = Math.min(1, undoShowT / 0.6f), ts = ui.dp(Ui.S + 0.5f);
+                float lw = g.textWidth(lab, ts, true) + ui.dp(20), lx = bx - lw - ui.dp(6);
+                g.color(MapPainter.alpha(0xFF101318, 0.85f * a));
+                g.fillRoundRect(lx, by + ui.dp(4), lw, bs - ui.dp(8), ui.dp(8));
+                g.color(MapPainter.alpha(0xFFFFFFFF, a));
+                g.text(lab, lx + ui.dp(10), by + bs / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
+                ui.area("undo", lx, by + ui.dp(4), lw, bs - ui.dp(8));
+                keepHud(lx, by, bx + bs, by + bs);
+            } else keepHud(bx, by, bx + bs, by + bs);
+            undoTop = by;
             top = by;
-        }
+        } else undoTop = -1;
         if (top < freeB) keepHud(stackX0, top - ui.dp(2), stackX1, freeB);
         stackTop = top;
         if (settings.debug) {
@@ -2760,7 +2823,7 @@ public final class Game {
             g.color(0x50FF8A30);
             g.fillRect(freeL, freeT, freeR - freeL, ui.dp(3));
             g.fillRect(freeL, freeB - ui.dp(3), freeR - freeL, ui.dp(3));
-        } else if (detailCueT > 0) {
+        } else if (detailCueT > 0 && settings.popups >= 2) {
             cue = detail ? "Close up: you see everyone" : "Far out: people are shown as numbers";
         }
         if (cue == null) return bottom;
@@ -2793,7 +2856,8 @@ public final class Game {
         float yy = y + h;
         if (legendOpen) {
             String[] marks = {"Pulsing ring: a call for help", "Number: zombies there", "Blue bar: police line", "Box with a cross: army unit",
-                    "Red area: zombies", "Striped bar: people holding out", "Flag: where you sent them"};
+                    "Red area: zombies", "Striped bar: people holding out", "Flag: where you sent them",
+                    "Far out: people are counted, not drawn"};
             // who's who: the tokens people are drawn as from the middle zooms, two to a line
             String[] who = {"Zombies", "People", "Police", "Soldiers", "On a roof", "Drone"};
             boolean wide = wdt >= ui.dp(380);
@@ -2924,18 +2988,28 @@ public final class Game {
         int shown = 0;
         boolean routineShown = false;
         float ts = ui.dp(Ui.S + 0.5f), lh = ui.dp(22);
-        int most = survTop >= 0 ? 2 : 3; // (playing a person, the street matters more)
+        // one quiet line; a tap on its arrow opens three (the full log is the radio screen)
+        int most = radioOpen ? (survTop >= 0 ? 2 : 3) : 1;
+        boolean any = false;
         for (int i = w.news.log.size() - 1; i >= 0 && shown < most; i--) {
             News.Item it = w.news.log.get(i);
             if (it.kind == News.HEADLINE) continue;
             double age = w.time - it.time;
             boolean routine = it.kind == News.CALL || it.kind == News.UNIT;
+            // units' chatter ("Juliet 12: on the ground") and single losses ("Man down") stay in the log
+            if (!radioOpen && (it.kind == News.UNIT || it.text.startsWith("Man down") || it.text.startsWith("Officer down"))) continue;
             if (age > (routine ? 12 : 30)) {
                 if (age > 30) break;
                 continue;
             }
             if (routine && routineShown) continue;
             if (routine) routineShown = true;
+            if (!any) {
+                any = true;
+                float bs = ui.dp(19);
+                ui.button("radio:more", x1 - bs, ry - bs - ui.dp(1), bs, bs, radioOpen ? "▾" : "▴", false, 11);
+                x1 -= bs + ui.dp(4);
+            }
             float a = (float) Math.max(0, Math.min(1, ((routine ? 12 : 30) - age) / 5)) * (routine ? 0.75f : 1);
             int col = it.kind == News.LOSS ? 0xFFFF8A7A : it.kind == News.COMMAND ? 0xFFFFD87A : it.kind == News.CALL ? 0xFF9EC4FF : 0xFFD8DCE0;
             String t = Ui.fit(g, Names.readable(it.text), x1 - x0 - ui.dp(18), ts, false);
@@ -3005,6 +3079,15 @@ public final class Game {
     float upX, upY;
 
     private float toolbarH;
+
+    /** The tools on the bar: Build is under Orders (a base keeps its own Build tab, its main job there). */
+    private String[] barTools() {
+        String[] ts = tools();
+        if (replay != null || w.roles.role == Roles.BASE) return ts;
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        for (String t : ts) if (!t.equals("build")) out.add(t);
+        return out.toArray(new String[0]);
+    }
 
     /** Each role's tools. */
     private String[] tools() {
@@ -3196,9 +3279,10 @@ public final class Game {
                             "o:group", groupOf(sq) > 1 ? "All " + groupOf(sq) + " selected" : "Select group", "o:box", boxMode ? "Drag a box\u2026" : "Box"};
                     return new String[][]{modes, stance, rest};
                 }
-                if (generalToggle()) return new String[][]{{"o:general", "Let the general lead", "o:box", boxMode ? "Drag a box\u2026" : "Select with a box"}};
-                if (baseUi.on()) return baseUi.ordersPalette();
-                return new String[][]{{"o:box", boxMode ? "Drag a box over your units\u2026" : "Select with a box"}};
+                if (baseUi.on()) return generalToggle() ? new String[][]{{"o:general", "Let the general lead", "o:box", boxMode ? "Drag a box\u2026" : "Select with a box"}} : baseUi.ordersPalette();
+                // building (walls, barricades, sandbags) has no tab of its own on the bar: it is here, under Orders
+                String[] row0 = generalToggle() ? new String[]{"o:general", "Let the general lead", "o:box", boxMode ? "Drag a box\u2026" : "Select with a box"} : new String[]{"o:box", boxMode ? "Drag a box over your units\u2026" : "Select with a box"};
+                return hasTool("build") ? new String[][]{row0, {"o:build", "Build\u2026"}} : new String[][]{row0};
             case "erase":
                 return new String[][]{{"b:10", "Small", "b:50", "Medium", "b:250", "Large", "cl:town", "A town's zombies"},
                         {"cl:wrecks", "Wrecks", "cl:blood", "Blood", "cl:barricades", "Barricades", "cl:everyone", "Everyone"}};
@@ -3433,7 +3517,7 @@ public final class Game {
         int W = g.width(), H = g.height();
 
         stripOfItem.clear();
-        String[] ts = tools();
+        String[] ts = barTools();
         if (landscape) {
             g.color(Ui.BAR);
             g.fillRect(0, topH, railW, H - topH);
@@ -4242,24 +4326,35 @@ public final class Game {
         float h = ui.dp(RES_H), y0 = topH - h, m = ui.dp(10), ts = ui.dp(Ui.S);
         g.color(0xFF18202A);
         g.fillRect(0, y0, W, h);
-        String[] lab = {"$" + (int) s.money + "M", "Trust " + (int) w.gov.trust + "%", "Fuel " + (int) s.fuel, "Shells " + (int) s.ammo, "Units " + s.reserves, "Air " + s.strikes + "/" + s.strikesMax};
-        boolean[] low = {s.money < 6, w.gov.trust < 30, s.fuel < 10, s.ammo < 12, s.reserves < 1, s.strikes < 1};
-        String grade = Stakes.letter(gradeOf(s.score()));
-        String sl = W < ui.dp(380) ? grade : "Score " + grade;
-        float gw = g.textWidth(sl + " ▸", ts, true) + ui.dp(8);
-        float x = m, room = W - m * 2 - gw;
-        float total = 0;
-        for (String l : lab) total += g.textWidth(l, ts, true);
-        float gap = Math.max(ui.dp(4), (room - total) / (lab.length - 1));
+        // each an icon and its number, coloured: plain while there's enough, amber when it runs short, red when nearly gone
+        String[] icon = {null, "people", "fuel", "shell", "army", "strike"};
+        String[] lab = {"$" + (int) s.money + "M", (int) w.gov.trust + "%", "" + (int) s.fuel, "" + (int) s.ammo, "" + s.reserves, s.strikes + "/" + s.strikesMax};
+        boolean[] low = {s.money < 6, w.gov.trust < 20, s.fuel < 10, s.ammo < 12, s.reserves < 1, s.strikes < 1};
+        boolean[] warn = {s.money < 20, w.gov.trust < 45, s.fuel < 40, s.ammo < 40, s.reserves < 2, s.strikes < 2};
+        int gi = gradeOf(s.score());
+        String sl = Stakes.letter(gi) + " ▸";
+        float is = ui.dp(13), ig = ui.dp(3);
+        float gw = g.textWidth(sl, ts, true) + ui.dp(14);
+        float room = W - m * 2 - gw - ui.dp(6), total = 0;
+        for (int k = 0; k < lab.length; k++) total += g.textWidth(lab[k], ts, true) + (icon[k] != null ? is + ig : 0);
+        float gap = Math.max(ui.dp(6), (room - total) / (lab.length - 1)), x = m;
         boolean blink = ((int) (view.time * 2)) % 2 == 0;
+        float ty = y0 + h / 2 + ts * 0.36f;
         for (int k = 0; k < lab.length; k++) {
-            if (x + g.textWidth(lab[k], ts, true) > W - m - gw) break;
-            g.color(low[k] ? (blink ? 0xFFFF6A5A : 0xFFB04030) : k == 1 && w.gov.trust < 45 ? Ui.WARN : 0xFFD8E0EA);
-            g.text(lab[k], x, y0 + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
-            x += g.textWidth(lab[k], ts, true) + gap;
+            float iw = icon[k] != null ? is + ig : 0, lw = g.textWidth(lab[k], ts, true);
+            if (x + iw + lw > W - m - gw - ui.dp(4)) break;
+            int col = low[k] ? (blink ? 0xFFFF6A5A : 0xFFB04030) : warn[k] ? Ui.WARN : 0xFFD8E0EA;
+            if (icon[k] != null) Icons.draw(g, icon[k], x + is / 2, y0 + h / 2, is, low[k] || warn[k] ? col : 0xFF8C98A8);
+            g.color(col);
+            g.text(lab[k], x + iw, ty, ts, Gfx.ALIGN_LEFT, true);
+            x += iw + lw + gap;
         }
-        g.color(0xFF8FB8FF);
-        g.text(sl + " ▸", W - m, y0 + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_RIGHT, true);
+        // the grade, as a chip in its colour; a tap opens the scorecard (what it means, and what was decided)
+        int gc = gi <= 1 ? Ui.GOOD : gi == 2 ? Ui.WARN : 0xFFE0453A;
+        g.color(MapPainter.alpha(gc, 0.25f));
+        g.fillRoundRect(W - m - gw, y0 + ui.dp(3), gw, h - ui.dp(6), ui.dp(6));
+        g.color(gc);
+        g.text(sl, W - m - gw / 2, ty, ts, Gfx.ALIGN_CENTER, true);
         ui.area("scorecard", 0, y0, W, h);
     }
 
@@ -4894,6 +4989,7 @@ public final class Game {
                 {"set:effects", "Effects", Settings.EFFECT_NAMES[s.effects]},
                 {"#", "On the screen"},
                 {"set:radio", "Radio messages", "?" + s.radio},
+                {"set:popups", "Pop-ups while playing", Settings.POPUP_NAMES[s.popups]},
                 {"set:autoslow", "Slow down when big things happen", Settings.AUTOSLOW_NAMES[s.autoSlow]},
                 {"set:minimap", "Minimap", "?" + s.minimap},
                 {"set:fps", "Frame rate", Settings.FPS_NAMES[s.fpsCap == 30 ? 0 : 1]},
@@ -5685,7 +5781,7 @@ public final class Game {
 
     /** The event fast-forward stopped for, under the top bar: what it was, and a way there. Returns the y below it. */
     private float alertBanner(Gfx g, float y) {
-        if (alertText == null || alertShow <= 0) return y;
+        if (alertText == null || alertShow <= 0 || settings.popups == 0) return y;
         alertShow -= 0.016f;
         float m = ui.dp(8), x0 = freeL + m, x1 = freeR - m, h = ui.dp(44), top = y + m * 0.5f;
         float bw = ui.dp(84), cw = ui.dp(30), ts = ui.dp(12.5f), tw = x1 - x0 - bw - cw - ui.dp(28);
@@ -6727,9 +6823,9 @@ public final class Game {
                 return;
             case "start": start(); return;
             case "stakes":
-                openPick("Difficulty", STAKES_CHOICES, ngStakes, new Pick() {
+                openPick("Difficulty", STAKES_CHOICES, ngStakes(), new Pick() {
                     public void pick(int k) {
-                        ngStakes = k;
+                        ngStakesPick = k;
                     }
                 });
                 return;
@@ -6769,9 +6865,14 @@ public final class Game {
             case "seed": ngSeed = (ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
             case "pause": screen = S_PAUSE; pauseMore = false; topInfo = false; return;
             case "playpause": paused = !paused; return;
+            case "undo:show": undoShowT = 4; return;
+            case "radio:more": radioOpen = !radioOpen; return;
             case "undo": {
                 String what = w != null && replay == null ? Actions.undo(w) : null;
                 toast(what != null ? "Undone: " + what : "Nothing to undo");
+                undoShowT = what != null && Actions.undoLabel(w) != null ? 3 : 0;
+                undoSeen = w == null ? null : Actions.undoLabel(w);
+                undoSeenN = w == null ? 0 : w.undo.size();
                 return;
             }
             case "topinfo": topInfo = !topInfo; return;
@@ -7160,6 +7261,7 @@ public final class Game {
         }
         else if (id.startsWith("send:")) sendTemplate = id.substring(5);
         else if (id.startsWith("ov:")) view.overlay = Integer.parseInt(id.substring(3));
+        else if (id.equals("o:build")) onButton("tool:build");
         else if (id.startsWith("tool:")) {
             String t = id.substring(5);
             if (t.equals("fire")) {
@@ -7306,6 +7408,7 @@ public final class Game {
             case "sound": s.sound = v * 20; break;
             case "music": s.music = v * 25; break;
             case "autoslow": s.autoSlow = v; break;
+            case "popups": s.popups = v; break;
             case "effects": s.effects = v; break;
             case "fps": s.fpsCap = v == 0 ? 30 : 60; break;
             case "ui": s.uiSize = v; break;
@@ -7347,6 +7450,7 @@ public final class Game {
             case "names": s.names = !s.names; break;
             case "radio": s.radio = !s.radio; break;
             case "autoslow": settingPick(k, "Slow down when big things happen", Settings.AUTOSLOW_NAMES, s.autoSlow); return;
+            case "popups": settingPick(k, "Pop-ups while playing", Settings.POPUP_NAMES, s.popups); return;
             case "minimap": s.minimap = !s.minimap; break;
             case "vibrate":
                 s.vibrate = !s.vibrate;
