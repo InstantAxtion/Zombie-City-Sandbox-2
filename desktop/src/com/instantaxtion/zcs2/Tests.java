@@ -36,6 +36,19 @@ public final class Tests {
         return content;
     }
 
+    /** A new session's platform: the same folder and the preferences kept (as the phone keeps them). */
+    static DesktopPlatform reopen(DesktopPlatform old, java.io.File dir) {
+        DesktopPlatform p = new DesktopPlatform(dir);
+        for (java.util.Map.Entry<String, String> e : old.prefsCopy().entrySet()) p.setPref(e.getKey(), e.getValue());
+        return p;
+    }
+
+    static void deleteTree(java.io.File f) {
+        java.io.File[] in = f.listFiles();
+        if (in != null) for (java.io.File c : in) deleteTree(c);
+        f.delete();
+    }
+
     static void check(boolean ok, String what) {
         if (!ok) throw new AssertionError(what);
     }
@@ -2119,6 +2132,76 @@ public final class Tests {
                 check(sx != 0 || sy != 0, "");
                 w.shutdown();
                 r.w.shutdown();
+            }
+        });
+        test("bookmarks: kept for their map between sessions, with the outbreak and the capital", new T() {
+            public void run() throws Exception {
+                java.io.File dir = new java.io.File("build/test-bookmarks");
+                deleteTree(dir);
+                World w = game(5, 768, "lab_leak", 1);
+                DesktopPlatform pf = new DesktopPlatform(dir);
+                Bookmarks b = new Bookmarks();
+                b.load(pf, w, 1000, 1200);
+                check(b.marks.size() == 2 && b.marks.get(0).auto && b.marks.get(1).auto, "the outbreak and the capital should be there");
+                b.add(pf, "My | wall", 300, 400, 0.75f);
+                b.add(pf, "The bridge", 500, 600, 1.5f);
+                // a new session: a fresh platform reading the same folder
+                DesktopPlatform pf2 = reopen(pf, dir);
+                Bookmarks b2 = new Bookmarks();
+                b2.load(pf2, w, 1000, 1200);
+                check(b2.marks.size() == 4, "the bookmarks didn't come back: " + b2.marks.size());
+                Bookmarks.Mark m = b2.marks.get(2);
+                check(m.name.equals("My / wall") && m.x == 300 && m.y == 400 && Math.abs(m.zoom - 0.75f) < 1e-3, "a bookmark came back wrong");
+                b2.remove(pf2, 0); // an automatic one: stays
+                b2.remove(pf2, 2);
+                check(b2.marks.size() == 3 && b2.marks.get(2).name.equals("The bridge"), "deleting went wrong");
+                Bookmarks b3 = new Bookmarks();
+                b3.load(reopen(pf2, dir), w, 1000, 1200);
+                check(b3.marks.size() == 3, "the deletion wasn't kept");
+                // another map has its own
+                World w2 = game(6, 768, "lab_leak", 1);
+                Bookmarks b4 = new Bookmarks();
+                b4.load(reopen(pf2, dir), w2, 1000, 1200);
+                check(b4.marks.size() == 2, "another map's bookmarks showed up");
+                w.shutdown();
+                w2.shutdown();
+            }
+        });
+        test("alerts: a town lost and a blown bridge are listed newest first, with unread counts", new T() {
+            public void run() throws Exception {
+                World w = game(7, 768, "lab_leak", 1);
+                Alerts al = new Alerts();
+                al.update(w);
+                check(al.items.isEmpty() && al.unread() == 0, "a new list should be empty");
+                w.news.headline("Engineers blow a bridge to stop the dead", 100, 200);
+                w.stats.rec.alert("Testville has fallen", 300, 400, Records.A_TOWN);
+                al.update(w);
+                check(al.items.size() == 2, "expected two alerts, got " + al.items.size());
+                check(al.unread() == 2, "unread " + al.unread());
+                check(al.items.get(0).text.contains("bridge") || al.items.get(1).text.contains("bridge"), "no bridge alert");
+                Alerts.Item town = null;
+                for (Alerts.Item it : al.items) if (it.kind == Records.A_TOWN) town = it;
+                check(town != null && town.x == 300 && town.y == 400, "the town alert lost its place");
+                al.markRead();
+                check(al.unread() == 0, "still unread after looking");
+                al.update(w);
+                check(al.items.size() == 2, "the same alerts were taken twice");
+                w.news.headline("A horde of 5,000 crosses the river", 1, 2);
+                al.update(w);
+                check(al.items.get(0).text.startsWith("A horde") && al.unread() == 1, "the newest should be first and unread");
+                w.shutdown();
+            }
+        });
+        test("settings: presets and reset to defaults", new T() {
+            public void run() throws Exception {
+                Settings s = new Settings();
+                s.effects = 2;
+                s.fpsCap = 30;
+                s.uiSize = 3;
+                s.radio = false;
+                s.reset();
+                Settings d = new Settings();
+                check(s.effects == d.effects && s.fpsCap == d.fpsCap && s.uiSize == d.uiSize && s.radio == d.radio, "reset left something changed");
             }
         });
         test("director: seeking to any time gives the same hash as playing straight through", new T() {
