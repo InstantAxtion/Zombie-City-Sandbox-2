@@ -594,10 +594,12 @@ The New Game screen offers the three national sizes; the Large country only wher
 
 The lattice is the skeleton, not the look. Outside the cities' downtowns (centre, dense and mixed blocks, industry and
 campuses keep the grid) each built sector has a street style (`Nation.organic`): suburb, fringe, old town or park.
-`NationGen.lattice()` bends their lattice points by a smooth displacement field (about 15 tiles, fading to nothing at
-any sector corner that touches the grid, and pinned straight round a facility's block), so streets sweep and blocks
-go irregular; each bent street is a chain of graph junctions every 8 tiles where it needs them, so the cars drive what
-is drawn. Then streets are left out: whole avenues between two curving sectors, the end of a street (a cul-de-sac,
+`NationGen.lattice()` bends their lattice points by one slow displacement field (about 20 tiles over a wavelength
+of about 450 m, so neighbouring streets bend together in gentle arcs and still cross near square), easing to nothing
+towards the grid, the straight arterials every 768 m and a facility's block, with no kink at a sector's edge; each
+bent street is a chain of graph junctions sampled every 4 tiles and kept where the curve needs them (within a
+sixth of a tile), so each drawn piece turns very little and the cars drive what is drawn. An avenue between curving
+sectors is as narrow as their streets all along that side. Then streets are left out: whole avenues between two curving sectors, the end of a street (a cul-de-sac,
 with a turning circle), the parks' roads, and at a town's edge every street beyond a ragged line, so towns fray into
 the fields. A Kruskal pass over the left-out pieces puts back the fewest that keep everything the full lattice joined
 still joined, and drops again what it put back only to reach a dead end. Everything is a function of lattice
@@ -606,8 +608,9 @@ not by blocks: the distance to the nearest road (counting the roads of the neigh
 seams) lays pavement, gardens and the green or fields behind them, and every street edge in the chunk lays lots
 along both sides from its own random stream: detached houses with drives (now and then a school, church or corner
 shop), houses on big plots in the fringe, shops and flats shoulder to shoulder along an old town's streets.
-`NationPainter` paints the same bands from far, and `MapPainter` draws every curve, turning circle and pavement edge
-anti-aliased from the road shapes themselves. Fields come in parcels with their own heading, row depth, lengths and
+`NationPainter` paints the same bands from far, and `MapPainter` draws every curve, turning circle, straight piece and
+pavement edge of a curving town as one anti-aliased union of strokes (round joins, constant width), and the parks'
+paths from their noise at each pixel. Fields come in parcels with their own heading, row depth, lengths and
 crop colour; farmsteads, roofs and barns vary.
 
 Cities' central stations are a whole block in the middle: five tracks with platforms between, fanning out to a throat

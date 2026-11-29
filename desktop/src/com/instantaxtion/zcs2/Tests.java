@@ -823,8 +823,8 @@ public final class Tests {
             350794609727050026L, -194660480813946018L, -6916372190236208595L, 8371790037975010950L};
     static final int[] OLD_REGION_NAMES = {-432190659, -1698590290, 987147127, -170146497, 1805316018, -2130176824, -2143075508, -1708706981};
     // (re-recorded in P10: downtown blocks of one, two and four lattice cells, towers round plazas; again for the
-    // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs)
-    static final long[] OLD_NATION = {5003834949861473929L, -8283157119272403510L, -9021314963176643711L, 1231790509959262164L};
+    // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs; and for smooth streets)
+    static final long[] OLD_NATION = {-6072594094243595184L, -1599870169958890584L, -9118755457437775208L, 1080923880863016083L};
     static final int OLD_NAMES = 1579710398;
 
     static void dataMoved() throws Exception {
@@ -4678,7 +4678,7 @@ public final class Tests {
                 float r = Math.max(g.ehalf[e] - 4, 24);
                 if (NationPainter.segDist2(px, py, ax, ay, bx, by) <= r * r) return true;
             }
-            if (g.ekind[e] != RoadGraph.HIGHWAY && g.ehalf[e] <= 24)
+            if (g.ekind[e] != RoadGraph.HIGHWAY && g.ehalf[e] <= 40)
                 for (int j : new int[]{g.ea[e], g.eb[e]})
                     if (ChunkGen.bulb(n, j) && NationPainter.segDist2(px, py, g.nx[j], g.ny[j], g.nx[j], g.ny[j]) <= ChunkGen.BULB * ChunkGen.BULB) return true;
         }

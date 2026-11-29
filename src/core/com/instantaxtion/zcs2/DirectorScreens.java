@@ -735,7 +735,8 @@ final class DirectorScreens {
         float colW = land ? Math.min(ui.dp(380), (W - m * 3) * 0.5f) : W - m * 2;
         // the tabs
         float y = ui.dp(52), tabH = ui.dp(34), tg = ui.dp(4), tw = (colW + tg) / TABS.length;
-        for (int k = 0; k < TABS.length; k++) ui.button("ed:tab:" + k, m + k * tw, y, tw - tg, tabH, TABS[k], k == edTab, 12);
+        float tabTs = ui.rowSize(TABS, tw - tg, 12);
+        for (int k = 0; k < TABS.length; k++) ui.button("ed:tab:" + k, m + k * tw, y, tw - tg, tabH, TABS[k], k == edTab, tabTs);
         y += tabH + ui.dp(8);
         String[][] rows = rows();
         float rh = ui.dp(land ? 34 : 38), bwid = Math.min(ui.dp(170), colW * 0.46f);

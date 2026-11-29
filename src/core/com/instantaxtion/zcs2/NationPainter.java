@@ -1096,7 +1096,7 @@ public final class NationPainter {
                         stamp[e] = stampN;
                         int col = G[hw ? Tile.HIGHWAY : Tile.ROAD];
                         road(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], g.ehalf[e], col, G[Tile.BRIDGE], ox, oy, tpp, W);
-                        if (!hw && g.ehalf[e] <= 24) // cul-de-sacs' turning circles
+                        if (!hw && g.ehalf[e] <= 40) // cul-de-sacs' turning circles
                             for (int j : new int[]{g.ea[e], g.eb[e]})
                                 if (ChunkGen.bulb(n, j)) capsule(g.nx[j], g.ny[j], g.nx[j], g.ny[j], ChunkGen.BULB, col, G[Tile.BRIDGE], ox, oy, tpp, W);
                     }
