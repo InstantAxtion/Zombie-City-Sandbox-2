@@ -97,6 +97,52 @@ public final class ScaleProbe {
             float hour = a.length > 2 ? Float.parseFloat(a[2]) : 9.5f;
             officer(c, size, hour);
         }
+        if (what.equals("stuck")) {
+            // ScaleProbe stuck [size] [scenario] [minutes]: the start of an outbreak watched at 1x; every 5 s, who is
+            // trying to move (wants a speed) but has gone under 4 px (pushing into a wall or a corner), by kind, and
+            // vehicles driving but standing for over 20 s
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            String scen = a.length > 2 ? a[2] : "lab_leak";
+            int minutes = a.length > 3 ? Integer.parseInt(a[3]) : 5;
+            World w = Setup.newGame(c, size, RegionGen.COAST, 7, c.scenario(scen), 2);
+            float cx = Setup.originX, cy = Setup.originY;
+            w.camX0 = cx - 1080; w.camX1 = cx + 1080; w.camY0 = cy - 2400; w.camY1 = cy + 2400;
+            w.camDetail = true;
+            Ents e = w.e;
+            float[] px = new float[0], py = new float[0];
+            int[] uid = new int[0];
+            long[] stuckBy = new long[8], seenBy = new long[8];
+            long vehStuck = 0, vehSeen = 0;
+            for (int k = 0; k < minutes * 60 * 20; k++) {
+                w.step();
+                if (k % 100 != 0) continue;
+                if (px.length < e.top) { px = java.util.Arrays.copyOf(px, e.top + 256); py = java.util.Arrays.copyOf(py, e.top + 256); uid = java.util.Arrays.copyOf(uid, e.top + 256); }
+                for (int i = 0; i < e.top; i++) {
+                    if (e.loc[i] != Ents.FREE) { uid[i] = -1; continue; }
+                    boolean wants = e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i] > 4;
+                    if (uid[i] == e.uid[i] && wants && k > 0) {
+                        int kind = e.kind[i];
+                        seenBy[kind]++;
+                        if (Math.hypot(e.x[i] - px[i], e.y[i] - py[i]) < 4) stuckBy[kind]++;
+                    }
+                    uid[i] = e.uid[i];
+                    px[i] = e.x[i];
+                    py[i] = e.y[i];
+                }
+                for (int v = 0; v < w.veh.top; v++) {
+                    if (w.veh.state[v] != Vehicles.V_DRIVE || w.veh.flying(v)) continue;
+                    vehSeen++;
+                    if (w.veh.stuck[v] > 20 || w.veh.wait[v] > 20) vehStuck++;
+                }
+            }
+            String[] kinds = {"civilians", "the dead", "police", "soldiers"};
+            byte[] ks = {Ents.CIV, Ents.ZOMBIE, Ents.COP, Ents.SOLDIER};
+            for (int q = 0; q < 4; q++)
+                System.out.printf("%-10s trying to move but stuck: %.1f%% of %d samples%n", kinds[q], 100.0 * stuckBy[ks[q]] / Math.max(1, seenBy[ks[q]]), seenBy[ks[q]]);
+            System.out.printf("vehicles driving but standing over 20 s: %.1f%% of %d samples; dead %d, people %d%n", 100.0 * vehStuck / Math.max(1, vehSeen), vehSeen, w.totalZombies(), w.livingCivilians());
+            w.shutdown();
+        }
         if (what.equals("rails")) {
             // ScaleProbe rails [size] [seed]: how near the railways come to each city's centre, and its stations
             Content c = Content.load(new FileInputStream("assets/content.ini"));
