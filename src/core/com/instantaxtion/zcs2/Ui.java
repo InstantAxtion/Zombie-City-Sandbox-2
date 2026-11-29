@@ -221,22 +221,87 @@ public final class Ui {
         return dp(34) + n * dp(12) * 1.3f + dp(14);
     }
 
-    /** Draws text wrapped to a width; returns the height used. */
+    /** Draws text wrapped to a width; returns the height used. Lines above or below the screen aren't drawn. */
     public float wrap(String text, float x, float y, float w, float size, int color, int maxLines) {
+        if (text == null || text.length() == 0) return 0;
         g.color(color);
-        String[] words = text.split(" ");
-        StringBuilder line = new StringBuilder();
-        int lines = 0;
+        Wrapped wr = wrapped(g, text, w, size);
+        String[] ls = wr.lines;
         float lh = size * 1.3f;
+        int n = Math.min(ls.length, Math.max(1, maxLines));
+        float top = -lh, bottom = g.height() + lh;
+        for (int i = 0; i < n; i++) {
+            float ly = y + i * lh;
+            if (ly < top || ly > bottom) continue;
+            g.text(i == n - 1 && n < ls.length ? wr.cut(i) : ls[i], x, ly, size, Gfx.ALIGN_LEFT, false);
+        }
+        return n * lh;
+    }
+
+    /** Text broken into lines at a width and size: worked out once and kept (measuring words every frame is slow). */
+    public static final class Wrapped {
+        final float w, size;
+        public final String[] lines;
+        private String cut;
+        private int cutAt = -1;
+
+        Wrapped(float w, float size, String[] lines) {
+            this.w = w;
+            this.size = size;
+            this.lines = lines;
+        }
+
+        /** Line i with an ellipsis (the last that fits when the text is cut short). */
+        String cut(int i) {
+            if (cutAt != i) {
+                cut = lines[i] + "...";
+                cutAt = i;
+            }
+            return cut;
+        }
+    }
+
+    private static final java.util.HashMap<String, Object> WRAPS = new java.util.HashMap<String, Object>();
+    private static Class<?> wrapG;
+
+    /** The text's lines at a width (cached by text, width and size). */
+    public static Wrapped wrapped(Gfx g, String text, float w, float size) {
+        if (text == null) text = "";
+        if (wrapG != g.getClass()) {
+            WRAPS.clear();
+            wrapG = g.getClass();
+        }
+        Object o = WRAPS.get(text);
+        if (o instanceof Wrapped) {
+            Wrapped c = (Wrapped) o;
+            if (c.w == w && c.size == size) return c;
+        } else if (o instanceof Wrapped[]) {
+            for (Wrapped c : (Wrapped[]) o) if (c.w == w && c.size == size) return c;
+        }
+        Wrapped made = new Wrapped(w, size, breakLines(g, text, w, size));
+        if (WRAPS.size() > 4000) {
+            WRAPS.clear();
+            o = null;
+        }
+        if (o instanceof Wrapped) WRAPS.put(text, new Wrapped[]{made, (Wrapped) o});
+        else if (o instanceof Wrapped[]) {
+            Wrapped[] a = (Wrapped[]) o;
+            Wrapped[] b = new Wrapped[Math.min(a.length + 1, 6)];
+            b[0] = made;
+            System.arraycopy(a, 0, b, 1, b.length - 1);
+            WRAPS.put(text, b);
+        } else WRAPS.put(text, made);
+        return made;
+    }
+
+    private static String[] breakLines(Gfx g, String text, float w, float size) {
+        String[] words = text.split(" ");
+        ArrayList<String> out = new ArrayList<String>();
+        StringBuilder line = new StringBuilder();
         for (int i = 0; i < words.length; i++) {
             String tryLine = line.length() == 0 ? words[i] : line + " " + words[i];
-            if (g.textWidth(tryLine, size, false) > w && line.length() > 0) {
-                if (lines == maxLines - 1) {
-                    g.text(line + "...", x, y + lines * lh, size, Gfx.ALIGN_LEFT, false);
-                    return (lines + 1) * lh;
-                }
-                g.text(line.toString(), x, y + lines * lh, size, Gfx.ALIGN_LEFT, false);
-                lines++;
+            if (line.length() > 0 && g.textWidth(tryLine, size, false) > w) {
+                out.add(line.toString());
                 line.setLength(0);
                 line.append(words[i]);
             } else {
@@ -244,27 +309,12 @@ public final class Ui {
                 line.append(tryLine);
             }
         }
-        if (line.length() > 0) {
-            g.text(line.toString(), x, y + lines * lh, size, Gfx.ALIGN_LEFT, false);
-            lines++;
-        }
-        return lines * lh;
+        if (line.length() > 0 || out.isEmpty()) out.add(line.toString());
+        return out.toArray(new String[0]);
     }
 
     public static int lines(Gfx g, String text, float w, float size) {
-        String[] words = text.split(" ");
-        float x = 0;
-        int lines = 1;
-        float space = g.textWidth(" ", size, false);
-        for (String word : words) {
-            float ww = g.textWidth(word, size, false);
-            if (x > 0 && x + ww > w) {
-                lines++;
-                x = 0;
-            }
-            x += ww + space;
-        }
-        return lines;
+        return wrapped(g, text, w, size).lines.length;
     }
 
     public void label(String s, float x, float y, float sizeDp, int color, boolean bold) {

@@ -141,7 +141,98 @@ public final class Game {
     /** The last frame's drawing surface (the palette's rows wrap by their labels' widths). */
     private Gfx lastG;
     boolean hideUi;
+    /** The offset of the screen's list this frame (the main scroller's position, read once at the frame's start). */
     float scroll;
+
+    // ------------------------------------------------------------------ scrolling (one Scroller for every list)
+
+    /** The full-screen lists (settings, help, the report...) and the New Game cards share this one. */
+    final Scroller mainScroll = newScroller();
+    private final java.util.ArrayList<Scroller> scrollers = new java.util.ArrayList<Scroller>();
+    private final java.util.HashMap<String, Scroller> namedScroll = new java.util.HashMap<String, Scroller>();
+    // the scrolling areas drawn last frame: which scroller, where, which way (topmost last); a null scroller blocks
+    private Scroller[] areaS = new Scroller[32];
+    private float[] areaR = new float[32 * 4];
+    private boolean[] areaH = new boolean[32];
+    private int areaN;
+    // the gesture: the lists under the finger, the one it drags, and whether the touch caught a fling
+    private Scroller gestV, gestH, gestActive;
+    private boolean gestHoriz, gestCaught;
+    /** For tests: a clock (seconds) for touch samples instead of the real one; negative for the real one. */
+    double fakeClock = -1;
+
+    private Scroller newScroller() {
+        Scroller s = new Scroller();
+        if (scrollers == null) return s; // (mainScroll, made before the list)
+        scrollers.add(s);
+        return s;
+    }
+
+    /** The scroller kept under this name (a sheet, a strip, an editor tab), made the first time. */
+    Scroller scroller(String key) {
+        Scroller s = namedScroll.get(key);
+        if (s == null) {
+            s = newScroller();
+            s.density(ui.d);
+            namedScroll.put(key, s);
+        }
+        return s;
+    }
+
+    /** Says that this scroller scrolls this area this frame (drawn after what's beneath it). */
+    void scrollArea(Scroller s, float x, float y, float wdt, float h, boolean horizontal) {
+        if (areaN == areaS.length) {
+            areaS = java.util.Arrays.copyOf(areaS, areaN * 2);
+            areaR = java.util.Arrays.copyOf(areaR, areaN * 8);
+            areaH = java.util.Arrays.copyOf(areaH, areaN * 2);
+        }
+        areaS[areaN] = s;
+        areaH[areaN] = horizontal;
+        int k = areaN * 4;
+        areaR[k] = x;
+        areaR[k + 1] = y;
+        areaR[k + 2] = wdt;
+        areaR[k + 3] = h;
+        areaN++;
+    }
+
+    /** Nothing beneath this area scrolls (a sheet over a list). */
+    void scrollBlock(float x, float y, float wdt, float h) {
+        scrollArea(null, x, y, wdt, h, false);
+        scrollArea(null, x, y, wdt, h, true);
+    }
+
+    /** The topmost scroller of this direction under a point, from the last frame, or null. */
+    private Scroller scrollAt(float x, float y, boolean horizontal) {
+        for (int i = areaN - 1; i >= 0; i--) {
+            if (areaH[i] != horizontal) continue;
+            int k = i * 4;
+            if (x >= areaR[k] && y >= areaR[k + 1] && x < areaR[k] + areaR[k + 2] && y < areaR[k + 1] + areaR[k + 3]) return areaS[i];
+        }
+        return null;
+    }
+
+    /** A new screen's list starts at its top. */
+    void resetScroll() {
+        mainScroll.max = Math.max(mainScroll.max, 0);
+        mainScroll.set(0);
+        scroll = 0;
+    }
+
+    /** The full-screen list's length (screens drawn by DirectorScreens set it this way). */
+    void setScrollMax(float m) {
+        maxScroll = Math.max(0, m);
+    }
+
+    private double clock() {
+        return fakeClock >= 0 ? fakeClock : System.nanoTime() / 1e9;
+    }
+
+    /** For tests: is any list still moving by itself? */
+    boolean scrolling() {
+        for (Scroller s : scrollers) if (s.moving() || s.dragging()) return true;
+        return mainScroll.moving() || mainScroll.dragging();
+    }
     boolean saving; // the slots screen is for saving (else loading)
 
     // touch
@@ -309,7 +400,7 @@ public final class Game {
         if (crashedWorld) closeWorld();
         crashedWorld = false;
         screen = S_MENU;
-        scroll = 0;
+        resetScroll();
     }
 
     private void errorScreen(Gfx g) {
@@ -342,10 +433,18 @@ public final class Game {
         }
         ui.begin(g, d());
         modalY0 = modalY1 = -1;
+        // every list moves on by the frame time (flings and springs), then this frame's areas are laid out afresh
+        mainScroll.density(ui.d);
+        mainScroll.update(dt);
+        for (int i = 0, n = scrollers.size(); i < n; i++) scrollers.get(i).update(dt);
+        areaN = 0;
+        scroll = mainScroll.pos;
         if (error != null) {
             errorScreen(g);
             return;
         }
+        boolean fullList = isScrollScreen() && screen != S_NEW;
+        if (fullList) scrollArea(mainScroll, 0, ui.dp(54), g.width(), g.height() - ui.dp(54), false);
         switch (screen) {
             case S_MENU: menu(g); break;
             case S_NEW: newGame(g); break;
@@ -365,6 +464,7 @@ public final class Game {
             case S_HANDOFF: handoff(g); break;
             default:
         }
+        if (fullList) mainScroll.setMax(maxScroll);
         dir.clipOverlay(g);
         tut.frame(g, dt);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
@@ -700,7 +800,9 @@ public final class Game {
         float total = 0;
         for (Content.Scenario s : list) total += ui.cardH(s.desc, colW) + ui.dp(6);
         maxScroll = Math.max(0, total - listH);
-        float off = Math.min(scroll, maxScroll);
+        mainScroll.setMax(maxScroll);
+        scrollArea(mainScroll, 0, y, land ? m + colW + ui.dp(8) : W, listH, false);
+        float off = mainScroll.pos;
         g.save();
         g.clip(0, y, land ? m + colW + ui.dp(8) : W, listH);
         float cy = y - off;
@@ -788,6 +890,7 @@ public final class Game {
         g.color(0xC0000000);
         g.fillRect(0, 0, W, H);
         ui.area("rules:close", 0, 0, W, H);
+        scrollBlock(0, 0, W, H);
         float m = ui.dp(12), rh = ui.dp(44), gap = ui.dp(6);
         int cols = H < ui.dp(560) ? 2 : 1;
         int rows = (Rules.KEYS + cols - 1) / cols;
@@ -838,11 +941,23 @@ public final class Game {
         g.color(Ui.TEXT);
         g.text("Play as", x + ui.dp(16), y + ui.dp(32), ui.dp(Ui.XL - 2), Gfx.ALIGN_LEFT, true);
         ui.button("rolesheet:close", x + pw - ui.dp(44), y + ui.dp(10), ui.dp(34), ui.dp(34), "✕", false, 13);
-        float yy = y + ui.dp(50);
+        // the list scrolls inside the sheet when it is taller than the screen
+        float listY = y + ui.dp(50), listH = y + ph - listY - ui.dp(4);
+        Scroller sc2 = scroller("roles");
+        sc2.setMax(total - ui.dp(54) - listH + ui.dp(8));
+        scrollBlock(0, 0, W, H);
+        scrollArea(sc2, x, listY, pw, listH, false);
+        g.save();
+        g.clip(x, listY, pw, listH);
+        float yy = listY - sc2.pos;
         int cur = chosenRole();
         for (int r : rs) {
             float h = ui.dp(30) + Ui.lines(g, Roles.DESC[r], tw, ui.dp(12)) * ui.dp(12) * 1.3f + ui.dp(6);
-            if (yy + h > y + ph) break;
+            if (yy > listY + listH) break;
+            if (yy + h < listY) {
+                yy += h + ui.dp(4);
+                continue;
+            }
             boolean on = r == cur;
             g.color(on ? 0xFF24426E : ("rolepick:" + r).equals(ui.pressed) ? 0xFF2C3746 : 0xFF202832);
             g.fillRoundRect(x + ui.dp(8), yy, pw - ui.dp(16), h, ui.dp(8));
@@ -852,9 +967,13 @@ public final class Game {
             g.color(Ui.TEXT);
             g.text(Roles.NAMES[r], x + ui.dp(56), yy + ui.dp(21), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, true);
             ui.wrap(Roles.DESC[r], x + ui.dp(56), yy + ui.dp(38), tw, ui.dp(12), Ui.DIM, 6);
-            ui.area("rolepick:" + r, x + ui.dp(8), yy, pw - ui.dp(16), h);
+            // a row cut by the list's edge takes taps only inside the list
+            float ay0 = Math.max(yy, listY), ay1 = Math.min(yy + h, listY + listH);
+            if (ay1 > ay0) ui.area("rolepick:" + r, x + ui.dp(8), ay0, pw - ui.dp(16), ay1 - ay0);
             yy += h + ui.dp(4);
         }
+        g.restore();
+        ui.button("rolesheet:close", x + pw - ui.dp(44), y + ui.dp(10), ui.dp(34), ui.dp(34), "✕", false, 13);
     }
 
     /** The preview of the chosen map in a square; returns false while it's still being drawn. */
@@ -2541,8 +2660,7 @@ public final class Game {
     /** The tools (a bar along the bottom, or a rail down the left side), and the current tool's options. */
     private void bottomBars(Gfx g) {
         int W = g.width(), H = g.height();
-        stripN = 0;
-        stripItem.clear();
+
         stripOfItem.clear();
         String[] ts = tools();
         if (landscape) {
@@ -2602,19 +2720,14 @@ public final class Game {
         return c == null ? "" : c;
     }
 
-    // the strips drawn this frame: where they are, how far each can scroll, and where each option sits in its strip
-    private final java.util.HashMap<String, Float> stripOff = new java.util.HashMap<String, Float>();
+    // where each option sits in its strip (kept, not made anew each frame), and which strip it is in this frame
     private final java.util.HashMap<String, float[]> stripItem = new java.util.HashMap<String, float[]>();
     private final java.util.HashMap<String, String> stripOfItem = new java.util.HashMap<String, String>();
-    private final float[] stripR = new float[8 * 5];
-    private final String[] stripKey = new String[8];
-    private int stripN, stripDown = -1;
-    private boolean stripDrag;
 
     /**
      * One row of options as a strip: each as wide as its label wants. If they fit they fill the width (in proportion,
-     * like before); if not they keep their widths and the strip scrolls sideways under a finger, with a fade and an
-     * arrow at the edge that has more.
+     * like before); if not they keep their widths and the strip scrolls sideways under a finger (its own Scroller,
+     * with a fling and a rubber band), with a fade and an arrow at the edge that has more.
      */
     private void stripRow(Gfx g, String key, String[] row, float x, float y, float wdt, float h) {
         int n = row.length / 2;
@@ -2629,25 +2742,20 @@ public final class Game {
             return;
         }
         float max = want - wdt;
-        Float o = stripOff.get(key);
-        float off = Math.max(0, Math.min(max, o == null ? 0 : o));
-        stripOff.put(key, off);
-        if (stripN < stripKey.length) {
-            stripKey[stripN] = key;
-            int k = stripN * 5;
-            stripR[k] = x;
-            stripR[k + 1] = y - ui.dp(3);
-            stripR[k + 2] = wdt;
-            stripR[k + 3] = h + ui.dp(6);
-            stripR[k + 4] = max;
-            stripN++;
-        }
+        Scroller sc = scroller(key);
+        sc.setMax(max);
+        float off = sc.pos;
+        scrollArea(sc, x, y - ui.dp(3), wdt, h + ui.dp(6), true);
         g.save();
         g.clip(x, y - ui.dp(3), wdt, h + ui.dp(6));
         float bx = x - off;
         for (int i = 0; i < n; i++) {
             float bw = Math.max(min, g.textWidth(row[i * 2 + 1], ts, true) + ui.dp(16));
-            stripItem.put(row[i * 2], new float[]{bx + off - x, bw, wdt});
+            float[] it = stripItem.get(row[i * 2]);
+            if (it == null) stripItem.put(row[i * 2], it = new float[3]);
+            it[0] = bx + off - x;
+            it[1] = bw;
+            it[2] = wdt;
             stripOfItem.put(row[i * 2], key);
             // only what is on screen takes taps (one cut by the edge still does, inside the strip)
             if (bx + bw > x && bx < x + wdt) option(row[i * 2], row[i * 2 + 1], bx, y, bw, h);
@@ -2681,21 +2789,12 @@ public final class Game {
         String key = stripOfItem.get(id);
         float[] it = stripItem.get(id);
         if (key == null || it == null) return false;
-        Float o = stripOff.get(key);
-        float off = o == null ? 0 : o;
+        Scroller sc = scroller(key);
+        float off = sc.pos;
         if (it[0] < off) off = it[0] - ui.dp(30);
         else if (it[0] + it[1] > off + it[2]) off = it[0] + it[1] - it[2] + ui.dp(30);
-        stripOff.put(key, Math.max(0, off));
+        sc.set(off);
         return true;
-    }
-
-    /** The strip under a point, from the last frame, or -1. */
-    private int stripAt(float x, float y) {
-        for (int i = 0; i < stripN; i++) {
-            int k = i * 5;
-            if (x >= stripR[k] && y >= stripR[k + 1] && x < stripR[k] + stripR[k + 2] && y < stripR[k + 1] + stripR[k + 3]) return i;
-        }
-        return -1;
     }
 
     private void toolButton(String t, float x, float y, float w2, float h) {
@@ -2835,6 +2934,8 @@ public final class Game {
     // ------------------------------------------------------------------ the inspector
 
     private float inspectorH;
+    /** The inspector sheet last showed this (a new one starts its text at the top). */
+    private String inspTitle;
 
     /** The replay's controls under the map (not while a sheet is open there). */
     boolean replayBarShown() {
@@ -3153,8 +3254,24 @@ public final class Game {
             yy += traceH;
         }
         if (bl > 0) {
-            int maxLines = Math.max(1, (int) ((y + ph - ui.dp(acts > 0 ? 60 : 8) - yy) / ui.dp(16.5f)));
-            yy += ui.wrap(text, x + pad, yy + ui.dp(13), textW, ui.dp(12.5f), Ui.TEXT, maxLines) + ui.dp(6);
+            // the text scrolls in the room the sheet has for it, rather than being cut short
+            float bodyY = yy, bodyH = y + ph - ui.dp(acts > 0 ? 60 : 8) - yy, lh = ui.dp(12.5f) * 1.3f;
+            float textH = bl * lh + ui.dp(8);
+            Scroller sc = scroller("inspector");
+            if (!title.equals(inspTitle)) sc.set(0);
+            inspTitle = title;
+            sc.setMax(textH - bodyH);
+            if (textH > bodyH && bodyH > lh) {
+                scrollArea(sc, x, bodyY, pw, bodyH, false);
+                g.save();
+                g.clip(x, bodyY, pw, bodyH);
+                ui.wrap(text, x + pad, bodyY + ui.dp(13) - sc.pos, textW, ui.dp(12.5f), Ui.TEXT, bl);
+                g.restore();
+                float th = bodyH * bodyH / textH, f = Math.max(0, Math.min(1, sc.pos / (textH - bodyH)));
+                g.color(0x50FFFFFF);
+                g.fillRoundRect(x + pw - ui.dp(6), bodyY + (bodyH - th) * f, ui.dp(3), th, ui.dp(1.5f));
+                yy += bodyH;
+            } else yy += ui.wrap(text, x + pad, yy + ui.dp(13), textW, ui.dp(12.5f), Ui.TEXT, bl) + ui.dp(6);
         }
         // the actions (Close is the button in the corner)
         int n = 0;
@@ -3641,6 +3758,11 @@ public final class Game {
                 y += sh;
                 continue;
             }
+            if (y + rh < ui.dp(54) || y > H) {
+                // off the screen: nothing drawn, nothing to tap
+                y += rh;
+                continue;
+            }
             g.color(0xFF18202A);
             g.fillRoundRect(x, y, colW, rh - ui.dp(4), ui.dp(8));
             g.color(Ui.TEXT);
@@ -3654,7 +3776,6 @@ public final class Game {
         if (dir.modMsg != null) ny += ui.dp(8) + ui.wrap(dir.modMsg, m, y + ny + ui.dp(30), W - m * 2, ui.dp(12.5f), dir.modOk ? Ui.GOOD : 0xFFFF8A70, 8);
         g.restore();
         maxScroll = Math.max(0, y + ny + ui.dp(30) + scroll - H);
-        if (scroll > maxScroll) scroll = maxScroll;
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, ui.dp(54));
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
@@ -3707,26 +3828,77 @@ public final class Game {
         ui.button("pl:back", (W - bw) / 2, H * 0.55f + ui.dp(66), bw, ui.dp(40), "Not yet", false);
     }
 
+    // the text screen's layout, worked out once per text and width: each drawn line, its height down the page, and
+    // whether it is a heading (wrapping and measuring hundreds of lines every frame is what made it slow)
+    private String[] tsSrc;
+    private float tsW = -1;
+    private String[] tsLine = new String[0];
+    private float[] tsY = new float[0];
+    private boolean[] tsHead = new boolean[0];
+    private float tsEnd;
+
+    private void textLayout(Gfx g, String[] lines, float wdt) {
+        if (lines == tsSrc && wdt == tsW) return;
+        java.util.ArrayList<String> ls = new java.util.ArrayList<String>();
+        java.util.ArrayList<Float> ys = new java.util.ArrayList<Float>();
+        java.util.ArrayList<Boolean> hs = new java.util.ArrayList<Boolean>();
+        float y = 0, ts = ui.dp(13), lh = ts * 1.3f;
+        for (String l : lines) {
+            boolean head = l.equals(l.toUpperCase()) || l.matches("^\\d+\\.\\d+.*");
+            if (head) {
+                y += ui.dp(10);
+                ls.add(l);
+                ys.add(y);
+                hs.add(true);
+                y += ui.dp(10);
+            } else {
+                String[] wr = Ui.wrapped(g, l, wdt, ts).lines;
+                for (int i = 0; i < wr.length; i++) {
+                    ls.add(wr[i]);
+                    ys.add(y + ui.dp(8) + i * lh);
+                    hs.add(false);
+                }
+                y += (l.length() == 0 ? 0 : wr.length * lh) + ui.dp(6);
+            }
+            y += ui.dp(8);
+        }
+        int n = ls.size();
+        tsLine = ls.toArray(new String[n]);
+        tsY = new float[n];
+        tsHead = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            tsY[i] = ys.get(i);
+            tsHead[i] = hs.get(i);
+        }
+        tsEnd = y;
+        tsSrc = lines;
+        tsW = wdt;
+    }
+
     private void textScreen(Gfx g, String title, String[] lines) {
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
         float m = ui.dp(16);
+        textLayout(g, lines, W - m * 2);
         g.save();
         g.clip(0, ui.dp(54), W, H - ui.dp(54));
-        float y = ui.dp(76) - scroll;
-        for (String l : lines) {
-            boolean head = l.equals(l.toUpperCase()) || l.matches("^\\d+\\.\\d+.*");
-            if (head) {
-                y += ui.dp(10);
+        float y0 = ui.dp(76) - scroll, ts = ui.dp(13), hs = ui.dp(14);
+        // only the lines on the screen are drawn
+        for (int i = 0; i < tsLine.length; i++) {
+            float y = y0 + tsY[i];
+            if (y < ui.dp(40)) continue;
+            if (y > H + ts) break;
+            if (tsHead[i]) {
                 g.color(Ui.ACCENT);
-                g.text(l, m, y, ui.dp(14), Gfx.ALIGN_LEFT, true);
-                y += ui.dp(10);
-            } else y += ui.wrap(l, m, y + ui.dp(8), W - m * 2, ui.dp(13), Ui.TEXT, 30) + ui.dp(6);
-            y += ui.dp(8);
+                g.text(tsLine[i], m, y, hs, Gfx.ALIGN_LEFT, true);
+            } else {
+                g.color(Ui.TEXT);
+                g.text(tsLine[i], m, y, ts, Gfx.ALIGN_LEFT, false);
+            }
         }
         g.restore();
-        maxScroll = Math.max(0, y + scroll - H + ui.dp(30));
+        maxScroll = Math.max(0, ui.dp(76) + tsEnd - H + ui.dp(30));
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, ui.dp(54));
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
@@ -4621,8 +4793,8 @@ public final class Game {
             return;
         }
         switch (id) {
-            case "new": screen = S_NEW; scroll = 0; return;
-            case "replays": back = screen; screen = S_REPLAYS; scroll = 0; return;
+            case "new": screen = S_NEW; resetScroll(); return;
+            case "replays": back = screen; screen = S_REPLAYS; resetScroll(); return;
             case "editor": dir.openEditor(); return;
             case "role": {
                 int[] rs = rolesFor(chosenScenario());
@@ -4713,9 +4885,9 @@ public final class Game {
             case "load":
             case "loadp": saving = false; back = screen; screen = S_SLOTS; return;
             case "save": saving = true; back = S_PAUSE; screen = S_SLOTS; return;
-            case "settings": back = screen; screen = S_SETTINGS; return;
-            case "help": back = screen; screen = S_HELP; scroll = 0; return;
-            case "notes": back = screen; screen = S_NOTES; scroll = 0; return;
+            case "settings": back = screen; screen = S_SETTINGS; resetScroll(); return;
+            case "help": back = screen; screen = S_HELP; resetScroll(); return;
+            case "notes": back = screen; screen = S_NOTES; resetScroll(); return;
             case "quit": pf.exit(); return;
             case "back":
                 if (screen == S_SETTINGS) {
@@ -4723,7 +4895,7 @@ public final class Game {
                     applySettings();
                 }
                 screen = screen == S_NEW ? S_MENU : back == S_PLAY ? S_PAUSE : back;
-                scroll = 0;
+                resetScroll();
                 return;
             case "start": start(); return;
             case "preset": ngPreset = (ngPreset + 1) % Data.presetCount(); return;
@@ -4746,8 +4918,8 @@ public final class Game {
                     achieved = 0;
                 }
                 return;
-            case "report": back = screen == S_PAUSE ? S_PAUSE : S_PLAY; screen = S_REPORT; scroll = 0; recordBest(); return;
-            case "radio": back = S_PAUSE; screen = S_RADIO; scroll = 0; return;
+            case "report": back = screen == S_PAUSE ? S_PAUSE : S_PLAY; screen = S_REPORT; resetScroll(); recordBest(); return;
+            case "radio": back = S_PAUSE; screen = S_RADIO; resetScroll(); return;
             case "shot": screenshot(); return;
             case "hideui": hideUi = true; screen = S_PLAY; return;
             case "showui": hideUi = false; return;
@@ -4790,7 +4962,7 @@ public final class Game {
                 }
                 return;
             case "alertx": alertShow = 0; return;
-            case "rolesheet": roleSheet = true; return;
+            case "rolesheet": roleSheet = true; scroller("roles").set(0); return;
             case "rolesheet:close": roleSheet = false; return;
             case "golive": cam.follow = -1; cam.flyTo(startX, startY, Math.max(cam.zoom, 0.6f)); return;
             case "o:release": Actions.release(w, inspSquad); inspSquad = null; return;
@@ -4950,7 +5122,7 @@ public final class Game {
             ngMode = Integer.parseInt(id.substring(5));
             ngScenario = 0;
             ngRole = -1;
-            scroll = 0;
+            resetScroll();
         } else if (id.startsWith("scen:")) {
             ngScenario = Integer.parseInt(id.substring(5));
             ngRole = -1;
@@ -5244,8 +5416,15 @@ public final class Game {
                 String hit = ui.at(x, y);
                 toUi = hit != null;
                 ui.pressed = hit;
-                stripDown = screen == S_PLAY && !landscape ? stripAt(x, y) : -1;
-                stripDrag = false;
+                // the lists under the finger: a fling in one of them stops, and that touch is not a tap
+                double tNow = clock();
+                gestV = toUi || screen != S_PLAY ? scrollAt(x, y, false) : null;
+                gestH = toUi || screen != S_PLAY ? scrollAt(x, y, true) : null;
+                gestActive = null;
+                gestCaught = false;
+                if (gestV != null && gestV.down(y, tNow)) gestCaught = true;
+                if (gestH != null && gestH.down(x, tNow)) gestCaught = true;
+                if (gestCaught) ui.pressed = null;
                 if (screen == S_PLAY && w != null && stickOn() && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
                     joyPtr = id;
                     toUi = true;
@@ -5274,26 +5453,33 @@ public final class Game {
                 return;
             }
             if (Math.abs(x - downX) + Math.abs(y - downY) > ui.dp(10)) moved = true;
-            if (toUi) {
-                if (stripDown >= 0 && stripDown < stripN && (stripDrag || moved && Math.abs(x - downX) > Math.abs(y - downY))) {
-                    // a sideways drag on a strip of options scrolls it instead of pressing what it started on
-                    stripDrag = true;
-                    ui.pressed = null;
-                    String key = stripKey[stripDown];
-                    Float o = stripOff.get(key);
-                    stripOff.put(key, Math.max(0, Math.min(stripR[stripDown * 5 + 4], (o == null ? 0 : o) - (x - ox))));
+            if (pointers == 1 && (gestV != null || gestH != null)) {
+                double tNow = clock();
+                if (gestActive == null) {
+                    // past the touch slop the finger drags a list: sideways the strip under it, else the list
+                    float dx = x - downX, dy = y - downY, slop = ui.dp(SLOP);
+                    if (dx * dx + dy * dy > slop * slop) {
+                        boolean horiz = Math.abs(dx) > Math.abs(dy);
+                        Scroller pick = horiz ? gestH : gestV;
+                        if (pick != null && pick.max > 0) {
+                            gestActive = pick;
+                            gestHoriz = horiz;
+                            pick.beginDrag(horiz ? x : y, tNow);
+                            ui.pressed = null;
+                            moved = true;
+                        }
+                    }
+                }
+                if (gestActive != null) {
+                    gestActive.drag(gestHoriz ? x : y, tNow);
                     return;
                 }
-                if (isScrollScreen() && moved) {
-                    ui.pressed = null;
-                    scroll = Math.max(0, Math.min(maxScroll, scroll - (y - oy)));
-                }
+            }
+            if (toUi) {
+                if (isScrollScreen() && moved) ui.pressed = null;
                 return;
             }
-            if (screen != S_PLAY || w == null) {
-                if (isScrollScreen()) scroll = Math.max(0, Math.min(maxScroll, scroll - (y - oy)));
-                return;
-            }
+            if (screen != S_PLAY || w == null) return;
             if (replay != null && pathOn && replay.path.size() > 0 && moved) {
                 // the player takes the camera from the path (the Path button gives it back)
                 pathOn = false;
@@ -5328,8 +5514,24 @@ public final class Game {
                 for (int k = 0; k < 10; k++) if (down[k]) { downX = px[k]; downY = py[k]; }
                 return;
             }
-            if (pointers > 0) return;
+            if (pointers > 0) {
+                if (gestActive != null) {
+                    gestActive.cancel();
+                    gestActive = null;
+                }
+                return;
+            }
+            Scroller dragged = gestActive;
+            gestActive = null;
+            gestV = gestH = null;
             if (action == CANCEL) {
+                if (dragged != null) dragged.cancel();
+                ui.pressed = null;
+                return;
+            }
+            if (dragged != null) {
+                // the finger let go of a list: it flings on, or springs back from an end
+                dragged.up(clock());
                 ui.pressed = null;
                 return;
             }
@@ -5337,7 +5539,7 @@ public final class Game {
                 upX = x;
                 upY = y;
                 String hit = ui.at(x, y);
-                if (hit != null && hit.equals(ui.pressed) && !(moved && isScrollScreen())) onButton(hit);
+                if (hit != null && hit.equals(ui.pressed) && !gestCaught && !(moved && isScrollScreen())) onButton(hit);
                 ui.pressed = null;
                 return;
             }
@@ -5353,6 +5555,8 @@ public final class Game {
 
     /** The platform saw the first finger go down (or a cancel): forget any pointer whose UP was lost. */
     public void resetTouches() {
+        if (gestActive != null) gestActive.cancel();
+        gestActive = gestV = gestH = null;
         for (int k = 0; k < down.length; k++) down[k] = false;
         pointers = 0;
         pinched = false;
@@ -5416,6 +5620,9 @@ public final class Game {
         return names[((k % 8) + 8) % 8];
     }
 
+    /** The touch slop (dp): a finger that moves less than this is still a tap, not a scroll. */
+    static final float SLOP = 8;
+
     private boolean isScrollScreen() {
         return screen == S_REPORT || screen == S_RADIO || screen == S_HELP || screen == S_NOTES || screen == S_NEW || screen == S_REPLAYS || screen == S_SETTINGS;
     }
@@ -5469,7 +5676,7 @@ public final class Game {
     /** Mouse wheel (desktop): positive = zoom in. */
     public void wheel(float notches, float x, float y) {
         if (screen == S_PLAY) cam.zoomAt((float) Math.pow(1.15, notches), x, y);
-        else if (isScrollScreen()) scroll = Math.max(0, Math.min(maxScroll, scroll - notches * ui.dp(40)));
+        else if (isScrollScreen()) mainScroll.set(mainScroll.pos - notches * ui.dp(40));
     }
 
     /** The phone's back button. Returns false to let the app close. */
@@ -6129,7 +6336,7 @@ public final class Game {
         inspSquad = null;
         inspFormation = null;
         msgT = 0;
-        scroll = 0;
+        resetScroll();
     }
 
     /** Is a strike being aimed (its Fire and Cancel showing)? */
