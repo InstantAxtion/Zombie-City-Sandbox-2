@@ -270,26 +270,38 @@ public final class WorldView {
         dp = cam.dp;
         map.refresh();
         float z = cam.zoom;
+        if (prof != null) profT = System.nanoTime();
         g.color(MapPainter.GROUND[Tile.DEEP]);
         g.fillRect(0, 0, g.width(), g.height());
         ground(g, cam);
+        prof(0);
         float x0 = cam.x0() - 80, y0 = cam.y0() - 80, x1 = cam.x1() + 80, y1 = cam.y1() + 80;
         smoothLines(g, cam, x0, y0, x1, y1);
         if (z >= 0.3f && blood) decals(g, cam, x0, y0, x1, y1);
         if (z >= 0.3f) bodies(g, cam, x0, y0, x1, y1);
         if (z >= 0.18f && z < 0.6f) crowd.draw(g, cam);
+        prof(1);
         if (z >= 0.22f) buildings(g, cam, x0, y0, x1, y1);
+        prof(2);
         nightShade(g, cam);
+        prof(3);
         if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, false);
+        prof(4);
         people(g, cam, x0, y0, x1, y1);
+        prof(5);
         if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, true);
         else vehicleDots(g, cam);
+        prof(4);
         effects(g, cam, x0, y0, x1, y1);
+        prof(6);
         lqN = 0;
         deferLabels = true;
         overlays(g, cam);
+        prof(7);
         for (int i = 0; i < w.modules.size(); i++) w.modules.get(i).draw(g, cam, this);
+        prof(8);
         flushLabels(g);
+        prof(9);
         areaX0 = areaY0 = -1e9f;
         areaX1 = areaY1 = 1e9f;
         if (brushX >= 0 && time - brushT < 0.8f) {
@@ -301,6 +313,19 @@ public final class WorldView {
         }
         if (aimX >= 0) reticle(g, cam);
         g.image(vignette, 0, 0, g.width(), g.height());
+        prof(10);
+    }
+
+    /** Profiling (desktop benches only): time spent in each phase of the frame, added up in ns; null when off. */
+    public long[] prof;
+    public static final String[] PROF_NAMES = {"ground", "lines+bodies", "buildings", "night shade", "vehicles", "people", "effects", "overlays", "modules", "labels", "vignette"};
+    private long profT;
+
+    private void prof(int phase) {
+        if (prof == null) return;
+        long t = System.nanoTime();
+        prof[phase] += t - profT;
+        profT = t;
     }
 
     /** The aim of a strike waiting to be confirmed: a pulsing reticle with the blast's reach. */
