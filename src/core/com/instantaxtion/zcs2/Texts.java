@@ -2,7 +2,7 @@ package com.instantaxtion.zcs2;
 
 /** Help and patch notes (kept short). */
 final class Texts {
-    static final String VERSION = "1.5";
+    static final String VERSION = "1.6";
 
     static final String[] HELP = {
             "THE IDEA",
@@ -59,6 +59,16 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.6  Calmer screen, better map",
+            "- Big-map saves fixed: no more save error on the largest country.",
+            "- No pop-ups while playing. News and tips go to the alerts bell. Change it in Settings.",
+            "- Smaller undo button that says what it will undo.",
+            "- God mode has no score or trust: pure sandbox.",
+            "- Vehicles and people drawn at real size.",
+            "- Smooth railways with level crossings, natural fields and woods, and country lanes.",
+            "- Less clutter: no refugee labels, stacked unit icons, one-line radio.",
+            "- Build moved into Orders.",
+            "",
             "1.5  Easier to play",
             "- Custom game in five clear steps (map, start, role, rules, go) with a big map, and the difficulty as a list.",
             "- The report starts with a short summary; tap a heading to open the rest.",

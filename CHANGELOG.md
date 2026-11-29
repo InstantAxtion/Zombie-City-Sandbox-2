@@ -5,6 +5,17 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (1.4 is 140). The in-game "What's new" screen (`Texts.NOTES`)
 shows the same list; the dates are those of the commits that set each version.
 
+## 1.6 (2026-11-29)
+
+Calmer screen, better map.
+
+- Big-map saves fixed (more than 512 towns crashed every save); a failed save keeps the last one.
+- No pop-ups while playing: a Pop-ups setting (Off / Important only / All); news and tips go to the alerts bell.
+- Small undo icon that names what it undoes. God mode has no stakes by default.
+- Vehicles and people drawn at real-world size.
+- Smooth railways with level crossings, seamless natural fields and woods, country lanes and farm tracks.
+- Less clutter: refugee labels gone, stacked unit symbols, one-line radio. Build moved into Orders.
+
 ## 1.5 (2026-11-29)
 
 Stakes: your choices matter.
