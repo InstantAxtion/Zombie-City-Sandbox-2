@@ -203,7 +203,7 @@ final class BaseTests {
                     Tests.camOver(rp.w, first.base.cx, first.base.cy);
                     rp.w.step();
                 }
-                check(hash(rp.w) == h[0], "the replay comes out the same");
+                check(Tests.stateHash(rp.w) == Tests.stateHash(first) && rp.w.base.supplies == first.base.supplies && rp.w.base.waveAlive == first.base.waveAlive, "the replay comes out the same"); // (the save holds the recorded inputs, which a replay doesn't record again)
                 rp.w.shutdown();
                 first.shutdown();
                 check(Base.waveSizeFor(10, 1, false) > Base.waveSizeFor(5, 1, false) * 1.8f, "waves grow");
