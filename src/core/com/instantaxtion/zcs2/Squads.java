@@ -363,7 +363,9 @@ public final class Squads {
                     e.gy[m] = wy;
                 } else {
                     // follow in a loose file
-                    float ox = (k % 3 - 1) * 10, oy = (k / 3) * 9;
+                    // (a national map: a body's width and more apart, not elbow to elbow)
+                    float fs = w.rule("holdSpacing", 0) > 0 ? 1.5f : 1;
+                    float ox = (k % 3 - 1) * 10 * fs, oy = (k / 3) * 9 * fs;
                     float fx = wx + ox, fy = wy + oy;
                     if (dist(e.x[m], e.y[m], lx, ly) > 90) {
                         fx = lx;

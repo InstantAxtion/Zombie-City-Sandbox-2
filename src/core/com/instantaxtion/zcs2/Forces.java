@@ -233,6 +233,23 @@ public final class Forces extends Module {
         freeSquads.add(s.id);
     }
 
+    /**
+     * (A national map) army trucks left standing empty away from their vehicle park while their squad fights on foot
+     * (it got out under fire, or the dead stopped the truck short): back to the park once the street is quiet.
+     */
+    private void backToPark() {
+        Vehicles v = w.veh;
+        for (int i = 0; i < v.top; i++) {
+            if (v.state[i] != Vehicles.V_ARRIVED || v.crewN[i] > 0 || v.squad[i] < 0 || !v.parkTruck(i) || v.mobbed(i)) continue;
+            float dx = v.x[i] - v.homeX[i], dy = v.y[i] - v.homeY[i];
+            if (dx * dx + dy * dy < 300 * 300) continue;
+            Squads.Squad s = w.sq.get(v.squad[i]);
+            if (!s.alive || s.vehicle != i || s.mode != Squads.M_FOOT) continue;
+            if (w.sp.zombiesNear(w.e, v.x[i], v.y[i], 80, 1) > 0) continue;
+            v.goHome(i);
+        }
+    }
+
     /** A dead squad's slot, to be reused (keeps the list from growing over weeks). */
     public int reuseSquadSlot() {
         while (!freeSquads.isEmpty()) {
@@ -462,6 +479,7 @@ public final class Forces extends Module {
             }
             if (near) standDown(s);
         }
+        if (w.rule("armyPark", 0) > 0) backToPark();
         for (Formation f : formations) {
             if (!f.alive) continue;
             if (f.state == MOVING) move(f, dt);

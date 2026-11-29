@@ -215,7 +215,7 @@ public final class ScaleProbe {
                     System.out.printf("ordered %s %.1f km: %s%n", best.name, bd / 4000, Forces.STATES[best.state]);
                 }
             }
-            java.util.TreeMap<String, long[]> crowdBy = new java.util.TreeMap<String, long[]>();
+            java.util.TreeMap<String, long[]> crowdBy = new java.util.TreeMap<String, long[]>(), awayBy = new java.util.TreeMap<String, long[]>();
             long stopped = 0, away = 0, seen = 0, offRoad = 0, onBuilding = 0, overlap = 0, solSeen = 0, solCrowd = 0, solNN = 0;
             long[] offBy = new long[16];
             Vehicles v = w.veh;
@@ -224,19 +224,28 @@ public final class ScaleProbe {
                 if (k % 200 != 0) continue;
                 int n = 0;
                 for (int i = 0; i < v.top; i++) {
-                    if (v.state[i] == Vehicles.V_NONE || v.flying(i) || !v.type(i).faction.equals("army") || !w.act.activePx(v.x[i], v.y[i])) continue;
+                    if (v.state[i] == Vehicles.V_NONE || v.type(i).flies || !v.type(i).faction.equals("army") || !w.act.activePx(v.x[i], v.y[i])) continue;
                     if (Math.abs(v.x[i] - x) > 2500 || Math.abs(v.y[i] - y) > 3500) continue;
                     n++;
                     if (v.state[i] != Vehicles.V_DRIVE && v.state[i] != Vehicles.V_PARKING && v.state[i] != Vehicles.V_PULLIN && v.crewN[i] == 0) {
-                        stopped++;
-                        if (Math.hypot(v.x[i] - v.homeX[i], v.y[i] - v.homeY[i]) > 300) away++;
+                        boolean aw = Math.hypot(v.x[i] - v.homeX[i], v.y[i] - v.homeY[i]) > 300;
+                        if (aw && v.parkTruck(i)) away++;
+                        if (v.parkTruck(i)) stopped++;
+                        String key = v.type(i).id + " " + Vehicles.STATE_NAMES[v.state[i]] + (v.squad[i] < 0 ? " no squad" : "");
+                        long[] cc = awayBy.get(key);
+                        if (cc == null) awayBy.put(key, cc = new long[2]);
+                        cc[0]++;
+                        if (aw) cc[1]++;
                     }
                     int t = w.r.tileAtPx(v.x[i], v.y[i]);
                     if (!Tile.roadish(t) && t != Tile.PAVEMENT) {
                         offRoad++;
                         offBy[v.state[i]]++;
                     }
-                    if (!Tile.roadish(t) && !Tile.walkable(t)) onBuilding++;
+                    if (!Tile.roadish(t) && !Tile.walkable(t)) {
+                        onBuilding++;
+                        if (System.getenv("BLDGDBG") != null) System.out.printf("  on building: %s %s squad %d at %.0f,%.0f home %.0f,%.0f%n", v.type(i).id, Vehicles.STATE_NAMES[v.state[i]], v.squad[i], v.x[i], v.y[i], v.homeX[i], v.homeY[i]);
+                    }
                     for (int j = i + 1; j < v.top; j++)
                         if (v.state[j] != Vehicles.V_NONE && !v.flying(j) && v.type(j).faction.equals("army") && Math.abs(v.x[j] - v.x[i]) < 60 && Math.abs(v.y[j] - v.y[i]) < 60 && v.overlaps(i, j, -1)) overlap++;
                 }
@@ -272,7 +281,8 @@ public final class ScaleProbe {
                     if (nn < 6) solNN++;
                 }
             }
-            System.out.printf("empty army vehicles standing: %d samples, %.1f%% of them over 300 px from their park place%n", stopped, 100.0 * away / Math.max(1, stopped));
+            System.out.printf("empty army trucks standing: %d samples, %.1f%% of them over 300 px from their park place%n", stopped, 100.0 * away / Math.max(1, stopped));
+            for (java.util.Map.Entry<String, long[]> en : awayBy.entrySet()) System.out.printf("    %-30s %6d samples, away %.1f%%%n", en.getKey(), en.getValue()[0], 100.0 * en.getValue()[1] / en.getValue()[0]);
             System.out.printf("troop trains %d; soldiers standing %d samples: with 2+ others within 10 px %.1f%%, nearest under 6 px %.1f%%%n", w.stats.troopTrains - trains0, solSeen,
                     100.0 * solCrowd / Math.max(1, solSeen), 100.0 * solNN / Math.max(1, solSeen));
             for (java.util.Map.Entry<String, long[]> en : crowdBy.entrySet()) System.out.printf("    %-20s %6d samples, crowded %.1f%%%n", en.getKey(), en.getValue()[0], 100.0 * en.getValue()[1] / en.getValue()[0]);
