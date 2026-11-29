@@ -453,7 +453,7 @@ public final class Strategic {
                 continue;
             }
             float dx = gx - h.x, dy = gy - h.y, d = (float) Math.sqrt(dx * dx + dy * dy) + 0.01f;
-            float speed = w.rule("hordeSpeed", 11) * dt * w.weather.zombieSpeed();
+            float speed = w.streetCap(w.rule("hordeSpeed", 11), h.x, h.y, true) * dt * w.weather.zombieSpeed();
             float nx = h.x + dx / d * Math.min(d, speed), ny = h.y + dy / d * Math.min(d, speed);
             int ns = w.r.sectorOfPx(nx, ny);
             if (ns != s && ns != bd && !sec.sameLand(s, ns)) {
@@ -1043,7 +1043,7 @@ public final class Strategic {
                     w.news.count("turnHome:" + c.from, "A refugee column turns round and heads home to " + home.name + "|%d more refugee column{s} turned round for home", 1, c.x, c.y);
                 }
             }
-            float budget = w.rule(c.car ? "refugeeCarSpeed" : "refugeeSpeed", 28) * dt; // px per second: on foot, or cars and buses
+            float budget = w.streetCap(w.rule(c.car ? "refugeeCarSpeed" : "refugeeSpeed", 28), c.x, c.y, !c.car) * dt; // px per second: on foot, or cars and buses
             while (budget > 0 && c.ri < c.route.length - 1) {
                 int nn = c.route[c.ri + 1];
                 int e = g.edgeBetween(c.route[c.ri], nn);
@@ -1281,8 +1281,8 @@ public final class Strategic {
     }
 
     /** Kinds of a place where one person is safe (the survivor's goal, and marks on the map). */
-    public static final int SAFE_BASE = 0, SAFE_EVAC = 1, SAFE_COLONY = 2, SAFE_BOAT = 3;
-    public static final String[] SAFE_NAMES = {"the army base", "an evacuation point", "a survivor settlement", "the boats on the shore"};
+    public static final int SAFE_BASE = 0, SAFE_EVAC = 1, SAFE_COLONY = 2, SAFE_BOAT = 3, SAFE_HELI = 4;
+    public static final String[] SAFE_NAMES = {"the army base", "an evacuation point", "a survivor settlement", "the boats on the shore", "the rescue helicopter"};
 
     /**
      * Where one person on foot is safe right now: the army base while it's ours, the evacuation point of every
@@ -1310,12 +1310,17 @@ public final class Strategic {
             if (best >= 0) out.add(new float[]{w.sec.cx(best), w.sec.cy(best), SAFE_BOAT});
         }
         for (Society.Colony c : w.society.colonies) if (!c.fallen) out.add(new float[]{c.x, c.y, SAFE_COLONY});
+        // the survivor's rescue helicopter (shown from the call; it takes people off once it is down: safeAt)
+        if (w.surv.enabled && w.surv.lzFrom >= 0) out.add(new float[]{w.surv.lzX, w.surv.lzY, SAFE_HELI});
         return out;
     }
 
     /** The safe place within reach of (x, y) (300 px; the army base's gates, 700 px from its middle), or null. */
     public float[] safeAt(float x, float y) {
-        for (float[] p : safePoints()) if (dist(p[0], p[1], x, y) < (p[2] == SAFE_BASE ? 700 : 300)) return p;
+        for (float[] p : safePoints()) {
+            if (p[2] == SAFE_HELI && w.time < w.surv.lzFrom) continue; // (not down yet)
+            if (dist(p[0], p[1], x, y) < (p[2] == SAFE_BASE ? 700 : 300)) return p;
+        }
         return null;
     }
 

@@ -118,6 +118,7 @@ public final class Squads {
         boolean canRide = s.vehicle >= 0 && w.veh.usable(s.vehicle);
         // not with the dead between us and the vehicle: fight first (unless already aboard)
         if (canRide && aboardCount(s) == 0 && e.loc[lead] == Ents.FREE && deadNear(s, 90)) canRide = false;
+        if (canRide && aboardCount(s) == 0 && parkedAway(s, lx, ly)) canRide = false;
         if (canRide && (d > 450 || aboardCount(s) > 0)) {
             if (aboardCount(s) == s.n) startRide(s);
             else {
@@ -319,7 +320,17 @@ public final class Squads {
             dismount(s);
             s.mode = M_FOOT;
             s.path = null;
+            // (a national map: an army truck that has dropped its squad goes back to the formation's vehicle park,
+            // not left in the street at whatever angle it stopped)
+            if (w.rule("armyPark", 0) > 0 && w.veh.parkTruck(v) && s.home >= 0 && !nearHome(w.veh.x[v], w.veh.y[v], s, 300)) w.veh.goHome(v);
         }
+    }
+
+    /** The squad's truck waiting in the vehicle park away from it (a national map): it walks rather than fetch it. */
+    private boolean parkedAway(Squad s, float lx, float ly) {
+        int v = s.vehicle;
+        if (w.rule("armyPark", 0) <= 0 || v < 0 || w.veh.crewN[v] > 0 || !w.veh.parkTruck(v)) return false;
+        return dist(w.veh.x[v], w.veh.y[v], lx, ly) > 250 || w.veh.state[v] == Vehicles.V_DRIVE || w.veh.state[v] == Vehicles.V_PARKING;
     }
 
     private void onFoot(Squad s) {
@@ -352,11 +363,15 @@ public final class Squads {
                     e.gy[m] = wy;
                 } else {
                     // follow in a loose file
-                    float ox = (k % 3 - 1) * 10, oy = (k / 3) * 9;
+                    // (a national map: a body's width and more apart, not elbow to elbow)
+                    float fs = w.rule("holdSpacing", 0) > 0 ? 1.5f : 1;
+                    float ox = (k % 3 - 1) * 10 * fs, oy = (k / 3) * 9 * fs;
                     float fx = wx + ox, fy = wy + oy;
                     if (dist(e.x[m], e.y[m], lx, ly) > 90) {
-                        fx = lx;
-                        fy = ly;
+                        // (catching up: to its own place by the leader, not all to the leader's one spot)
+                        boolean own = fs > 1 && w.r.walkablePx(lx + ox, ly + oy);
+                        fx = own ? lx + ox : lx;
+                        fy = own ? ly + oy : ly;
                     }
                     if (!w.r.walkablePx(fx, fy)) {
                         fx = wx;
@@ -379,9 +394,18 @@ public final class Squads {
         }
         float px = -fy, py = fx;
         int slots = s.n;
+        boolean spaced = w.rule("holdSpacing", 0) > 0;
+        if (spaced) sharers(s);
         for (int k = 0; k < s.n; k++) {
             int m = s.mem[k];
             if (e.loc[m] != Ents.FREE) continue;
+            if (spaced) {
+                spacedSpot(s, k, fx, fy, px, py);
+                e.gx[m] = spot[0];
+                e.gy[m] = spot[1];
+                e.state[m] = 0;
+                continue;
+            }
             float off = (k - (slots - 1) / 2f) * Math.max(8f, s.hold * 2 / Math.max(1, slots));
             float sx = s.gx + px * off - fx * ((k & 1) * 8), sy = s.gy + py * off - fy * ((k & 1) * 8);
             if (s.order == O_IDLE) {
@@ -397,6 +421,85 @@ public final class Squads {
             e.gy[m] = sy;
             e.state[m] = 0;
         }
+    }
+
+    private final float[] spot = new float[2];
+    /** How many squads sent to the same spot come before this one (this step's squad), for spacedSpot. */
+    private int shareRank;
+
+    private void sharers(Squad s) {
+        shareRank = 0;
+        for (int q = 0; q < list.size(); q++) {
+            Squad o = list.get(q);
+            if (o == s || !o.alive || o.id > s.id || o.mode != M_FOOT) continue;
+            if (Math.abs(o.gx - s.gx) < 40 && Math.abs(o.gy - s.gy) < 40) shareRank++;
+        }
+    }
+
+    /**
+     * (A national map) where member k of a squad holding stands: a line across the way it faces, a body's width and
+     * more apart (a perimeter round the spot when idle), and behind cover where there is some: a wall or a car-sized
+     * obstacle just in front of it. A place that isn't open ground moves along the line or back, never onto the
+     * squad's centre with the others.
+     */
+    private void spacedSpot(Squad s, int k, float fx, float fy, float px, float py) {
+        int n = s.n;
+        float gap = Math.max(w.rule("holdSpacing", 14), s.hold * 2 / Math.max(1, n));
+        float sx, sy;
+        // squads sent to the same spot: side by side along one line (or ring by ring at home), not on top of each other
+        int r = shareRank;
+        float side = r == 0 ? 0 : ((r + 1) / 2) * ((r & 1) == 1 ? 1 : -1);
+        if (s.order == O_IDLE) {
+            float ang = k * 6.2832f / Math.max(1, n), rad = Math.max(18, gap * n / 6.2832f);
+            float cx = s.gx + side * (rad * 2 + gap), cy = s.gy + (r / 5) * (rad * 2 + gap);
+            sx = cx + (float) Math.cos(ang) * rad;
+            sy = cy + (float) Math.sin(ang) * rad;
+            fx = (float) Math.cos(ang);
+            fy = (float) Math.sin(ang);
+        } else {
+            // two ranks when the line would be longer than the hold's width allows, the second staggered
+            int perRank = Math.max(4, (int) (s.hold * 2.5f / gap) + 1);
+            int rank = k / perRank, kk = k % perRank, inRank = Math.min(perRank, n - rank * perRank);
+            float off = (kk - (inRank - 1) / 2f) * gap + (rank & 1) * gap * 0.5f + side * (Math.min(n, perRank) + 1) * gap;
+            sx = s.gx + px * off - fx * rank * gap;
+            sy = s.gy + py * off - fy * rank * gap;
+        }
+        // cover: a step forward or back to put something solid between it and the threat
+        float bx = sx, by = sy;
+        boolean found = false;
+        float[] tries = {0, -6, 6, -12, 12, -18};
+        for (float t : tries) {
+            float cx = sx + fx * t, cy = sy + fy * t;
+            if (!w.r.walkablePx(cx, cy)) continue;
+            if (!found) {
+                bx = cx;
+                by = cy;
+                found = true;
+            }
+            if (!w.r.walkablePx(cx + fx * 10, cy + fy * 10)) {
+                bx = cx;
+                by = cy;
+                break;
+            }
+        }
+        if (!found) {
+            // along the line either way, then back
+            for (int a = 1; a <= 6 && !found; a++)
+                for (int sgn = -1; sgn <= 1 && !found; sgn += 2) {
+                    float cx = sx + px * a * 6 * sgn - fx * a * 3, cy = sy + py * a * 6 * sgn - fy * a * 3;
+                    if (w.r.walkablePx(cx, cy)) {
+                        bx = cx;
+                        by = cy;
+                        found = true;
+                    }
+                }
+            if (!found) {
+                bx = s.gx;
+                by = s.gy;
+            }
+        }
+        spot[0] = bx;
+        spot[1] = by;
     }
 
     private void arrivedHome(Squad s) {
@@ -450,7 +553,7 @@ public final class Squads {
             int lead = s.leader(e);
             if (lead < 0 || e.loc[lead] != Ents.FREE) continue;
             // walking a long way home, clear of the dead now, with a vehicle: get in it
-            if (s.order == O_RETURN && s.vehicle >= 0 && w.veh.usable(s.vehicle) && ((int) s.idleT) % 5 == 4
+            if (s.order == O_RETURN && s.vehicle >= 0 && w.veh.usable(s.vehicle) && ((int) s.idleT) % 5 == 4 && !parkedAway(s, e.x[lead], e.y[lead])
                     && dist(e.x[lead], e.y[lead], s.gx, s.gy) > 450 && !deadNear(s, 120)) {
                 goHome(s);
                 continue;

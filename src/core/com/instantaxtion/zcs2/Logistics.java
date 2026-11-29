@@ -433,7 +433,7 @@ public final class Logistics extends Module {
             return;
         }
         RoadGraph g = c.mode == TRAIN ? r.rails : r.roads;
-        float budget = (c.mode == TRAIN ? w.rule("trainSpeed", 90) : w.rule("convoySpeed", 35)) * dt;
+        float budget = w.streetCap(c.mode == TRAIN ? w.rule("trainSpeed", 90) : w.rule("convoySpeed", 35), c.x, c.y, false) * dt;
         while (budget > 0 && c.route != null && c.ri < c.route.length - 1) {
             int nn = c.route[c.ri + 1];
             int e = g.edgeBetween(c.route[c.ri], nn);

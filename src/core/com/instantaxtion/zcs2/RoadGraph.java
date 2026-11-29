@@ -788,6 +788,9 @@ public final class RoadGraph {
      * end with a bounded Dijkstra over every road, search level 1 alone from all the starts to all the ends, and
      * join the three pieces. Falls back to plain A* when level 1 can't join the ends. Needs buildLevels().
      */
+    /** The weight of the distance guess in route2's level-1 search (1: the shortest route; World sets it from the rule routeWeight). */
+    public float l1Weight = 1;
+
     public int[] route2(int a, int b) {
         if (a < 0 || b < 0) return null;
         if (a == b) return new int[]{a};
@@ -831,7 +834,9 @@ public final class RoadGraph {
             Arrays.fill(l1tgt, 0);
             l1cur = 1;
         }
-        float vmax = KIND_SPEED[HIGHWAY];
+        // (l1Weight over 1: the straight-line guess counts for more, so far fewer junctions are settled on a long trip,
+        // at the price of a route up to that much longer than the best, and in practice about 1% on a national map)
+        float vmax = KIND_SPEED[HIGHWAY] / l1Weight;
         hn = 0;
         for (int k = 0; k < nf; k++) {
             int s = fwd[k], i = l1Of[s];
