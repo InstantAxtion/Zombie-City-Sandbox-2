@@ -3923,24 +3923,170 @@ public final class NationGen {
                 pl.from = from;
                 pl.to = t.id;
                 pl.parent = parent;
-                // a pylon every 300 m or so, the line bending gently (smooth noise across it)
-                float len = (float) Math.hypot(bx - ax, by - ay);
+                // a pylon every 300 m or so, along the way the line takes: round towns, along roads and field edges, never over the sea
+                float[] way = powerWay(ax, ay, bx, by);
+                float len = 0;
+                for (int i = 0; i + 3 < way.length; i += 2) len += (float) Math.hypot(way[i + 2] - way[i], way[i + 3] - way[i + 1]);
                 int k = Math.max(1, Math.round(len / 75));
                 pl.pts = new float[(k + 1) * 2];
                 pl.wet = new byte[k + 1];
-                float nx = -(by - ay) / Math.max(1, len), ny = (bx - ax) / Math.max(1, len);
                 for (int i = 0; i <= k; i++) {
-                    float u = i / (float) k, bend = (float) Math.sin(u * Math.PI) * nWob.value(t.id * 3.7f + u * 2.3f, p.id * 1.3f) * Math.min(400, len * 0.12f);
-                    float x = ax + (bx - ax) * u + nx * bend, y = ay + (by - ay) * u + ny * bend;
-                    pl.pts[i * 2] = x * 16 + 8;
-                    pl.pts[i * 2 + 1] = y * 16 + 8;
-                    pl.wet[i] = (byte) (Nation.wet(n.coverAt((int) x, (int) y)) ? 1 : 0);
+                    float[] q = alongWay(way, len * i / k);
+                    pl.pts[i * 2] = q[0] * 16 + 8;
+                    pl.pts[i * 2 + 1] = q[1] * 16 + 8;
+                    pl.wet[i] = (byte) (Nation.wet(n.coverAt((int) q[0], (int) q[1])) ? 1 : 0);
                 }
                 lineOf[bt] = n.powerLines.size();
                 n.feedLine[t.id] = lineOf[bt];
                 n.powerLines.add(pl);
             }
         }
+    }
+
+    private byte[] powerCost; // per coarse cell: what a power line pays to cross it (0 = not worked out yet)
+
+    /** Per coarse cell: open land 4, beside a country road or a field's edge 3, forest 6, rock 12, a town 40, water 400 (a cable). */
+    private void powerCosts() {
+        powerCost = new byte[CW * CW];
+        for (int c = 0; c < CW * CW; c++) {
+            int k = n.cover[c];
+            int sec = (c / CW / 4) * SW + (c % CW) / 4;
+            powerCost[c] = (byte) (Nation.wet(k) ? 100 : n.built(sec) ? 40 : k == Nation.C_ROCK ? 12 : k == Nation.C_FOREST ? 6 : 4);
+        }
+        RoadGraph g = roads;
+        for (int e = 0; e < g.edgeCount; e++) {
+            if (g.ekind[e] != RoadGraph.HIGHWAY && !(g.ekind[e] == RoadGraph.AVENUE && g.elen[e] > 70 * 16)) continue;
+            float ax = g.nx[g.ea[e]] / 256, ay = g.ny[g.ea[e]] / 256, bx = g.nx[g.eb[e]] / 256, by = g.ny[g.eb[e]] / 256;
+            int st = (int) Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2 + 1;
+            for (int i = 0; i <= st; i++) {
+                int x = (int) (ax + (bx - ax) * i / st), y = (int) (ay + (by - ay) * i / st);
+                if (x < 0 || y < 0 || x >= CW || y >= CW) continue;
+                // (beside the road, not on it: the cells either side are the cheap ones)
+                for (int d = 0; d < 4; d++) {
+                    int xx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), yy = y + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (xx >= 0 && yy >= 0 && xx < CW && yy < CW && powerCost[yy * CW + xx] == 4) powerCost[yy * CW + xx] = 3;
+                }
+            }
+        }
+        // field edges: the farmland's hedges (every 4 cells) are a little cheaper too
+        for (int c = 0; c < CW * CW; c++)
+            if (powerCost[c] == 4 && n.cover[c] == Nation.C_FARM && ((c % CW) % 4 == 0 || (c / CW) % 4 == 0)) powerCost[c] = 3;
+    }
+
+    /** The way (tiles, {x0, y0, x1, y1...}) a power line takes from a to b: a search on coarse cells, then smoothed. */
+    private float[] powerWay(float ax, float ay, float bx, float by) {
+        if (powerCost == null) powerCosts();
+        int sx = clamp((int) (ax / Nation.CELL), 0, CW - 1), sy = clamp((int) (ay / Nation.CELL), 0, CW - 1);
+        int gx = clamp((int) (bx / Nation.CELL), 0, CW - 1), gy = clamp((int) (by / Nation.CELL), 0, CW - 1);
+        int m = 40 + (Math.abs(sx - gx) + Math.abs(sy - gy)) / 3;
+        int x0 = Math.max(0, Math.min(sx, gx) - m), x1 = Math.min(CW - 1, Math.max(sx, gx) + m);
+        int y0 = Math.max(0, Math.min(sy, gy) - m), y1 = Math.min(CW - 1, Math.max(sy, gy) + m);
+        int bw = x1 - x0 + 1, bh = y1 - y0 + 1, nb = bw * bh;
+        float[] g = new float[nb];
+        Arrays.fill(g, Float.MAX_VALUE);
+        int[] from = new int[nb];
+        boolean[] done = new boolean[nb];
+        int[] heap = new int[nb * 2 + 8];
+        float[] hk = new float[nb * 2 + 8];
+        int hs = 0, start = (sy - y0) * bw + sx - x0, goal = (gy - y0) * bw + gx - x0;
+        g[start] = 0;
+        from[start] = start;
+        heap[hs] = start;
+        hk[hs++] = 0;
+        while (hs > 0) {
+            int c = heap[0];
+            hs--;
+            if (hs > 0) {
+                int lc = heap[hs];
+                float lk = hk[hs];
+                int i = 0;
+                while (true) {
+                    int l = i * 2 + 1;
+                    if (l >= hs) break;
+                    if (l + 1 < hs && hk[l + 1] < hk[l]) l++;
+                    if (hk[l] >= lk) break;
+                    heap[i] = heap[l];
+                    hk[i] = hk[l];
+                    i = l;
+                }
+                heap[i] = lc;
+                hk[i] = lk;
+            }
+            if (done[c]) continue;
+            done[c] = true;
+            if (c == goal) break;
+            int cx = c % bw, cy = c / bw;
+            for (int k = 0; k < 8; k++) {
+                int dx = k < 3 ? k - 1 : k < 5 ? (k == 3 ? -1 : 1) : k - 6, dy = k < 3 ? -1 : k < 5 ? 0 : 1;
+                int nx = cx + dx, ny = cy + dy;
+                if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+                int mi = ny * bw + nx;
+                if (done[mi]) continue;
+                float cost = g[c] + (dx != 0 && dy != 0 ? 1.414f : 1) * (powerCost[(ny + y0) * CW + nx + x0] & 255);
+                if (cost >= g[mi]) continue;
+                g[mi] = cost;
+                from[mi] = c;
+                float hx = nx - (gx - x0), hy = ny - (gy - y0);
+                float key = cost + 3 * (float) Math.sqrt(hx * hx + hy * hy);
+                if (hs >= heap.length) {
+                    heap = Arrays.copyOf(heap, hs * 2);
+                    hk = Arrays.copyOf(hk, hs * 2);
+                }
+                int i = hs++;
+                while (i > 0) {
+                    int p = (i - 1) / 2;
+                    if (hk[p] <= key) break;
+                    heap[i] = heap[p];
+                    hk[i] = hk[p];
+                    i = p;
+                }
+                heap[i] = mi;
+                hk[i] = key;
+            }
+        }
+        if (!done[goal]) return new float[]{ax, ay, bx, by};
+        int len = 1;
+        for (int c = goal; c != start; c = from[c]) len++;
+        float[] p = new float[len * 2];
+        int q = len - 1;
+        for (int c = goal; ; c = from[c]) {
+            p[q * 2] = (c % bw + x0 + 0.5f) * Nation.CELL;
+            p[q * 2 + 1] = (c / bw + y0 + 0.5f) * Nation.CELL;
+            q--;
+            if (c == start) break;
+        }
+        p[0] = ax;
+        p[1] = ay;
+        p[p.length - 2] = bx;
+        p[p.length - 1] = by;
+        // the cells' steps smoothed: each point to the mean of its neighbours, a few times (the ends stay)
+        for (int it = 0; it < 4; it++) {
+            float[] o = p.clone();
+            for (int i = 1; i < len - 1; i++) {
+                float mx = (p[i * 2 - 2] + p[i * 2] * 2 + p[i * 2 + 2]) / 4, my = (p[i * 2 - 1] + p[i * 2 + 1] * 2 + p[i * 2 + 3]) / 4;
+                // (but never onto the water or into a town it went round)
+                int c = clamp((int) (my / Nation.CELL), 0, CW - 1) * CW + clamp((int) (mx / Nation.CELL), 0, CW - 1);
+                if ((powerCost[c] & 255) <= 12) {
+                    o[i * 2] = mx;
+                    o[i * 2 + 1] = my;
+                }
+            }
+            p = o;
+        }
+        return p;
+    }
+
+    /** The point d tiles along polyline p. */
+    private static float[] alongWay(float[] p, float d) {
+        for (int i = 0; i + 3 < p.length; i += 2) {
+            float l = (float) Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+            if (d <= l || i + 4 >= p.length) {
+                float u = l <= 0 ? 0 : Math.min(1, d / l);
+                return new float[]{p[i] + (p[i + 2] - p[i]) * u, p[i + 1] + (p[i + 3] - p[i + 1]) * u};
+            }
+            d -= l;
+        }
+        return new float[]{p[0], p[1]};
     }
 
     private int network(int kind, int which) {
