@@ -415,6 +415,7 @@ public final class Undead extends Module {
             float along = -row * 13 + jx, across = (col - perRow / 2f) * 12 + jy + (k - made) * 3;
             float px = h.x + hx * along - hy * across, py = h.y + hy * along + hx * across;
             if (px < 2 || py < 2 || px > w.r.px() - 2 || py > w.r.px() - 2 || !w.r.walkablePx(px, py)) continue;
+            if (!w.sec.sameLand(s, w.r.sectorOfPx(px, py))) continue; // (not over the water on another island)
             Content.ZType zt = w.pickZType(-1, h.id * 1000L + k, s);
             int i = w.spawnZombie(px, py, zt);
             w.stats.zombiesMade--; // counted when they were made, not again now

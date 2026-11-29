@@ -2735,51 +2735,10 @@ public final class WorldView {
      * white hull with its wake, heading for the far side (from the game's timetable; on a map alone, the clock).
      */
     private void ferryLines(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
-        java.util.List<int[]> fl = nat.ferries;
-        if (fl.isEmpty()) return;
-        RoadGraph rg = nat.roads;
-        float z = cam.zoom;
-        for (int i = 0; i < fl.size(); i++) {
-            int[] f = fl.get(i);
-            float ax = rg.nx[f[0]], ay = rg.ny[f[0]], bx = rg.nx[f[1]], by = rg.ny[f[1]];
-            if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
-            boolean tied = w != null && w.ferries != null && w.ferries.stopped(i);
-            float sx = cam.toScreenX(ax), sy = cam.toScreenY(ay), ex = cam.toScreenX(bx), ey = cam.toScreenY(by);
-            float len = (float) Math.hypot(ex - sx, ey - sy);
-            if (len < 2) continue;
-            float dash = Math.max(5 * dp, 160 * z), lw = Math.max(1.3f * dp, 10 * z);
-            g.color(tied ? 0xC0D05040 : 0xB0E8F0F4);
-            for (float d = 0; d < len; d += dash * 2) {
-                float t0 = d / len, t1 = Math.min(1, (d + dash) / len);
-                g.line(sx + (ex - sx) * t0, sy + (ey - sy) * t0, sx + (ex - sx) * t1, sy + (ey - sy) * t1, lw);
-            }
-            // the ferry
-            float[] p;
-            if (w != null && w.ferries != null) p = w.ferries.position(i);
-            else {
-                float c = 60, t = (time + i * 23.7f) % (2 * c);
-                boolean back = t >= c;
-                float u = (back ? t - c : t) / c;
-                u = u * u * (3 - 2 * u);
-                if (back) u = 1 - u;
-                p = new float[]{ax + (bx - ax) * u, ay + (by - ay) * u, (bx - ax) * (back ? -1 : 1), (by - ay) * (back ? -1 : 1), 0};
-            }
-            float px = cam.toScreenX(p[0]), py = cam.toScreenY(p[1]);
-            float hl = (float) Math.hypot(p[2], p[3]);
-            if (hl < 1e-3f) continue;
-            float hx = p[2] / hl, hy = p[3] / hl;
-            float L = Math.max(7 * dp, 280 * z), B = L * 0.3f; // about 70 m long
-            if (p[4] == 0) { // the wake
-                g.color(0x60FFFFFF);
-                g.line(px - hx * L * 0.5f, py - hy * L * 0.5f, px - hx * L * 2.2f, py - hy * L * 2.2f, B * 0.9f);
-            }
-            g.color(0xE0101418);
-            g.line(px - hx * (L * 0.5f + dp), py - hy * (L * 0.5f + dp), px + hx * (L * 0.5f + dp), py + hy * (L * 0.5f + dp), B + 2 * dp);
-            g.color(0xFFF2F2EE);
-            g.line(px - hx * L * 0.5f, py - hy * L * 0.5f, px + hx * L * 0.42f, py + hy * L * 0.42f, B);
-            g.color(0xFF2E5A8C);
-            g.line(px - hx * L * 0.25f, py - hy * L * 0.25f, px + hx * L * 0.15f, py + hy * L * 0.15f, B * 0.45f);
-        }
+        if (nat.ferries.isEmpty()) return;
+        // (in a game the vessels themselves are drawn by the Ferries module, over everything else)
+        if (w != null && w.ferries != null) BoatPainter.routes(g, cam, this, nat, w.ferries, x0, y0, x1, y1);
+        else BoatPainter.ghosts(g, cam, this, nat, time, x0, y0, x1, y1);
     }
 
     /**

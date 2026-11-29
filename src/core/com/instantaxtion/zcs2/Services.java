@@ -1522,13 +1522,15 @@ public final class Services extends Module {
         departHead = Rng.unit(w.seed, flightsOut, 31) * 6.283f;
         // the bitten among the passengers: as many as their share of the people round the airport's city
         float inf = 0;
-        for (int s = w.sec.idx.first(); s >= 0; s = w.sec.idx.next(s)) inf += w.sec.inf[s];
+        int as = w.r.sectorOfPx(f.x, f.y);
+        for (int s = w.sec.idx.first(); s >= 0; s = w.sec.idx.next(s)) if (w.sec.sameLand(as, s)) inf += w.sec.inf[s]; // (the bitten of the airport's own land)
         long all = Math.max(1, w.sec.totalPop());
         int k = stoch(pass * inf / all * 3f, 773);
         if (k <= 0) return;
         // to another city (a domestic flight), into a street of it: the bitten go home and nobody knows
         List<Region.Settlement> cities = new ArrayList<Region.Settlement>();
-        for (Region.Settlement s : w.r.settlements) if ((s.kind == Region.S_CITY || s.kind == Region.S_TOWN && s.residents > 20000) && s.id != f.settlement) cities.add(s);
+        for (Region.Settlement s : w.r.settlements) if ((s.kind == Region.S_CITY || s.kind == Region.S_TOWN && s.residents > 20000) && s.id != f.settlement
+                && w.sec.sameLand(w.r.sectorOfPx(f.x, f.y), w.r.sectorOfPx(s.cx * 16f, s.cy * 16f))) cities.add(s); // (the bitten fly home within their own land: islands only by boat)
         if (cities.isEmpty()) return;
         Region.Settlement to = cities.get(Rng.hashInt(w.seed, flightsOut, 37, cities.size()));
         int[] sl = w.sec.idx.bySettlement[to.id];
