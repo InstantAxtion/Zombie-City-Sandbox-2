@@ -381,7 +381,10 @@ public final class MapPainter {
         if (pix == null || pix.length < side * side) pix = new int[side * side];
         paintGround(pix, cx * CHUNK, cy * CHUNK, ppt, lvl);
         paintDetails(pix, cx * CHUNK, cy * CHUNK, ppt, lvl);
-        if (nat != null) smoothDiagonals(pix, cx * CHUNK, cy * CHUNK, ppt, side);
+        if (nat != null) {
+            smoothDiagonals(pix, cx * CHUNK, cy * CHUNK, ppt, side);
+            parkPaths(pix, cx * CHUNK, cy * CHUNK, ppt, side);
+        }
         img.setPixels(pix, side, side);
         if (hasLanes(cx * CHUNK, cy * CHUNK, lvl)) paintLanes(img.gfx(), cx * CHUNK, cy * CHUNK, ppt, lvl);
         cache.put(k, img);
@@ -429,7 +432,18 @@ public final class MapPainter {
             if (Math.max(ax, bx) + m < wx0 || Math.min(ax, bx) - m > wx0 + wspan || Math.max(ay, by) + m < wy0 || Math.min(ay, by) - m > wy0 + wspan) continue;
             if ((ns + 3) * 6 > shp.length) shp = java.util.Arrays.copyOf(shp, shp.length * 2);
             int o = ns++ * 6;
-            if (ax == bx || ay == by) { // ChunkGen's band of whole tiles
+            int mt = nat.sector(Math.max(0, Math.min(nat.size - 1, (int) ((ax + bx) / 32))), Math.max(0, Math.min(nat.size - 1, (int) ((ay + by) / 32))));
+            if ((ax == bx || ay == by) && nat.organicAt(mt) != Nation.O_GRID) {
+                // a straight piece of a curving town's street: smoothed as a stroke too, so it meets its bent
+                // neighbours without a step (its band of whole tiles reaches half a tile past lh)
+                shp[o] = 0;
+                shp[o + 1] = ax;
+                shp[o + 2] = ay;
+                shp[o + 3] = bx;
+                shp[o + 4] = by;
+                shp[o + 5] = ((int) (g.ehalf[e] / 16) + 0.5f) * 16;
+                anyCurve = true;
+            } else if (ax == bx || ay == by) { // ChunkGen's band of whole tiles
                 int lh = (int) (g.ehalf[e] / 16);
                 shp[o] = 1;
                 shp[o + 1] = ((float) Math.floor(Math.min(ax, bx) / 16) - lh) * 16;
@@ -446,7 +460,7 @@ public final class MapPainter {
                 shp[o + 5] = Math.max(g.ehalf[e] - 4, 24) + 2; // the tile centres within r are road
                 anyCurve = true;
             }
-            if (g.ekind[e] != RoadGraph.HIGHWAY && g.ehalf[e] <= 24)
+            if (g.ekind[e] != RoadGraph.HIGHWAY && g.ehalf[e] <= 40)
                 for (int j : new int[]{g.ea[e], g.eb[e]})
                     if (ChunkGen.bulb(nat, j)) {
                         int q = ns++ * 6;
@@ -511,6 +525,38 @@ public final class MapPainter {
                     pix[py * side + px] = mix(out, in, cov);
                 }
         }
+    }
+
+    /**
+     * A park's winding paths (ChunkGen.parkTile: where a noise passes near zero) drawn from the noise itself at each
+     * pixel rather than by whole tiles: smooth curves of an even width, anti-aliased against the lawn.
+     */
+    private void parkPaths(int[] pix, int X0, int Y0, int ppt, int side) {
+        if (ppt < 4) return;
+        ChunkGen.Index ix = ChunkGen.index(nat);
+        int s = nat.sector(Math.min(nat.size - 1, X0), Math.min(nat.size - 1, Y0));
+        if (nat.organicAt(s) != Nation.O_PARK) return;
+        int lawn = G[Tile.PARK], path = G[Tile.PLAZA];
+        float h = 0.25f;
+        for (int ty = 0; ty < CHUNK; ty++)
+            for (int tx = 0; tx < CHUNK; tx++) {
+                int k = t(X0 + tx, Y0 + ty);
+                if (k != Tile.PLAZA && k != Tile.PARK) continue;
+                for (int j = 0; j < ppt; j++)
+                    for (int i = 0; i < ppt; i++) {
+                        float fx = X0 + tx + (i + 0.5f) / ppt, fy = Y0 + ty + (j + 0.5f) / ppt;
+                        float v = ix.trees.value(fx / 27f + 300, fy / 27f - 90);
+                        float gx = (ix.trees.value((fx + h) / 27f + 300, fy / 27f - 90) - v) / h, gy = (ix.trees.value(fx / 27f + 300, (fy + h) / 27f - 90) - v) / h;
+                        float gl = (float) Math.sqrt(gx * gx + gy * gy);
+                        if (gl < 1e-5f) continue;
+                        float d = (Math.abs(v) - 0.03f) / gl; // tiles from the path's edge (negative inside)
+                        if (d > 1.5f && k == Tile.PARK) continue;
+                        float cov = Math.max(0, Math.min(1, 0.5f - d * ppt));
+                        int o = (ty * ppt + j) * side + tx * ppt + i;
+                        int base = k == Tile.PLAZA ? lawn : pix[o];
+                        pix[o] = mix(base, path, cov);
+                    }
+            }
     }
 
     /** The pavement along a curving town's streets: a tile wide (px). */

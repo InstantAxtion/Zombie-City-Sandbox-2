@@ -545,9 +545,9 @@ Every phase merges with `./test.sh` green and a working APK. National maps stay 
   the street pictures; presets Islands, Archipelago (landmasses on the sector grid: no road or rail search crosses open
   sea, ferries instead), Desert, Swamp and Frozen North (biome ground, palettes and weather); landmarks as content.ini
   data; power lines with their state in `Infrastructure`. Measured (desktop, 2 cores, a busy machine): NationGen at
-  28,672 best of 2 1.45 s (1.40 s before), 35.9 MB measured (30.5 before); the road graph 165k junctions (118k before:
-  the bends), 17.8 MB; long routes two-level 11 ms (3 ms before, more junctions on the way); chunks p50 0.49 ms, p95
-  0.67 ms; a new game (ScaleProbe game, cold) 3.4 s against 2.6 s for the same build before on the same busy machine,
+  28,672 best of 2 1.45-1.63 s (1.40 s before), 35.7 MB measured (30.5 before); the road graph 138k junctions (118k
+  before: the bends), long routes two-level 10 ms (3 ms before, more junctions on the way); chunks p50 0.43 ms, p95
+  0.64 ms. (Smooth streets: one slow bend field, straight arterials, sampled every 4 tiles within 0.15 of a tile.) a new game (ScaleProbe game, cold) 3.4 s against 2.6 s for the same build before on the same busy machine,
   warm about 0.9 s. Every chunk test also runs on every preset (State map). OLD_NATION re-recorded.
 
 **P11 (optional). Retire `RegionGen`**: move the remaining 768/1024 tests to small `NationGen` maps.
