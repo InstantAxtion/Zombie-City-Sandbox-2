@@ -45,6 +45,9 @@ public final class VarietyShot {
         for (Region.Settlement s : n.settlements)
             if (s.kind == Region.S_TOWN && s.residents < 12000 && (small == null || s.residents > small.residents)) small = s;
         if (small == null) small = town;
+        Region.Settlement five = small;
+        for (Region.Settlement s : n.settlements)
+            if (s.kind == Region.S_TOWN && Math.abs(s.residents - 5000) < Math.abs(five.residents - 5000)) five = s;
         // a suburb of the capital: the suburb sector nearest a point 70% of the way out
         int sub = -1;
         float bd = Float.MAX_VALUE;
@@ -75,6 +78,7 @@ public final class VarietyShot {
                 {"town_street", 0.4f, town.cx * 16f, town.cy * 16f},
                 {"small_town", 0.08f, small.cx * 16f, small.cy * 16f},
                 {"small_street", 0.35f, small.cx * 16f, small.cy * 16f},
+                {"five_town", 0.1f, five.cx * 16f, five.cy * 16f},
         };
         java.util.List<Object[]> all = new java.util.ArrayList<Object[]>(java.util.Arrays.asList(views));
         if (!n.ferries.isEmpty()) {
@@ -82,6 +86,8 @@ public final class VarietyShot {
             float ax = n.roads.nx[f[0]], ay = n.roads.ny[f[0]], bx = n.roads.nx[f[1]], by = n.roads.ny[f[1]];
             all.add(new Object[]{"ferry_district", 0.02f, (ax + bx) / 2, (ay + by) / 2});
             all.add(new Object[]{"ferry_town", 0.1f, ax, ay});
+            all.add(new Object[]{"shore_district", 0.04f, ax, ay});
+            all.add(new Object[]{"shore_district2", 0.06f, ax, ay});
             all.add(new Object[]{"ferry_street", 0.4f, ax, ay});
         }
         for (Nation.Landmark l : n.landmarks) {

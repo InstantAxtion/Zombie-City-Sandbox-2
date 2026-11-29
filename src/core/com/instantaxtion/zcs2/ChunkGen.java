@@ -18,7 +18,7 @@ import java.util.WeakHashMap;
  */
 public final class ChunkGen {
     private static final int S = Chunk.SIZE, AREA = Chunk.AREA;
-    private static final int G = 10, GM = 3; // the local coarse-cell window: the chunk's 4 cells and 3 more each side
+    private static final int G = 16, GM = 6; // the local coarse-cell window: the chunk's 4 cells and 6 more each side
 
     // ------------------------------------------------------------------ the nation's index (built once, read-only)
 
@@ -247,6 +247,8 @@ public final class ChunkGen {
                 }
                 dry[q] = d;
             }
+        K = softWater(K, G);
+        D = softWater(D, G);
         // noise on a 4-tile lattice (global positions, so neighbouring chunks agree), bilinear between
         int L = S / 4 + 1;
         float[] jx = new float[L * L], jy = new float[L * L], wn = new float[L * L];
@@ -274,10 +276,10 @@ public final class ChunkGen {
                 int ci = (int) cxf;
                 float ax = cxf - ci;
                 int q = cj * G + ci;
-                float kw = lerp2(K[q], K[q + 1], K[q + G], K[q + G + 1], ax, ay);
+                float kw = smooth(K, G, q, ax, ay);
                 int i = y * S + x, tx = X0 + x;
                 if (kw > 0 && kw + nw * 0.35f > 0.5f) {
-                    float kd = lerp2(D[q], D[q + 1], D[q + G], D[q + G + 1], ax, ay);
+                    float kd = smooth(D, G, q, ax, ay);
                     t[i] = kd + nw * 0.35f > 0.5f ? Tile.DEEP : Tile.WATER;
                     continue;
                 }
@@ -289,6 +291,58 @@ public final class ChunkGen {
                 t[i] = landTile(k, tx, ty, fs);
             }
         }
+    }
+
+    private static final int[] BINOM = {1, 4, 6, 4, 1};
+
+    /**
+     * The coarse water (1 wet, 0 dry, a w-wide grid) blurred over 5 x 5 cells, so a coast at a shallow slant is one
+     * line rather than a stair of whole cells; a wet cell stays at least 0.65 and a dry one at most 0.35, so every
+     * cell's middle stays what it was. In 255ths, as NationPainter keeps it. Cells within two of the grid's edge are kept.
+     */
+    static float[] softWater(float[] k, int w) {
+        float[] o = k.clone();
+        for (int y = 2; y < w - 2; y++)
+            for (int x = 2; x < w - 2; x++) o[y * w + x] = softCell(k, w, y * w + x);
+        return o;
+    }
+
+    static float softCell(float[] k, int w, int q) {
+        int s = 0;
+        for (int j = -2; j <= 2; j++)
+            for (int i = -2; i <= 2; i++) if (k[q + j * w + i] != 0) s += BINOM[i + 2] * BINOM[j + 2];
+        s = k[q] != 0 ? Math.max(s, 166) : Math.min(s, 90);
+        return Math.min(255, s) / 255f;
+    }
+
+    /**
+     * The water share between coarse cells q (top-left of the four round the point) and its neighbours, at (ax, ay)
+     * across them: Catmull-Rom over the 4 x 4 cells round, so a coast running at a slant is a smooth line, not the
+     * steps of a bilinear blend (the cells' own values are kept: 1 at a wet cell's middle, 0 at a dry one's).
+     * k is a w-wide grid with a cell on every side of the four.
+     */
+    static float smooth(float[] k, int w, int q, float ax, float ay) {
+        float a = k[q], b = k[q + 1], c = k[q + w], d = k[q + w + 1];
+        if (a == b && a == c && a == d) {
+            // (all four alike: the ring round them decides whether there's a curve to follow at all)
+            boolean same = true;
+            for (int j = -1; j <= 2 && same; j++)
+                for (int i = -1; i <= 2; i++)
+                    if (k[q + j * w + i] != a) {
+                        same = false;
+                        break;
+                    }
+            if (same) return a;
+        }
+        float wx0 = ((-0.5f * ax + 1) * ax - 0.5f) * ax, wx1 = (1.5f * ax - 2.5f) * ax * ax + 1, wx2 = ((-1.5f * ax + 2) * ax + 0.5f) * ax, wx3 = (0.5f * ax - 0.5f) * ax * ax;
+        float wy0 = ((-0.5f * ay + 1) * ay - 0.5f) * ay, wy1 = (1.5f * ay - 2.5f) * ay * ay + 1, wy2 = ((-1.5f * ay + 2) * ay + 0.5f) * ay, wy3 = (0.5f * ay - 0.5f) * ay * ay;
+        float v = 0;
+        for (int j = -1; j <= 2; j++) {
+            int r = q + j * w;
+            float row = k[r - 1] * wx0 + k[r] * wx1 + k[r + 1] * wx2 + k[r + 2] * wx3;
+            v += row * (j == -1 ? wy0 : j == 0 ? wy1 : j == 1 ? wy2 : wy3);
+        }
+        return Math.max(0, Math.min(1, v));
     }
 
     private static float lerp2(float a, float b, float c2, float d, float fx, float fy) {

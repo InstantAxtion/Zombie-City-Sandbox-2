@@ -103,6 +103,8 @@ public final class NationPainter {
         kd = new byte[cells];
         dry = new byte[cells];
         coarseWater();
+        kws = soft(kw);
+        kds = soft(kd);
         averages();
         // vectors
         RoadGraph g = n.roads;
@@ -192,6 +194,38 @@ public final class NationPainter {
         ci = ci < 0 ? 0 : ci >= cw ? cw - 1 : ci;
         cj = cj < 0 ? 0 : cj >= cw ? cw - 1 : cj;
         return a[cj * cw + ci];
+    }
+
+    private final float[] win = new float[16], win5 = new float[25];
+    private byte[] kws, kds; // kw and kd as ChunkGen.softWater blurs them, in 255ths
+
+    /** ChunkGen.softWater of the whole map (cells within two of the map's edge as they are). */
+    private byte[] soft(byte[] a) {
+        int cw = n.cw;
+        byte[] o = new byte[a.length];
+        for (int y = 0; y < cw; y++)
+            for (int x = 0; x < cw; x++) {
+                int q = y * cw + x;
+                if (x < 2 || y < 2 || x >= cw - 2 || y >= cw - 2) {
+                    o[q] = (byte) (a[q] != 0 ? 255 : 0);
+                    continue;
+                }
+                for (int j = 0; j < 5; j++)
+                    for (int i = 0; i < 5; i++) win5[j * 5 + i] = a[q + (j - 2) * cw + i - 2];
+                o[q] = (byte) Math.round(ChunkGen.softCell(win5, 5, 12) * 255);
+            }
+        return o;
+    }
+
+    /** ChunkGen.smooth (the water share, Catmull-Rom over 4 x 4 cells) at cells (ci, cj) + (ax, ay), clamped at the map's edge. */
+    private float smoothAt(byte[] a, int ci, int cj, float ax, float ay) {
+        int cw = n.cw;
+        for (int j = 0; j < 4; j++)
+            for (int i = 0; i < 4; i++) {
+                int x = Math.max(0, Math.min(cw - 1, ci - 1 + i)), y = Math.max(0, Math.min(cw - 1, cj - 1 + j));
+                win[j * 4 + i] = (a[y * cw + x] & 255) / 255f;
+            }
+        return ChunkGen.smooth(win, 4, 5, ax, ay);
     }
 
     private int dryAt(float tx, float ty) {
@@ -943,13 +977,13 @@ public final class NationPainter {
                 float cxf = tx / 16 - 0.5f, cyf = ty / 16 - 0.5f;
                 int ci = (int) Math.floor(cxf), cj = (int) Math.floor(cyf);
                 float ax = cxf - ci, ay = cyf - cj;
-                float k = lerp2(kAt(kw, ci, cj), kAt(kw, ci + 1, cj), kAt(kw, ci, cj + 1), kAt(kw, ci + 1, cj + 1), ax, ay);
+                float k = smoothAt(kws, ci, cj, ax, ay);
                 int i = py * W + px;
                 // the share of the pixel under water, from how far the wobbled level is past the shore
                 float wv = k + nw * 0.35f - 0.5f;
                 float wf = k <= 0 ? 0 : clamp01(wv * 8 / tpp + 0.5f);
                 if (wf > 0) {
-                    float kdv = lerp2(kAt(kd, ci, cj), kAt(kd, ci + 1, cj), kAt(kd, ci, cj + 1), kAt(kd, ci + 1, cj + 1), ax, ay);
+                    float kdv = smoothAt(kds, ci, cj, ax, ay);
                     if (kdv + nw * 0.35f > 0.5f) deep[i] = 1;
                 }
                 wet[i] = wf;
