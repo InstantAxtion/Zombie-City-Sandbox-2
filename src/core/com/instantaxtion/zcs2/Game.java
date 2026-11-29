@@ -483,6 +483,7 @@ public final class Game {
         if (fullList) mainScroll.setMax(maxScroll);
         dir.clipOverlay(g);
         tut.frame(g, dt);
+        if (drawer != 0 && screen == S_PLAY && w != null) drawerBox(g);
         if (pickOpts != null) pickBox(g);
         if (askQ != null) askBox(g);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
@@ -547,6 +548,168 @@ public final class Game {
         float bw = (pw - m * 3) / 2, by = py + ph - m - ui.dp(48);
         ui.button("ask:no", px + m, by, bw, ui.dp(48), "Cancel", false, 15);
         ui.bigButton("ask:yes", px + m * 2 + bw, by, bw, ui.dp(48), askYes, Ui.ACCENT);
+        modal(py, py + ph);
+    }
+
+    // ------------------------------------------------------------------ the alerts drawer and the places
+
+    final Alerts alerts = new Alerts();
+    final Bookmarks marks = new Bookmarks();
+    /** The drawer open over the map: 0 none, 1 the alerts, 2 the places (bookmarks and search). */
+    int drawer;
+    String searchQ = "";
+    private int drawerFirst, drawerRows = 1;
+
+    /** One row of a drawer: what it says, a line under it, where "Go there" goes, and a mark it can delete (-1: none). */
+    private static final class DRow {
+        final String title, detail;
+        final float x, y, zoom;
+        final int del;
+
+        DRow(String title, String detail, float x, float y, float zoom, int del) {
+            this.title = title;
+            this.detail = detail;
+            this.x = x;
+            this.y = y;
+            this.zoom = zoom;
+            this.del = del;
+        }
+    }
+
+    private final java.util.ArrayList<DRow> drows = new java.util.ArrayList<DRow>();
+
+    /** The rows of the open drawer, as of now. */
+    private void drawerRows() {
+        drows.clear();
+        if (drawer == 1) {
+            for (Alerts.Item it : alerts.items)
+                drows.add(new DRow(it.text, it.when + (it.kind >= 0 && it.kind < Records.A_NAMES.length ? "  \u00B7  " + Records.A_NAMES[it.kind] : ""), it.x, it.y, 0.6f, -1));
+            return;
+        }
+        String q = searchQ.trim().toLowerCase();
+        if (q.length() == 0) {
+            for (int k = 0; k < marks.marks.size(); k++) {
+                Bookmarks.Mark mk = marks.marks.get(k);
+                drows.add(new DRow(mk.name, mk.auto ? "Made by the game" : "Your bookmark", mk.x, mk.y, mk.zoom, mk.auto ? -1 : k));
+            }
+            return;
+        }
+        // search: towns, then facilities and landmarks, then squads and formations, by name
+        for (Region.Settlement st : w.r.settlements)
+            if (st.name != null && st.name.toLowerCase().contains(q)) drows.add(new DRow(st.name, "Town" + (st.capital ? ", the capital" : ""), st.cx * 16f, st.cy * 16f, 0.4f, -1));
+        for (Region.Facility f : w.r.facilities)
+            if (f.name != null && f.name.toLowerCase().contains(q)) drows.add(new DRow(f.name, "Place", f.x, f.y, 0.7f, -1));
+        for (int k = 0; k < w.sq.list.size() && drows.size() < 80; k++) {
+            Squads.Squad sq = w.sq.get(k);
+            String nm = sq.label != null ? sq.label : sq.name;
+            if (!sq.alive || sq.n == 0 || nm == null || !nm.toLowerCase().contains(q)) continue;
+            int m0 = sq.mem[0];
+            drows.add(new DRow(Names.readable(nm), "Unit", w.e.x[m0], w.e.y[m0], 0.9f, -1));
+        }
+        for (Forces.Formation fm : w.forces.formations)
+            if (fm.alive && fm.name != null && fm.name.toLowerCase().contains(q) && drows.size() < 80)
+                drows.add(new DRow(Names.readable(fm.name), "Army formation", fm.hq.x, fm.hq.y, 0.4f, -1));
+    }
+
+    /** A tap while a drawer is open; true when it took it. Taps on the map's own buttons close it and go through. */
+    private boolean drawerTap(String id) {
+        if (id.equals("drawer:alerts") || id.equals("drawer:places")) {
+            int want = id.equals("drawer:alerts") ? 1 : 2;
+            drawer = drawer == want ? 0 : want;
+            drawerFirst = 0;
+            if (drawer == 1) alerts.markRead();
+            return true;
+        }
+        if (drawer == 0 || !id.startsWith("dr:")) {
+            if (drawer != 0) drawer = 0;
+            return false;
+        }
+        if (id.equals("dr:close")) drawer = 0;
+        else if (id.equals("dr:up")) drawerFirst = Math.max(0, drawerFirst - drawerRows + 1);
+        else if (id.equals("dr:down")) drawerFirst += drawerRows - 1;
+        else if (id.equals("dr:search"))
+            ask("Find a town, a place or a unit by name", searchQ, new Platform.TextAnswer() {
+                public void answer(String text) {
+                    searchQ = text == null ? "" : text.trim();
+                    drawerFirst = 0;
+                }
+            });
+        else if (id.equals("dr:clearq")) searchQ = "";
+        else if (id.equals("dr:add")) {
+            final float x = cam.cx, y = cam.cy, z = cam.zoom;
+            int st = Tools.settlementAt(w, x, y);
+            String def = st >= 0 ? "Near " + w.r.settlements.get(st).name : "Bookmark " + (marks.marks.size() + 1);
+            ask("Name this spot", def, new Platform.TextAnswer() {
+                public void answer(String text) {
+                    if (text == null || text.trim().length() == 0) return;
+                    marks.add(pf, text.trim(), x, y, z);
+                    toast("Bookmarked: " + text.trim());
+                }
+            });
+        } else if (id.startsWith("dr:go:")) {
+            drawerRows();
+            int k = Integer.parseInt(id.substring(6));
+            if (k >= 0 && k < drows.size()) {
+                DRow r = drows.get(k);
+                cam.follow = -1;
+                cam.flyTo(r.x, r.y, r.zoom);
+                drawer = 0;
+            }
+        } else if (id.startsWith("dr:del:")) marks.remove(pf, Integer.parseInt(id.substring(7)));
+        return true;
+    }
+
+    private void drawerBox(Gfx g) {
+        int W = g.width(), H = g.height();
+        drawerRows();
+        g.color(0x80000000);
+        g.fillRect(0, 0, W, H);
+        ui.area("dr:close", 0, 0, W, H);
+        float m = ui.dp(12), pw = Math.min(W - ui.dp(32), ui.dp(420)), rh = ui.dp(58), head = ui.dp(52);
+        float tools = drawer == 2 ? ui.dp(50) : 0;
+        float px = (W - pw) / 2, py = Math.max(ui.dp(16), topH + ui.dp(8));
+        float maxH = H - py - ui.dp(16);
+        int fit = Math.max(2, (int) ((maxH - head - tools - ui.dp(8)) / rh));
+        int n = drows.size();
+        boolean pages = n > fit;
+        drawerRows = pages ? Math.max(1, fit - 1) : Math.max(1, n);
+        drawerFirst = Math.max(0, Math.min(drawerFirst, n - drawerRows));
+        float ph = head + tools + Math.max(1, Math.min(n, drawerRows)) * rh + (pages ? ui.dp(44) : 0) + ui.dp(8);
+        ui.panel(px, py, pw, ph);
+        ui.title(drawer == 1 ? "Alerts" : "Places", px + m, py + ui.dp(34));
+        ui.button("dr:close", px + pw - ui.dp(44), py + ui.dp(9), ui.dp(34), ui.dp(34), "\u2715", false, 13);
+        float y = py + head;
+        if (drawer == 2) {
+            float bw = (pw - m * 3) / 2;
+            ui.button("dr:search", px + m, y, bw, ui.dp(40), searchQ.length() == 0 ? "Search by name" : "\u201C" + searchQ + "\u201D", searchQ.length() > 0, 13);
+            if (searchQ.length() > 0) ui.button("dr:clearq", px + m * 2 + bw, y, bw, ui.dp(40), "Show bookmarks", false, 13);
+            else ui.button("dr:add", px + m * 2 + bw, y, bw, ui.dp(40), "Bookmark this spot", false, 13);
+            y += tools;
+        }
+        if (n == 0) {
+            String none = drawer == 1 ? "Nothing yet. Towns falling, big hordes and blown bridges show here."
+                    : searchQ.length() > 0 ? "Nothing by that name." : "No bookmarks yet.";
+            ui.wrap(none, px + m, y + ui.dp(22), pw - m * 2, ui.dp(Ui.M), Ui.DIM, 2);
+        }
+        for (int k = drawerFirst; k < Math.min(n, drawerFirst + drawerRows); k++) {
+            DRow r = drows.get(k);
+            g.color(0xFF222B36);
+            g.fillRoundRect(px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(6), ui.dp(8));
+            float gw = ui.dp(84), dw = r.del >= 0 ? ui.dp(40) : 0;
+            float tw = pw - ui.dp(40) - gw - dw;
+            g.color(Ui.TEXT);
+            g.text(Ui.fit(g, r.title, tw, ui.dp(Ui.M + 1), true), px + ui.dp(18), y + ui.dp(22), ui.dp(Ui.M + 1), Gfx.ALIGN_LEFT, true);
+            g.color(Ui.DIM);
+            g.text(Ui.fit(g, r.detail, tw, ui.dp(Ui.S), false), px + ui.dp(18), y + ui.dp(41), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+            ui.button("dr:go:" + k, px + pw - ui.dp(16) - gw - dw, y + ui.dp(8), gw, rh - ui.dp(22), "Go there", false, 13);
+            if (r.del >= 0) ui.button("dr:del:" + r.del, px + pw - ui.dp(12) - dw, y + ui.dp(8), dw - ui.dp(4), rh - ui.dp(22), "\u2715", false, 13);
+            y += rh;
+        }
+        if (pages) {
+            float bw = (pw - m * 3) / 2;
+            if (drawerFirst > 0) ui.button("dr:up", px + m, y + ui.dp(2), bw, ui.dp(38), "\u25B2 Newer", false, 13);
+            if (drawerFirst + drawerRows < n) ui.button("dr:down", px + m * 2 + bw, y + ui.dp(2), bw, ui.dp(38), "\u25BC More", false, 13);
+        }
         modal(py, py + ph);
     }
 
@@ -1998,6 +2161,24 @@ public final class Game {
         if (mm) {
             minimap(g, freeR - ui.dp(104) - m, y + m, ui.dp(104));
             keepHud(freeR - ui.dp(108) - m, y + m - ui.dp(4), freeR - m + ui.dp(4), y + m + ui.dp(108));
+        }
+        {
+            // the alerts drawer and the places (bookmarks and search), down the right of the map
+            alerts.update(w);
+            if (!marks.loaded(w)) marks.load(pf, w, outbreakX > 0 ? outbreakX : startX, outbreakY > 0 ? outbreakY : startY);
+            float bs = ui.dp(40), bx = freeR - m - bs, by0 = y + m + (mm ? ui.dp(114) : 0);
+            ui.iconButton("drawer:alerts", bx, by0, bs, bs, "alert", "", drawer == 1);
+            int un = alerts.unread();
+            if (un > 0) {
+                String n = un > 9 ? "9+" : "" + un;
+                float ts = ui.dp(Ui.S - 1), cw = Math.max(ui.dp(18), g.textWidth(n, ts, true) + ui.dp(8));
+                g.color(Ui.ACCENT);
+                g.fillRoundRect(bx + bs - cw + ui.dp(4), by0 - ui.dp(4), cw, ui.dp(18), ui.dp(9));
+                g.color(0xFFFFFFFF);
+                g.text(n, bx + bs - cw / 2 + ui.dp(4), by0 + ui.dp(9.5f), ts, Gfx.ALIGN_CENTER, true);
+            }
+            ui.iconButton("drawer:places", bx, by0 + bs + ui.dp(6), bs, bs, "map", "", drawer == 2);
+            keepHud(bx - ui.dp(4), by0 - ui.dp(6), freeR, by0 + bs * 2 + ui.dp(10));
         }
         // pass-and-play: whose turn it is, and the hand-over
         if (w.roles.players > 1 && replay == null) {
@@ -4024,7 +4205,10 @@ public final class Game {
         float m = ui.dp(16);
         Settings s = settings;
         // sections of rows: switches for on/off, a value button for the rest
-        String[][] rows = {
+        String[][] all = {
+                {"#", "Quick setup"},
+                {"set:search", "Find a setting", setQ.length() == 0 ? "Search" : "\u201C" + setQ + "\u201D"},
+                {"set:presets", "Presets", "Choose"},
                 {"#", "Easy to see"},
                 {"set:ui", "Text and button size", Settings.SIZE_NAMES[s.uiSize]},
                 {"set:motion", "Reduce motion", "?" + s.reduceMotion},
@@ -4062,6 +4246,23 @@ public final class Game {
                 {"mod:import", "Import a content.ini", "Import"},
                 {"mod:share", "Share the content.ini in use", "Share"},
                 {"mod:builtin", "Content in use", customContent ? "Yours (reset)" : "Built-in"}};
+        // a search keeps the rows whose names have the words in them (and their section headings)
+        String[][] rows = all;
+        if (setQ.length() > 0) {
+            java.util.ArrayList<String[]> keep = new java.util.ArrayList<String[]>();
+            String q = setQ.toLowerCase();
+            String[] head = null;
+            for (int k = 0; k < all.length; k++) {
+                String[] r = all[k];
+                if (r[0].equals("#")) head = r;
+                else if (k < 3 || r[1].toLowerCase().contains(q)) {
+                    if (head != null) keep.add(head);
+                    head = null;
+                    keep.add(r);
+                }
+            }
+            rows = keep.toArray(new String[0][]);
+        }
         boolean land = W > H * 1.15f;
         float colW = land ? (W - m * 3) / 2 : W - m * 2;
         float top = ui.dp(60), rh = ui.dp(46), sh = ui.dp(34);
@@ -4073,7 +4274,7 @@ public final class Game {
         float colTop = y;
         for (int k = 0; k < rows.length; k++) {
             String[] r = rows[k];
-            if (land && col == 0 && r[0].equals("#") && k > rows.length / 2 && rows[k][1].equals("On the screen")) {
+            if (land && col == 0 && r[0].equals("#") && k > rows.length / 3 && rows[k][1].equals("On the screen")) {
                 col = 1;
                 x = m * 2 + colW;
                 y = colTop;
@@ -4095,6 +4296,7 @@ public final class Game {
             g.color(Ui.TEXT);
             g.text(Ui.fit(g, r[1], colW - ui.dp(150), ui.dp(Ui.L - 1), false), x + ui.dp(12), y + (rh - ui.dp(4)) / 2 + ui.dp(5), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, false);
             if (r[2].startsWith("?")) ui.toggle(r[0], x, y, colW - ui.dp(10), rh - ui.dp(4), r[2].equals("?true"));
+            else if (r[0].equals("set:search")) ui.button(r[0], x + colW - ui.dp(136), y + ui.dp(5), ui.dp(128), rh - ui.dp(14), r[2], setQ.length() > 0, 13);
             else if (r[0].startsWith("set:")) ui.dropdown(r[0], x + colW - ui.dp(136), y + ui.dp(5), ui.dp(128), rh - ui.dp(14), r[2]);
             else ui.button(r[0], x + colW - ui.dp(128), y + ui.dp(5), ui.dp(120), rh - ui.dp(14), r[2], false, 13);
             y += rh;
@@ -5120,6 +5322,7 @@ public final class Game {
         pf.playSound("click", 0.4f, 0); // (the mixer applies the sound setting)
         if (id.length() == 0) return;
         if (askQ == null && pickTap(id)) return;
+        if (askQ == null && drawerTap(id)) return;
         if (askQ != null) {
             // a question is open: only its two answers do anything
             String act = askAct;
@@ -5667,6 +5870,37 @@ public final class Game {
         });
     }
 
+    /** What the settings list is narrowed to (empty: every row). */
+    String setQ = "";
+
+    /** The presets: battery saver, best look, and everything back as it was when the game was new. */
+    static final String[] PRESETS = {"Battery saver", "Best look", "Reset to defaults"};
+
+    void applyPreset(int k) {
+        Settings s = settings;
+        if (k == 2) s.reset();
+        else if (k == 0) {
+            s.fpsCap = 30;
+            s.effects = 0;
+            s.lean3d = false;
+            s.realistic = false;
+            s.shake = false;
+            s.autoDetail = true;
+            s.maxIndividuals = Settings.MAX_OPTIONS[0];
+        } else {
+            s.fpsCap = 60;
+            s.effects = 2;
+            s.lean3d = true;
+            s.realistic = true;
+            s.blood = true;
+            s.shake = true;
+            s.maxIndividuals = Settings.MAX_OPTIONS[Settings.MAX_OPTIONS.length - 1];
+        }
+        s.save(pf);
+        applySettings();
+        toast(k == 2 ? "Settings back to how they started" : PRESETS[k] + " settings on");
+    }
+
     /** Sets a Settings row of several values to its v-th choice (as listed in its dropdown). */
     void setValue(String k, int v) {
         Settings s = settings;
@@ -5686,6 +5920,26 @@ public final class Game {
     void setting(String k) {
         Settings s = settings;
         switch (k) {
+            case "search":
+                ask("Find a setting", setQ, new Platform.TextAnswer() {
+                    public void answer(String text) {
+                        setQ = text == null ? "" : text.trim();
+                        resetScroll();
+                    }
+                });
+                return;
+            case "presets":
+                openPick("Presets", PRESETS, -1, new Pick() {
+                    public void pick(int v) {
+                        if (v == 2) {
+                            askQ = "Put every setting back as it was when the game was new?";
+                            askYes = "Reset";
+                            askAct = "set:reset!";
+                        } else applyPreset(v);
+                    }
+                });
+                return;
+            case "reset!": applyPreset(2); return;
             case "sound": settingPick(k, "Sound effects", new String[]{"Off", "20%", "40%", "60%", "80%", "100%"}, s.sound / 20); return;
             case "music": settingPick(k, "Music", new String[]{"Off", "25%", "50%", "75%", "100%"}, s.music / 25); return;
             case "lean3d": s.lean3d = !s.lean3d; break;
@@ -5989,6 +6243,14 @@ public final class Game {
                 if (w != null && replay == null) Actions.joy(w, 0, 0);
                 return;
             }
+            if (pointers == 1 && twoT > 0 && screen == S_PLAY && w != null && System.currentTimeMillis() - twoT < 300
+                    && Math.abs(cam.zoom / Math.max(1e-6f, twoZoom) - 1) < 0.06f) {
+                // a quick two-finger tap: zoom out
+                cam.follow = -1;
+                cam.zoomAt(0.5f, twoCX, twoCY);
+                twoT = 0;
+            }
+            if (pointers == 0) twoT = 0;
             if (pointers == 1 && pinched) {
                 // one finger left after a pinch: carry on panning from it
                 for (int k = 0; k < 10; k++) if (down[k]) { downX = px[k]; downY = py[k]; }
@@ -6026,7 +6288,19 @@ public final class Game {
                 ui.pressed = null;
                 return;
             }
-            if (screen == S_PLAY && w != null && !moved && !pinched && System.currentTimeMillis() - downT < 600) tap(x, y);
+            if (screen == S_PLAY && w != null && !moved && !pinched && System.currentTimeMillis() - downT < 600) {
+                long now = System.currentTimeMillis();
+                if (tool.equals("look") && now - lastTapT < 320 && dist(x, y, lastTapX, lastTapY) < ui.dp(32)) {
+                    // a double tap with nothing to place: zoom in there
+                    cam.zoomAt(2f, x, y);
+                    lastTapT = 0;
+                    return;
+                }
+                lastTapT = now;
+                lastTapX = x;
+                lastTapY = y;
+                tap(x, y);
+            }
         }
     }
 
@@ -6152,7 +6426,26 @@ public final class Game {
         if (replay == null) Actions.joy(w, dx, dy);
     }
 
+    /** A two-finger touch: when it began, the zoom then and where (a quick one that didn't pinch zooms out). */
+    private long twoT;
+    private float twoZoom, twoCX, twoCY;
+    /** The last single tap on the map (a second one close by, quickly, zooms in). */
+    private long lastTapT;
+    private float lastTapX, lastTapY;
+
     private void beginPinch() {
+        twoT = System.currentTimeMillis();
+        twoZoom = cam.zoom;
+        float cx = 0, cy = 0;
+        int n = 0;
+        for (int k = 0; k < 10; k++)
+            if (down[k]) {
+                cx += px[k];
+                cy += py[k];
+                n++;
+            }
+        twoCX = n > 0 ? cx / n : 0;
+        twoCY = n > 0 ? cy / n : 0;
         int a = -1, b = -1;
         for (int k = 0; k < 10; k++)
             if (down[k]) {
@@ -6206,6 +6499,10 @@ public final class Game {
         }
         if (pickOpts != null) {
             pickOpts = null;
+            return true;
+        }
+        if (drawer != 0) {
+            drawer = 0;
             return true;
         }
         if (rulesSheet) {
