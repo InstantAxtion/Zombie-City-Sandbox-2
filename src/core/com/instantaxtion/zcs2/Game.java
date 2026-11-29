@@ -5541,7 +5541,7 @@ public final class Game {
                         speedIdx = k;
                         paused = false;
                         achieved = 0;
-                        pf.setPref("lastSpeed", "" + k);
+                        if (!tut.active && replay == null) pf.setPref("lastSpeed", "" + k);
                     }
                 });
                 return;
