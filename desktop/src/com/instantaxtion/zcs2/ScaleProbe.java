@@ -215,6 +215,7 @@ public final class ScaleProbe {
                     System.out.printf("ordered %s %.1f km: %s%n", best.name, bd / 4000, Forces.STATES[best.state]);
                 }
             }
+            java.util.TreeMap<String, long[]> crowdBy = new java.util.TreeMap<String, long[]>();
             long stopped = 0, away = 0, seen = 0, offRoad = 0, onBuilding = 0, overlap = 0, solSeen = 0, solCrowd = 0, solNN = 0;
             long[] offBy = new long[16];
             Vehicles v = w.veh;
@@ -256,6 +257,17 @@ public final class ScaleProbe {
                         if (d < 10) nb++;
                     }
                     solSeen++;
+                    int sid = e.squad[i];
+                    String key = sid < 0 ? "no squad" : Squads.ORDER_NAMES[w.sq.get(sid).order] + "/" + w.sq.get(sid).mode;
+                    long[] cc = crowdBy.get(key);
+                    if (cc == null) crowdBy.put(key, cc = new long[2]);
+                    cc[0]++;
+                    if (nb >= 2) cc[1]++;
+                    if (nb >= 2 && sid >= 0 && System.getenv("CROWDDBG") != null && cc[1] % 50 == 1) {
+                        Squads.Squad sq = w.sq.get(sid);
+                        System.out.printf("  crowd %s: squad %d n %d at %.0f,%.0f goal %.0f,%.0f (%.0f px) face %.2f,%.2f home %d timer %.1f idleT %.1f me %.0f,%.0f goal %.0f,%.0f%n", key, sid, sq.n,
+                                e.x[i], e.y[i], sq.gx, sq.gy, Math.hypot(sq.gx - e.x[i], sq.gy - e.y[i]), sq.faceX, sq.faceY, sq.home, sq.timer, sq.idleT, e.x[i], e.y[i], e.gx[i], e.gy[i]);
+                    }
                     if (nb >= 2) solCrowd++;
                     if (nn < 6) solNN++;
                 }
@@ -263,6 +275,7 @@ public final class ScaleProbe {
             System.out.printf("empty army vehicles standing: %d samples, %.1f%% of them over 300 px from their park place%n", stopped, 100.0 * away / Math.max(1, stopped));
             System.out.printf("troop trains %d; soldiers standing %d samples: with 2+ others within 10 px %.1f%%, nearest under 6 px %.1f%%%n", w.stats.troopTrains - trains0, solSeen,
                     100.0 * solCrowd / Math.max(1, solSeen), 100.0 * solNN / Math.max(1, solSeen));
+            for (java.util.Map.Entry<String, long[]> en : crowdBy.entrySet()) System.out.printf("    %-20s %6d samples, crowded %.1f%%%n", en.getKey(), en.getValue()[0], 100.0 * en.getValue()[1] / en.getValue()[0]);
             System.out.printf("army vehicle-samples %d: off the road %.1f%%, on buildings %.1f%%, overlapping pairs %.2f per sample%n", seen, 100.0 * offRoad / Math.max(1, seen),
                     100.0 * onBuilding / Math.max(1, seen), overlap / (double) Math.max(1, seen / Math.max(1, minutes * 6)));
             StringBuilder sb = new StringBuilder("    off the road by state:");

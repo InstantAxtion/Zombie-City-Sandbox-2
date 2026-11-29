@@ -1202,8 +1202,8 @@ public final class Strategic {
     }
 
     /** Kinds of a place where one person is safe (the survivor's goal, and marks on the map). */
-    public static final int SAFE_BASE = 0, SAFE_EVAC = 1, SAFE_COLONY = 2, SAFE_BOAT = 3;
-    public static final String[] SAFE_NAMES = {"the army base", "an evacuation point", "a survivor settlement", "the boats on the shore"};
+    public static final int SAFE_BASE = 0, SAFE_EVAC = 1, SAFE_COLONY = 2, SAFE_BOAT = 3, SAFE_HELI = 4;
+    public static final String[] SAFE_NAMES = {"the army base", "an evacuation point", "a survivor settlement", "the boats on the shore", "the rescue helicopter"};
 
     /**
      * Where one person on foot is safe right now: the army base while it's ours, the evacuation point of every
@@ -1231,12 +1231,17 @@ public final class Strategic {
             if (best >= 0) out.add(new float[]{w.sec.cx(best), w.sec.cy(best), SAFE_BOAT});
         }
         for (Society.Colony c : w.society.colonies) if (!c.fallen) out.add(new float[]{c.x, c.y, SAFE_COLONY});
+        // the survivor's rescue helicopter (shown from the call; it takes people off once it is down: safeAt)
+        if (w.surv.enabled && w.surv.lzFrom >= 0) out.add(new float[]{w.surv.lzX, w.surv.lzY, SAFE_HELI});
         return out;
     }
 
     /** The safe place within reach of (x, y) (300 px; the army base's gates, 700 px from its middle), or null. */
     public float[] safeAt(float x, float y) {
-        for (float[] p : safePoints()) if (dist(p[0], p[1], x, y) < (p[2] == SAFE_BASE ? 700 : 300)) return p;
+        for (float[] p : safePoints()) {
+            if (p[2] == SAFE_HELI && w.time < w.surv.lzFrom) continue; // (not down yet)
+            if (dist(p[0], p[1], x, y) < (p[2] == SAFE_BASE ? 700 : 300)) return p;
+        }
         return null;
     }
 

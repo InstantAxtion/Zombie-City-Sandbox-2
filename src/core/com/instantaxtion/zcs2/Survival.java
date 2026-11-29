@@ -163,6 +163,51 @@ public final class Survival extends Module {
             items[I_WATER] = 1;
         }
         owned |= 1 << W_HANDS;
+        if (needsOn && w.r.nation != null && w.rule("survRescueDist", 0) > 0) callRescue();
+    }
+
+    /**
+     * (A national map) where the rescue helicopter will put down for the survivor, and from when it waits there (game
+     * seconds); lzFrom -1: none. The nearest safe place on a national map is usually many kilometres off (17 km on the
+     * default map), out of reach of anyone on foot: on the radio at the start, the survivor is told of a landing zone
+     * about survRescueDist away (a junction on a road from here, with as few of the dead round it as can be found), and
+     * the helicopter waits there from survRescueAfter on. Someone who only waits where they are never gets there.
+     */
+    public float lzX, lzY;
+    public double lzFrom = -1;
+
+    private void callRescue() {
+        RoadGraph g = w.r.roads;
+        float px = w.playerX(), py = w.playerY(), want = w.rule("survRescueDist", 0);
+        int from = g.nearestNode(px, py, 4000);
+        if (from < 0) return;
+        int best = -1;
+        float bs = Float.MAX_VALUE;
+        for (int pass = 0; pass < 6 && best < 0; pass++) {
+            // the candidates from best to worst, one at a time: one the roads reach
+            int pick = -1;
+            float ps = Float.MAX_VALUE;
+            for (int n = 0; n < g.nodeCount; n++) {
+                float dx = g.nx[n] - px, dy = g.ny[n] - py, d = (float) Math.sqrt(dx * dx + dy * dy);
+                if (d < want * 0.75f || d > want * 1.25f || !g.nodeLive(n) || !w.r.walkablePx(g.nx[n], g.ny[n])) continue;
+                int s = w.r.sectorOfPx(g.nx[n], g.ny[n]);
+                float sc = (w.sec.zIn[s] + w.sp.secZ[s]) * 10 + Math.abs(d - want) / want + Rng.unit(w.seed, n, 77) * 0.01f;
+                if (sc < ps && sc > bs) {
+                    ps = sc;
+                    pick = n;
+                }
+            }
+            if (pick < 0) break;
+            if (g.route(from, pick) != null) best = pick;
+            else bs = ps;
+        }
+        if (best < 0) return;
+        lzX = g.nx[best];
+        lzY = g.ny[best];
+        lzFrom = w.time + w.rule("survRescueAfter", 14400);
+        int mins = (int) (w.rule("survRescueAfter", 14400) / 60);
+        w.news.radio("Radio: a rescue helicopter will put down for survivors " + String.format("%.1f km", Math.hypot(lzX - px, lzY - py) / Content.km(1))
+                + " from you, in " + (mins >= 60 ? (mins / 60) + " h" : mins + " min") + ". Get there", lzX, lzY, News.COMMAND);
     }
 
     /** The gun (W_*) a content weapon is, or -1. */
@@ -1257,6 +1302,11 @@ public final class Survival extends Module {
         for (int c : counts) o.writeInt(c);
         o.writeUTF(note);
         o.writeDouble(noteAt);
+        if (w.r.nation != null) {
+            o.writeFloat(lzX);
+            o.writeFloat(lzY);
+            o.writeDouble(lzFrom);
+        }
     }
 
     @Override
@@ -1321,6 +1371,11 @@ public final class Survival extends Module {
         foundInside = in.readInt();
         note = in.readUTF();
         noteAt = in.readDouble();
+        if (w.r.nation != null) {
+            lzX = in.readFloat();
+            lzY = in.readFloat();
+            lzFrom = in.readDouble();
+        }
     }
 
     /** The HUD's line: what you carry. */

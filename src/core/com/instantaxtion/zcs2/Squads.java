@@ -391,6 +391,7 @@ public final class Squads {
         float px = -fy, py = fx;
         int slots = s.n;
         boolean spaced = w.rule("holdSpacing", 0) > 0;
+        if (spaced) sharers(s);
         for (int k = 0; k < s.n; k++) {
             int m = s.mem[k];
             if (e.loc[m] != Ents.FREE) continue;
@@ -419,6 +420,17 @@ public final class Squads {
     }
 
     private final float[] spot = new float[2];
+    /** How many squads sent to the same spot come before this one (this step's squad), for spacedSpot. */
+    private int shareRank;
+
+    private void sharers(Squad s) {
+        shareRank = 0;
+        for (int q = 0; q < list.size(); q++) {
+            Squad o = list.get(q);
+            if (o == s || !o.alive || o.id > s.id || o.mode != M_FOOT) continue;
+            if (Math.abs(o.gx - s.gx) < 40 && Math.abs(o.gy - s.gy) < 40) shareRank++;
+        }
+    }
 
     /**
      * (A national map) where member k of a squad holding stands: a line across the way it faces, a body's width and
@@ -430,17 +442,21 @@ public final class Squads {
         int n = s.n;
         float gap = Math.max(w.rule("holdSpacing", 14), s.hold * 2 / Math.max(1, n));
         float sx, sy;
+        // squads sent to the same spot: side by side along one line (or ring by ring at home), not on top of each other
+        int r = shareRank;
+        float side = r == 0 ? 0 : ((r + 1) / 2) * ((r & 1) == 1 ? 1 : -1);
         if (s.order == O_IDLE) {
             float ang = k * 6.2832f / Math.max(1, n), rad = Math.max(18, gap * n / 6.2832f);
-            sx = s.gx + (float) Math.cos(ang) * rad;
-            sy = s.gy + (float) Math.sin(ang) * rad;
+            float cx = s.gx + side * (rad * 2 + gap), cy = s.gy + (r / 5) * (rad * 2 + gap);
+            sx = cx + (float) Math.cos(ang) * rad;
+            sy = cy + (float) Math.sin(ang) * rad;
             fx = (float) Math.cos(ang);
             fy = (float) Math.sin(ang);
         } else {
             // two ranks when the line would be longer than the hold's width allows, the second staggered
             int perRank = Math.max(4, (int) (s.hold * 2.5f / gap) + 1);
             int rank = k / perRank, kk = k % perRank, inRank = Math.min(perRank, n - rank * perRank);
-            float off = (kk - (inRank - 1) / 2f) * gap + (rank & 1) * gap * 0.5f;
+            float off = (kk - (inRank - 1) / 2f) * gap + (rank & 1) * gap * 0.5f + side * (Math.min(n, perRank) + 1) * gap;
             sx = s.gx + px * off - fx * rank * gap;
             sy = s.gy + py * off - fy * rank * gap;
         }
