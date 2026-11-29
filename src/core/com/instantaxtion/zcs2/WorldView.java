@@ -1379,13 +1379,13 @@ public final class WorldView {
 
     /**
      * Cloud cover from the region view out (national maps): soft white banks over the land as the weather has it
-     * (none in clear skies, a few on a cloudy day, most of the sky in rain or a storm), drifting with the wind, fading
-     * out by the town zoom. One picture (160 px over the whole country, tiling), made again only when the weather
+     * (none in clear skies, a few on a cloudy day, most of the sky in rain or a storm), drifting with the wind, gone
+     * by the district zoom. One picture (160 px over the whole country, tiling), made again only when the weather
      * changes; drawing reads the game's clock and wind, never changes them.
      */
     private void clouds(Gfx g, Camera cam) {
         float z = cam.zoom;
-        float ca = 1 - clamp01((z - 0.03f) / 0.06f);
+        float ca = 1 - clamp01((z - 0.012f) / 0.016f);
         if (ca <= 0 || w.weather == null) return;
         int st = w.weather.state;
         float cover = st == Weather.CLOUDY ? 0.42f : st == Weather.RAIN ? 0.62f : st == Weather.STORM ? 0.8f : st == Weather.SNOW ? 0.6f : 0;
@@ -2611,6 +2611,8 @@ public final class WorldView {
         if (overlay == OV_SUPPLY) supplies(g, cam);
         if (z < 0.6f) for (Strategic.Column c : w.strat.columns) {
             if (!c.alive) continue;
+            // (from far out only the bigger columns are numbered: a road of little ones is a ladder of labels)
+            if (nat != null && c.count < (z < 0.02f ? 40 : z < 0.06f ? 12 : 0)) continue;
             float sx = cam.toScreenX(c.x), sy = cam.toScreenY(c.y);
             float rad = Math.max(5 * dp, 14 * z);
             label(g, people(c.count) + " refugees", sx, sy - rad - 4 * dp, 10.5f, 0xFFE8F0FF, Gfx.ALIGN_CENTER, false);
@@ -3173,10 +3175,16 @@ public final class WorldView {
                 for (int r = 0; r < nat.rivers.size(); r++) {
                     float[] p = nat.rivers.get(r);
                     float full = nat.riverWidth.get(r) * 16 * z, last = p.length / 2 - 1f;
-                    for (int i = 0; i + 3 < p.length; i += 2) {
-                        float ax = p[i] * 16, ay = p[i + 1] * 16, bx = p[i + 2] * 16, by = p[i + 3] * 16;
+                    // (points every 8 tiles are under a pixel apart from far: joined into strokes of 3 dp or more)
+                    float minL = 3 * dp / z / 16, minL2 = minL * minL;
+                    for (int i = 0; i + 3 < p.length; ) {
+                        int j = i + 2;
+                        while (j + 2 < p.length && (p[j] - p[i]) * (p[j] - p[i]) + (p[j + 1] - p[i + 1]) * (p[j + 1] - p[i + 1]) < minL2) j += 2;
+                        float ax = p[i] * 16, ay = p[i + 1] * 16, bx = p[j] * 16, by = p[j + 1] * 16;
+                        int at = i;
+                        i = j;
                         if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
-                        float u = (i / 2) / last, taper = 0.3f + 0.7f * (float) Math.sqrt(u);
+                        float u = (at / 2) / last, taper = 0.3f + 0.7f * (float) Math.sqrt(u);
                         float lw = Math.max((0.5f + 0.9f * taper) * dp, full * taper);
                         g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), pass == 0 ? lw + 1.6f * dp : lw);
                     }
@@ -3203,18 +3211,18 @@ public final class WorldView {
         RoadGraph rail = nat.rails;
         if (rail.edgeCount > 0) {
             // a dark line, and from the region view its ties: short strokes across it every few dp
-            float lw = Math.max(1.1f * dp, 24 * z);
-            g.color(0xD0201C18);
+            float lw = Math.max(0.9f * dp, 24 * z);
+            g.color(0xB0201C18);
             for (int e = 0; e < rail.edgeCount; e++) {
                 if (!rail.ealive[e]) continue;
                 float ax = rail.nx[rail.ea[e]], ay = rail.ny[rail.ea[e]], bx = rail.nx[rail.eb[e]], by = rail.ny[rail.eb[e]];
                 if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
                 g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), lw + dp * clamp01((z - 0.035f) / 0.02f));
             }
-            float tieA = clamp01((z - 0.0035f) / 0.002f) * (1 - clamp01((z - 0.05f) / 0.03f));
+            float tieA = clamp01((z - 0.005f) / 0.004f) * (1 - clamp01((z - 0.05f) / 0.03f));
             if (tieA > 0) {
-                float gap = 7 * dp, half = 2.6f * dp;
-                g.color(MapPainter.alpha(0xFF201C18, tieA * 0.85f));
+                float gap = 9 * dp, half = 1.9f * dp;
+                g.color(MapPainter.alpha(0xFF201C18, tieA * 0.5f));
                 int tn = 0;
                 for (int e = 0; e < rail.edgeCount; e++) {
                     if (!rail.ealive[e]) continue;
@@ -3230,7 +3238,7 @@ public final class WorldView {
                         float px = sax + dx * t, py = say + dy * t;
                         if (px < -8 || py < -8 || px > cam.sw + 8 || py > cam.sh + 8) continue;
                         if (tn * 4 + 4 > tieXY.length) {
-                            g.lines(tieXY, tn, Math.max(1, 0.9f * dp));
+                            g.lines(tieXY, tn, Math.max(1, 0.75f * dp));
                             tn = 0;
                         }
                         tieXY[tn * 4] = px - nx;
@@ -3240,7 +3248,7 @@ public final class WorldView {
                         tn++;
                     }
                 }
-                if (tn > 0) g.lines(tieXY, tn, Math.max(1, 0.9f * dp));
+                if (tn > 0) g.lines(tieXY, tn, Math.max(1, 0.75f * dp));
             }
             if (z >= 0.035f) {
                 g.color(MapPainter.alpha(0xFF6A6258, clamp01((z - 0.035f) / 0.02f)));
@@ -3611,13 +3619,13 @@ public final class WorldView {
                 float ax = sx, base = sy;
                 // where it may sit: above the mark, then right, left, below (from far); on the place, else just above
                 // or below it (close); each with its second line, then without
-                int tries = r > 0 ? 4 : nameRank(s) <= 1 ? 5 : 1;
+                int around = r > 0 ? 4 : 0, tries = around + (nameRank(s) <= 1 ? 5 : 1);
                 for (int k = 0; k < tries * 2 && !ok; k++) {
                     two = twoWant && k % 2 == 0;
                     if (!twoWant && k % 2 == 1) continue;
                     int c = k / 2;
                     float h = ascent + (two ? sub : 0) + descent, x0, y0;
-                    if (r > 0) {
+                    if (c < around) {
                         float gap = r + 2.5f * dp;
                         if (c == 0) {
                             align = Gfx.ALIGN_CENTER;
@@ -3639,7 +3647,8 @@ public final class WorldView {
                         ax = align == Gfx.ALIGN_LEFT ? x0 : align == Gfx.ALIGN_RIGHT ? x0 + tw : sx;
                     } else {
                         align = Gfx.ALIGN_CENTER;
-                        float by = sy + (c == 0 ? 0 : (c % 2 == 1 ? -1 : 1) * ((c + 1) / 2) * (size + 18) * dp);
+                        int cc = c - around;
+                        float by = sy + (cc == 0 ? 0 : (cc % 2 == 1 ? -1 : 1) * ((cc + 1) / 2) * (size + 18) * dp);
                         x0 = sx - tw / 2;
                         y0 = by - size * dp;
                         h = size * dp + (two ? (size * 0.4f + 14) * dp : 3 * dp);
@@ -3647,7 +3656,7 @@ public final class WorldView {
                     }
                     if (place(x0 - 2 * dp, y0, x0 + tw + 2 * dp, y0 + h)) {
                         ok = true;
-                        base = r > 0 ? y0 + ascent : y0 + size * dp;
+                        base = c < around ? y0 + ascent : y0 + size * dp;
                     }
                 }
                 if (!ok) continue;
@@ -3938,6 +3947,8 @@ public final class WorldView {
                 if (c != d) { mx[m] = x0 + h; my[m++] = y0 + cpx; }
                 if (d != a) { mx[m] = x0; my[m++] = y0 + h; }
                 if (n + 16 > out.length) out = java.util.Arrays.copyOf(out, out.length * 2);
+                // (out at sea a border means nothing: left out)
+                if (nat != null && !dryAt(x0 + h, y0 + h) && !dryAt(x0, y0) && !dryAt(x0 + cpx, y0 + cpx)) continue;
                 if (m == 2) {
                     out[n++] = mx[0]; out[n++] = my[0]; out[n++] = mx[1]; out[n++] = my[1];
                 } else
@@ -4379,7 +4390,8 @@ public final class WorldView {
         int colour(float a) {
             if (a <= 0.004f) return 0;
             switch (kind) {
-                case 0: return MapPainter.alpha(0xFFC81E1E, a);
+                case 0: // national maps: a warmer, lighter edge deepening to crimson where the dead are thickest
+                    return w.national ? MapPainter.alpha(MapPainter.mix(0xFFFF5A36, 0xFFA80818, Math.min(1, a * 1.5f)), Math.min(0.62f, a * 0.85f)) : MapPainter.alpha(0xFFC81E1E, a);
                 case 1: return MapPainter.alpha(0xFF000005, a);
                 default:
                     if (heatOf == OV_TRUST) return MapPainter.alpha(0xFFF08020, a * 0.75f);

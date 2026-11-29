@@ -29,11 +29,19 @@ public final class FarShot {
             for (int mode = 0; mode < 2; mode++) {
                 if (mode == 0 && outOnly || mode == 1 && calmOnly) continue;
                 long t0 = System.currentTimeMillis();
-                World w = Setup.newGame(c, 20480, preset, 3, c.scenario(mode == 0 ? "sandbox" : "evacuate"), 2);
+                World w = Setup.newGame(c, 20480, preset, 3, c.scenario(mode == 0 ? "sandbox" : System.getenv("SCEN") != null ? System.getenv("SCEN") : "retake"), 2);
                 if (mode == 1) {
                     w.strategic = true;
                     double end = w.time + hours * 60;
                     while (w.time < end) w.step();
+                    if (w.strat.hordes.isEmpty()) {
+                        // hordes on the march, as a player paints them, then an hour for them to get going
+                        float[] f = focus(w, true);
+                        Actions.horde(w, f[0] + 6 * Nation.KM * 16, f[1] + 3 * Nation.KM * 16, 9000);
+                        Actions.horde(w, f[0] - 8 * Nation.KM * 16, f[1] - 5 * Nation.KM * 16, 2500);
+                        end = w.time + 60;
+                        while (w.time < end) w.step();
+                    }
                     w.strategic = false;
                 } else {
                     // a calm day at 14:00
@@ -63,7 +71,7 @@ public final class FarShot {
                         g.dispose();
                         if (w.r.cache != null && k < 50) w.r.cache.drain();
                     }
-                    double[] t = new double[15];
+                    double[] t = new double[System.getenv("PERF") != null ? 61 : 15];
                     for (int k = 0; k < t.length; k++) {
                         Graphics2D g = img.createGraphics();
                         long f0 = System.nanoTime();
