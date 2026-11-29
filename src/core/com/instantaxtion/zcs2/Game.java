@@ -5342,7 +5342,8 @@ public final class Game {
         String fourth = w.base.enabled ? w.base.wavesHeld + "" : fmt(s.zombieKills);
         String fourthName = w.base.enabled ? "waves held" : "zombies down";
         tile(g, m + ui.dp(12), ty, tw, "" + w.day(), w.day() == 1 ? "day" : "days", Ui.TEXT);
-        tile(g, m + ui.dp(12) + (tw + tg), ty, tw, WorldView.people((int) Math.min(Integer.MAX_VALUE, saved)), "saved", Ui.GOOD);
+        // (with stakes, nobody counts as saved until the dead reach a town: a dash, not a 0)
+        tile(g, m + ui.dp(12) + (tw + tg), ty, tw, saved <= 0 && w.stakes.on && !w.base.enabled ? "\u2013" : WorldView.people((int) Math.min(Integer.MAX_VALUE, saved)), "saved", Ui.GOOD);
         tile(g, m + ui.dp(12) + (tw + tg) * 2, ty, tw, WorldView.people((int) Math.min(Integer.MAX_VALUE, lost)), "lost", 0xFFFF8A70);
         tile(g, m + ui.dp(12) + (tw + tg) * 3, ty, tw, fourth, fourthName, Ui.TEXT);
         y += sh + ui.dp(12);
@@ -6321,15 +6322,8 @@ public final class Game {
 
     /** While the game is paused on the map: a card of what can still be done. Returns the y above it. */
     private float pauseHints(Gfx g, float top) {
-        java.util.List<String> h = new java.util.ArrayList<String>();
-        h.add("Tap anything to look at it");
-        if (hasTool("orders")) h.add("give orders: they start when you resume");
-        if (!w.surv.enabled) h.add("hold a finger on the map for quick actions");
-        h.add("pinch to zoom");
-        StringBuilder b = new StringBuilder("Paused. ");
-        for (int k = 0; k < h.size(); k++) b.append(k == 0 ? "" : k == h.size() - 1 ? " and " : ", ").append(h.get(k));
-        b.append('.');
-        String text = b.toString();
+        String text = "Paused. Tap to look" + (hasTool("orders") ? ", give orders (they start on play)" : "")
+                + (w.surv.enabled ? "." : ", or hold the map for quick actions.");
         float wdt = Math.min(stackX1 - stackX0 - ui.dp(16), ui.dp(440)), ts = ui.dp(Ui.M), pad = ui.dp(10);
         int lines = Math.min(3, Ui.lines(g, text, wdt - pad * 2 - ui.dp(64), ts));
         float bh = Math.max(ui.dp(44), lines * ts * 1.3f + pad * 2);
