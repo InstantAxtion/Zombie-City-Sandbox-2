@@ -116,6 +116,9 @@ final class CivAI {
                             float ang = Rng.unit(w.seed, e.uid[i], w.tick + a) * 6.283f;
                             float rad = 60 + Rng.unit(w.seed, e.uid[i], w.tick + a + 99) * 140;
                             float tx = x + (float) Math.cos(ang) * rad, ty = y + (float) Math.sin(ang) * rad;
+                            // (never somewhere past the active chunks: a walker at their edge read a page that wasn't
+                            // there, in the parallel think, and the step failed)
+                            if (!w.act.activePx(tx, ty)) continue;
                             int t = w.r.tileAtPx(tx, ty);
                             if (t == Tile.PAVEMENT || t == Tile.PLAZA || t == Tile.PARK || t == Tile.YARD || (a > 3 && Tile.walkable(t))) {
                                 e.gx[i] = tx;

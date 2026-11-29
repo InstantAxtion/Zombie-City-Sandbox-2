@@ -77,6 +77,12 @@ public final class Vehicles implements ActiveSet.Paged {
         act.register(this);
     }
 
+    static final String OFF = System.getProperty("zcs.off", "");
+
+    boolean on(String f) {
+        return rulesOn && !OFF.contains(f);
+    }
+
     @Override
     public void slotsGrown(int cap) {
         // every page active, always (today's maps): the old grid, row by row (1 + cy * gw + cx), never paged
@@ -549,7 +555,7 @@ public final class Vehicles implements ActiveSet.Paged {
 
     void update() {
         float dt = World.DT;
-        if (rulesOn) boxesBegin();
+        if (on("box")) boxesBegin();
         for (int v = 0; v < top; v++) {
             if (state[v] != V_NONE && w.orders.drives(v)) {
                 // driven with the stick (Orders.wheel); its guns fire by themselves
@@ -776,27 +782,30 @@ public final class Vehicles implements ActiveSet.Paged {
         if (rl < limit) { limit = rl; why[v] = 3; }
         if (spd[v] < limit) spd[v] = Math.min(limit, spd[v] + 90 * dt);
         else spd[v] = Math.max(limit, spd[v] - 220 * dt);
-        if (spd[v] < 2) {
+        boolean keep = on("give");
+        if (spd[v] < 2 || keep && stuck[v] > 0 && ghost[v] > 0) {
             stuck[v] += dt;
             // (waiting for a junction's box isn't being stuck: the wait counts towards going next)
-            if (stuck[v] > 3.5f && why[v] != 6) {
-                // waited long enough: squeeze past whatever is there
+            if (stuck[v] > 3.5f && why[v] != 6 && (!keep || ghost[v] <= 0)) {
+                // waited long enough: squeeze past whatever is there (with the rules of the road the wait goes on
+                // counting until it really moves: a knot of cars squeezing and stopping in turn never untied)
                 ghost[v] = 2.5f;
-                stuck[v] = 0;
+                if (!keep) stuck[v] = 0;
                 ghosts++;
             }
-            // a driver of the city's in a jam that hasn't moved for half a minute gives up and parks
-            if (rulesOn && role[v] == R_LIFE && stuck[v] > 30) {
+            // half a minute without getting anywhere (forty seconds for anyone else): a driver of the city's gives
+            // up and parks, a squad's vehicle stops where it is and they go on on foot
+            if (keep && stuck[v] > (role[v] == R_LIFE ? 30 : 40)) {
                 stuck[v] = 0;
                 giveUps++;
                 arrive(v);
                 return;
             }
-        } else stuck[v] = 0;
+        } else if (!keep) stuck[v] = 0;
         float nx = x[v] + fx * spd[v] * dt, ny = y[v] + fy * spd[v] * dt;
         // never into another vehicle: wait for room (after a long wait it gives up and stops where it is)
         int blk = blocker(v, nx, ny, head[v], oldHead);
-        if (rulesOn && blk >= 0 && head[v] != oldHead && spd[v] > 0) {
+        if (on("rot") && blk >= 0 && head[v] != oldHead && spd[v] > 0) {
             // the turn would swing its tail into someone (the car behind, or the one alongside): on straight for
             // now, turning when there's room
             float sx2 = x[v] + (float) Math.cos(oldHead) * spd[v] * dt, sy2 = y[v] + (float) Math.sin(oldHead) * spd[v] * dt;
@@ -831,6 +840,8 @@ public final class Vehicles implements ActiveSet.Paged {
             return;
         }
         wait[v] = Math.max(0, wait[v] - dt * 2);
+        // (moving: no longer stuck)
+        if (keep && spd[v] >= 2) stuck[v] = 0;
         x[v] = nx;
         y[v] = ny;
         fuel[v] -= spd[v] * dt / 400000f;
@@ -920,7 +931,7 @@ public final class Vehicles implements ActiveSet.Paged {
                         float l = Math.max(0, (along - gap) * 3);
                         // the room it makes: only as fast as it moves away from me (one coming my way, or crossing in
                         // front, makes none: before, a car drove on at the other's speed straight at it)
-                        if (state[o] == V_DRIVE && !rulesOn) l = Math.max(l, Math.min(spd[o], l + spd[o]));
+                        if (state[o] == V_DRIVE && !on("away")) l = Math.max(l, Math.min(spd[o], l + spd[o]));
                         else if (state[o] == V_DRIVE) {
                             float away = spd[o] * ((float) Math.cos(head[o]) * fx + (float) Math.sin(head[o]) * fy);
                             if (away > 0) l = Math.max(l, Math.min(away, l + away));
@@ -1415,7 +1426,7 @@ public final class Vehicles implements ActiveSet.Paged {
     static final boolean NOBOX = Boolean.getBoolean("zcs.noBox");
 
     private float boxGate(int v, int b, int e, int e2, float dB) {
-        if (e < 0 || NOBOX || !rulesOn) return Float.MAX_VALUE;
+        if (e < 0 || NOBOX || !on("box")) return Float.MAX_VALUE;
         int k = box(b);
         if (k < 0) return Float.MAX_VALUE;
         RoadGraph g = w.r.roads;
@@ -1461,7 +1472,7 @@ public final class Vehicles implements ActiveSet.Paged {
                 heldForPhase++;
                 return stop;
             }
-        } else if (held < 0 && !boxAcute[k]) return Float.MAX_VALUE;
+        } else if (held < 0 && (!boxAcute[k] || stuck[v] > 10)) return Float.MAX_VALUE; // (ten seconds at an acute box: in, whoever is there)
         int l2 = e2 >= 0 ? localEdge(g, b, e2) : -1;
         int m = li * 8 + l2 + 1;
         long conf = boxConflicts(k)[m];
@@ -1563,7 +1574,7 @@ public final class Vehicles implements ActiveSet.Paged {
                     int o = gList[j];
                     if (o == v || !onRoad(o)) continue;
                     Content.VType to = type(o);
-                    if (!rulesOn) {
+                    if (!on("depth")) {
                         // (the old rule: already overlapping, moving apart is allowed, closer isn't)
                         if (!boxesOverlap(px, py, h, hl, hw, x[o], y[o], head[o], to.length * 0.5f, to.width * 0.5f)) continue;
                         float d0 = (x[o] - x[v]) * (x[o] - x[v]) + (y[o] - y[v]) * (y[o] - y[v]);
@@ -1720,7 +1731,7 @@ public final class Vehicles implements ActiveSet.Paged {
                     float kerb = g.ehalf[e] + hw - 4;
                     float d0 = maxHalf + hl + 4, d1 = Math.min(len * 0.5f, 220);
                     // not in an acute junction's box (where another road's lanes run over this one's kerb)
-                    int bk = rulesOn ? box(m) : -1;
+                    int bk = on("box") ? box(m) : -1;
                     if (bk >= 0) d0 = Math.max(d0, boxRad[bk][k - g.adjStart[m]] + hl);
                     for (float d = d0; d <= d1; d += t.length + 5)
                         for (int side = -1; side <= 1; side += 2) {
@@ -1728,7 +1739,7 @@ public final class Vehicles implements ActiveSet.Paged {
                             float dx = sx - px, dy = sy - py, score = dx * dx + dy * dy;
                             if (score >= best) continue;
                             float h = side > 0 ? (float) Math.atan2(uy, ux) : (float) Math.atan2(-uy, -ux);
-                            if (!standable(sx, sy, h, hl, hw) || !freeAt(v, sx, sy, h, 2, near, nearN) || (rulesOn && inOtherLane(sx, sy, hw, e))) continue;
+                            if (!standable(sx, sy, h, hl, hw) || !freeAt(v, sx, sy, h, 2, near, nearN) || (on("lane") && inOtherLane(sx, sy, hw, e))) continue;
                             best = score;
                             found = true;
                             slotX[v] = sx;

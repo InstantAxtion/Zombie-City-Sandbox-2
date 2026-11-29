@@ -143,6 +143,39 @@ public final class ScaleProbe {
             System.out.printf("vehicles driving but standing over 20 s: %.1f%% of %d samples; dead %d, people %d%n", 100.0 * vehStuck / Math.max(1, vehSeen), vehSeen, w.totalZombies(), w.livingCivilians());
             w.shutdown();
         }
+        if (what.equals("worstroute")) {
+            // the test's pairs on the test's country: the worst two-level route against plain A*, and how they differ
+            Nation n = NationGen.generate(28672, RegionGen.COAST, 3, 2);
+            RoadGraph g = n.roads;
+            Rng r = new Rng(11);
+            int k = 0, wa = -1, wb = -1;
+            double worst = 0;
+            while (k < 25) {
+                int x = r.nextInt(g.nodeCount), y = r.nextInt(g.nodeCount);
+                float dx = g.nx[x] - g.nx[y], dy = g.ny[x] - g.ny[y];
+                if (dx * dx + dy * dy < g.shortTrip * g.shortTrip) continue;
+                double q = g.routeCost(g.route2(x, y)) / g.routeCost(g.astar(x, y));
+                if (q > worst) { worst = q; wa = x; wb = y; }
+                k++;
+            }
+            int[] p1 = g.astar(wa, wb), p2 = g.route2(wa, wb);
+            System.out.printf("worst %.4f: %d (%.0f, %.0f) -> %d (%.0f, %.0f), %.1f km; plain %d junctions, two-level %d%n", worst, wa, g.nx[wa], g.ny[wa], wb, g.nx[wb], g.ny[wb],
+                    Math.hypot(g.nx[wa] - g.nx[wb], g.ny[wa] - g.ny[wb]) / 4000, p1.length, p2.length);
+            for (int[] p : new int[][]{p1, p2}) {
+                StringBuilder sb = new StringBuilder();
+                int run = 0;
+                boolean l1 = false;
+                for (int i = 0; i + 1 < p.length; i++) {
+                    int e = g.edgeBetween(p[i], p[i + 1]);
+                    boolean on = g.l1Of[p[i]] >= 0 && g.l1Of[p[i + 1]] >= 0;
+                    if (i > 0 && on != l1) { sb.append(l1 ? "L" : "s").append(run).append(' '); run = 0; }
+                    l1 = on;
+                    run++;
+                }
+                sb.append(l1 ? "L" : "s").append(run);
+                System.out.println("   " + sb + "   cost " + g.routeCost(p));
+            }
+        }
         if (what.equals("rails")) {
             // ScaleProbe rails [size] [seed]: how near the railways come to each city's centre, and its stations
             Content c = Content.load(new FileInputStream("assets/content.ini"));

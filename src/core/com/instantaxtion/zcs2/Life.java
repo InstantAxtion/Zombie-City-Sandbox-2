@@ -698,7 +698,7 @@ public final class Life extends Module {
                 if (Rng.unit(w.seed ^ 0x9A4C3L, key, 17) >= dens) continue;
                 if (gone.contains(key)) continue;
                 float hh = side > 0 ? (float) Math.atan2(uy, ux) : (float) Math.atan2(-uy, -ux);
-                if (!standable(sx, sy, hh, hl, hw) || (w.veh.rulesOn && w.veh.inOtherLane(sx, sy, hw, e))) continue;
+                if (!standable(sx, sy, hh, hl, hw) || (w.veh.on("lane") && w.veh.inOtherLane(sx, sy, hw, e))) continue;
                 if (!room(sx, sy, hh, hl + 1, hw + 1)) continue;
                 if (sec.zIn[s] > 0 && w.sp.secZ[s] > 20) continue;
                 int v = take(ct, sx, sy, hh, K_PARKED);

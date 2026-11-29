@@ -1242,6 +1242,12 @@ public final class Tests {
                 System.out.printf("FAIL  %-34s %s%n", n, t);
                 StackTraceElement[] st = t.getStackTrace();
                 for (int k = 0; k < Math.min(Integer.getInteger("trace", 6), st.length); k++) System.out.println("        at " + st[k]);
+                // (a simulation worker's failure carries what really went wrong)
+                for (Throwable c = t.getCause(); c != null; c = c.getCause()) {
+                    System.out.println("      caused by " + c);
+                    StackTraceElement[] cs = c.getStackTrace();
+                    for (int k = 0; k < Math.min(Integer.getInteger("trace", 6), cs.length); k++) System.out.println("        at " + cs[k]);
+                }
             }
         }
         System.out.println(passed + " passed, " + failed + " failed");
@@ -1381,7 +1387,9 @@ public final class Tests {
                         "airReach", 9000f, "ambulanceReach", 3500f, "corridorWidth", 1500f};
                 // national only: today the code uses the type's own speed ([formation] speed, the destroyer's, the
                 // transport plane's), or has no such rule yet (tactical moves, evacuation per highway exit)
-                List<String> only = java.util.Arrays.asList("formationSpeed", "formationTactical", "warshipSpeed", "airliftSpeed", "evacPerHourPerExit", "airSpeed");
+                List<String> only = java.util.Arrays.asList("formationSpeed", "formationTactical", "warshipSpeed", "airliftSpeed", "evacPerHourPerExit", "airSpeed",
+                        // the airport waits for the reports, rescues by air, the survivor's needs, the sweeps on the last nests
+                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus");
                 java.util.Map<String, Float> was = new java.util.HashMap<String, Float>();
                 for (int k = 0; k < old.length; k += 2) was.put((String) old[k], (Float) old[k + 1]);
                 List<String> keys = content.nationalRuleKeys();

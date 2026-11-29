@@ -250,6 +250,12 @@ final class ServicesTests {
                 for (int k = 0; k < 20 * 300 && w.services.rescuedTotal == 0; k++) {
                     Tests.camOver(w, w.sec.cx(s), w.sec.cy(s));
                     w.step();
+                    if (System.getenv("DBG") != null && k % 200 == 0)
+                        for (Services.Rescue r : w.services.rescues) {
+                            int v = r.bus;
+                            System.out.printf("t %d phase %d bus state %d at %.0f px from the door spd %.1f stuck %.1f wait %.1f why %d aboard %d %s%n", k / 20, r.phase, w.veh.state[v],
+                                    Math.hypot(w.veh.x[v] - r.x, w.veh.y[v] - r.y), w.veh.spd[v], w.veh.stuck[v], w.veh.wait[v], w.veh.why[v], w.veh.crewN[v], w.veh.explain(v));
+                        }
                 }
                 check(w.services.rescuedTotal > 0, "nobody carried out");
                 check(Audit.ledger(w) == 0, "ledger " + Audit.ledger(w));
@@ -589,6 +595,17 @@ final class ServicesTests {
         for (int k = 0; k < 20 * 400 && j.done < j.need * 0.3f && !w.engineers.jobs.isEmpty(); k++) {
             Tests.camOver(w, q[0], q[1]);
             w.step();
+            if (System.getenv("DBG") != null && k % 400 == 0) {
+                Squads.Squad sq = j.squad >= 0 ? w.sq.get(j.squad) : null;
+                int v = sq != null ? sq.vehicle : -1;
+                System.out.printf("t %d squad %s mode %s order %s veh %d state %s at %.0f px spd %.1f stuck %.1f wait %.1f why %s route %s%n", k / 20, sq == null ? "-" : sq.alive, sq == null ? "" : sq.mode, sq == null ? "" : sq.order, v,
+                        v >= 0 ? w.veh.state[v] : -1, v >= 0 ? Math.hypot(w.veh.x[v] - q[0], w.veh.y[v] - q[1]) : 0, v >= 0 ? w.veh.spd[v] : 0, v >= 0 ? w.veh.stuck[v] : 0, v >= 0 ? w.veh.wait[v] : 0,
+                        v >= 0 ? w.veh.why[v] : -1, v >= 0 && w.veh.route[v] != null ? w.veh.ri[v] + "/" + w.veh.route[v].length : "-");
+                if (v >= 0) {
+                    int o = w.veh.whyO[v];
+                    System.out.println("   " + w.veh.explain(v) + (o >= 0 ? String.format(" | other %d %s state %d role %d spd %.1f why %d whyO %d", o, w.veh.type(o).id, w.veh.state[o], w.veh.role[o], w.veh.spd[o], w.veh.why[o], w.veh.whyO[o]) : ""));
+                }
+            }
         }
         check(j.done > 0, "no work on the base");
         Tools.paintZombies(w, q[0] + 40, q[1], 30, 30, -1);
