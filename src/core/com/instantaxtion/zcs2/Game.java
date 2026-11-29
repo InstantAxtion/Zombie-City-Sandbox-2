@@ -483,6 +483,7 @@ public final class Game {
         if (fullList) mainScroll.setMax(maxScroll);
         dir.clipOverlay(g);
         tut.frame(g, dt);
+        if (pickOpts != null) pickBox(g);
         if (askQ != null) askBox(g);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
         // a note belongs to what it was about: a new tool or a new step of the tutorial ends it
@@ -546,6 +547,85 @@ public final class Game {
         float bw = (pw - m * 3) / 2, by = py + ph - m - ui.dp(48);
         ui.button("ask:no", px + m, by, bw, ui.dp(48), "Cancel", false, 15);
         ui.bigButton("ask:yes", px + m * 2 + bw, by, bw, ui.dp(48), askYes, Ui.ACCENT);
+        modal(py, py + ph);
+    }
+
+    // ------------------------------------------------------------------ dropdowns: every choice of several values
+
+    /** What a dropdown does with the choice tapped. */
+    interface Pick {
+        void pick(int k);
+    }
+
+    /** The open dropdown (null for none): its title, choices, the current one and what a tap on one does. */
+    String pickTitle;
+    String[] pickOpts;
+    int pickCur, pickFirst;
+    private Pick pickCb;
+    private int pickRows = 1;
+
+    /** Opens a dropdown: every choice at once, the current one highlighted; one tap picks (ids "pk:0", "pk:1"...). */
+    void openPick(String title, String[] opts, int cur, Pick cb) {
+        pickTitle = title;
+        pickOpts = opts;
+        pickCur = cur;
+        pickCb = cb;
+        pickFirst = -1; // scrolled to show the current one when drawn
+    }
+
+    /** A tap while a dropdown is open: a choice, its arrows, or anything else (closes it). True when it took the tap. */
+    private boolean pickTap(String id) {
+        if (pickOpts == null) return false;
+        if (id.equals("pk:up")) pickFirst = Math.max(0, pickFirst - pickRows + 1);
+        else if (id.equals("pk:down")) pickFirst = Math.min(pickOpts.length - pickRows, pickFirst + pickRows - 1);
+        else if (id.startsWith("pk:") && !id.equals("pk:close")) {
+            int k = Integer.parseInt(id.substring(3));
+            Pick cb = pickCb;
+            pickOpts = null;
+            if (k >= 0 && cb != null) cb.pick(k);
+        } else pickOpts = null;
+        return true;
+    }
+
+    private void pickBox(Gfx g) {
+        int W = g.width(), H = g.height();
+        g.color(0xA0000000);
+        g.fillRect(0, 0, W, H);
+        ui.area("pk:close", 0, 0, W, H);
+        float m = ui.dp(16), pw = Math.min(W - m * 2, ui.dp(360)), rh = ui.dp(48), th = ui.dp(46);
+        int n = pickOpts.length;
+        int fit = Math.max(3, (int) ((H - m * 2 - th - ui.dp(8)) / rh));
+        boolean scrolls = n > fit;
+        pickRows = scrolls ? Math.max(1, fit - 2) : n;
+        if (pickFirst < 0) pickFirst = pickCur - pickRows / 2;
+        pickFirst = Math.max(0, Math.min(pickFirst, n - pickRows));
+        float ph = th + pickRows * rh + (scrolls ? rh * 2 : 0) + ui.dp(8);
+        float px = (W - pw) / 2, py = (H - ph) / 2;
+        ui.panel(px, py, pw, ph);
+        g.color(Ui.DIM);
+        float ts = ui.dp(Ui.M);
+        g.text(Ui.fit(g, pickTitle.toUpperCase(), pw - m * 2, ts, true), px + m, py + ui.dp(28), ts, Gfx.ALIGN_LEFT, true);
+        float y = py + th;
+        if (scrolls) {
+            if (pickFirst > 0) ui.button("pk:up", px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(6), "▲  More", false, 13);
+            y += rh;
+        }
+        for (int k = pickFirst; k < pickFirst + pickRows; k++) {
+            boolean cur = k == pickCur, down = ("pk:" + k).equals(ui.pressed);
+            g.color(cur ? 0xFF24426E : down ? 0xFF2C3746 : 0xFF222B36);
+            g.fillRoundRect(px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(4), ui.dp(8));
+            if (cur) {
+                g.color(Ui.ON);
+                g.fillRoundRect(px + ui.dp(8), y, ui.dp(4), rh - ui.dp(4), ui.dp(2));
+            }
+            float ls = ui.dp(Ui.L), ty = y + (rh - ui.dp(4)) / 2 + ls * 0.36f;
+            g.color(Ui.TEXT);
+            g.text(Ui.fit(g, pickOpts[k], pw - ui.dp(70), ls, cur), px + ui.dp(22), ty, ls, Gfx.ALIGN_LEFT, cur);
+            if (cur) g.text("✓", px + pw - ui.dp(28), ty, ls, Gfx.ALIGN_CENTER, true);
+            ui.area("pk:" + k, px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(4));
+            y += rh;
+        }
+        if (scrolls && pickFirst + pickRows < n) ui.button("pk:down", px + ui.dp(8), y, pw - ui.dp(16), rh - ui.dp(6), "▼  More", false, 13);
         modal(py, py + ph);
     }
 
@@ -914,8 +994,8 @@ public final class Game {
         ry += Math.min(dh, ui.dp(12) * 1.3f * 5) + ui.dp(12);
         // the map
         float bw = (rightW - ui.dp(16)) / 3;
-        ui.button("preset", rightX, ry, bw, ui.dp(40), Data.presetName(ngPreset), false, 13);
-        ui.button("size", rightX + bw + ui.dp(8), ry, bw, ui.dp(40), firstFit(g, bw, 11, ngSizeLabel(), ngSizeName(), ngNational > 0 ? "Test" : ngSizeName()), false, 13);
+        ui.dropdown("preset", rightX, ry, bw, ui.dp(40), Data.presetName(ngPreset));
+        ui.dropdown("size", rightX + bw + ui.dp(8), ry, bw, ui.dp(40), firstFit(g, bw, 11, ngSizeLabel(), ngSizeName(), ngNational > 0 ? "Test" : ngSizeName()));
         ui.button("seed", rightX + (bw + ui.dp(8)) * 2, ry, bw, ui.dp(40), "New map", false, 13);
         ry += ui.dp(46);
         // the start, and the challenge code tucked above it
@@ -977,7 +1057,7 @@ public final class Game {
             g.color(Ui.TEXT);
             g.text(Ui.fit(g, Rules.KEY_NAMES[k], cw - vw - ui.dp(10), ui.dp(Ui.M), false), cx, cy + rh / 2 + ui.dp(5), ui.dp(Ui.M), Gfx.ALIGN_LEFT, false);
             boolean changed = v[k] != Rules.DEFAULTS[k];
-            ui.button("rule:" + k, cx + cw - vw, cy, vw, rh, Rules.CHOICES[k][v[k]] + "  ▸", changed, 13);
+            ui.dropdown("rule:" + k, cx + cw - vw, cy, vw, rh, Rules.CHOICES[k][v[k]], changed);
         }
         float by = y + ph - ui.dp(54), bw = (pw - ui.dp(16) * 2 - ui.dp(10)) / 2;
         ui.button("rules:reset", x + ui.dp(16), by, bw, ui.dp(42), "Back to normal", false, 13);
@@ -1535,7 +1615,7 @@ public final class Game {
             if (w.playerEnt >= 0) cam.follow = w.playerEnt;
             screen = S_PLAY;
             paused = false;
-            speedIdx = 0;
+            speedIdx = replay != null || tut.active ? 0 : lastSpeed();
             tool = replay != null ? "look" : defaultTool();
             ended = w.ended;
             closeInspector();
@@ -2108,7 +2188,7 @@ public final class Game {
         float sx = W - m - spw - ui.dp(6) - sw;
         ui.button("playpause", sx, by, sw, bh, "", paused);
         Icons.draw(g, paused ? "play" : "pause", sx + sw / 2, by + bh / 2, ui.dp(16), Ui.TEXT);
-        ui.button("speed", sx + sw + ui.dp(6), by, spw, bh, speedLabel(), w.strategic, 13);
+        ui.dropdown("speed", sx + sw + ui.dp(6), by, spw, bh, speedLabel(), w.strategic);
         // the time, the weather (named), the alert level
         float x = m + bh + ui.dp(10);
         float cy1 = by + ui.dp(17), cy2 = by + ui.dp(34);
@@ -3954,12 +4034,12 @@ public final class Game {
                 {"set:names", "Place names", "?" + s.names},
                 {"set:unitnames", "Unit names", "?" + s.unitNames},
                 {"set:shake", "Screen shake", "?" + s.shake},
-                {"set:effects", "Effects", new String[]{"Low", "Normal", "High"}[s.effects]},
+                {"set:effects", "Effects", Settings.EFFECT_NAMES[s.effects]},
                 {"#", "On the screen"},
                 {"set:radio", "Radio messages", "?" + s.radio},
                 {"set:autoslow", "Slow down when big things happen", Settings.AUTOSLOW_NAMES[s.autoSlow]},
                 {"set:minimap", "Minimap", "?" + s.minimap},
-                {"set:fps", "Frame rate", s.fpsCap == 30 ? "30 (saver)" : "60"},
+                {"set:fps", "Frame rate", Settings.FPS_NAMES[s.fpsCap == 30 ? 0 : 1]},
                 {"set:autodetail", "Lower detail on slow phones", "?" + s.autoDetail},
                 {"set:debug", "Show frame rate", "?" + s.debug},
                 {"#", "Help"},
@@ -4006,6 +4086,7 @@ public final class Game {
             g.color(Ui.TEXT);
             g.text(Ui.fit(g, r[1], colW - ui.dp(150), ui.dp(Ui.L - 1), false), x + ui.dp(12), y + (rh - ui.dp(4)) / 2 + ui.dp(5), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, false);
             if (r[2].startsWith("?")) ui.toggle(r[0], x, y, colW - ui.dp(10), rh - ui.dp(4), r[2].equals("?true"));
+            else if (r[0].startsWith("set:")) ui.dropdown(r[0], x + colW - ui.dp(136), y + ui.dp(5), ui.dp(128), rh - ui.dp(14), r[2]);
             else ui.button(r[0], x + colW - ui.dp(128), y + ui.dp(5), ui.dp(120), rh - ui.dp(14), r[2], false, 13);
             y += rh;
         }
@@ -5029,6 +5110,7 @@ public final class Game {
     void onButton(String id) {
         pf.playSound("click", 0.4f, 0); // (the mixer applies the sound setting)
         if (id.length() == 0) return;
+        if (askQ == null && pickTap(id)) return;
         if (askQ != null) {
             // a question is open: only its two answers do anything
             String act = askAct;
@@ -5061,10 +5143,18 @@ public final class Game {
             case "replays": back = screen; screen = S_REPLAYS; resetScroll(); return;
             case "editor": dir.openEditor(); return;
             case "role": {
-                int[] rs = rolesFor(chosenScenario());
+                final int[] rs = rolesFor(chosenScenario());
                 int cur = chosenRole(), idx = 0;
-                for (int i = 0; i < rs.length; i++) if (rs[i] == cur) idx = i;
-                ngRole = rs[(idx + 1) % rs.length];
+                String[] names = new String[rs.length];
+                for (int i = 0; i < rs.length; i++) {
+                    if (rs[i] == cur) idx = i;
+                    names[i] = Roles.NAMES[rs[i]];
+                }
+                openPick("Play as", names, idx, new Pick() {
+                    public void pick(int k) {
+                        ngRole = rs[k];
+                    }
+                });
                 return;
             }
             case "code":
@@ -5163,17 +5253,53 @@ public final class Game {
                 resetScroll();
                 return;
             case "start": start(); return;
-            case "preset": ngPreset = (ngPreset + 1) % Data.presetCount(); return;
-            case "size":
-                if (ngNational > 0) ngNational = 0;
-                else do ngSize = (ngSize + 1) % Nation.SIZES.length; while (!sizeOffered(ngSize));
+            case "preset": {
+                String[] names = new String[Data.presetCount()];
+                for (int k = 0; k < names.length; k++) names[k] = Data.presetName(k);
+                openPick("Map type", names, ngPreset, new Pick() {
+                    public void pick(int k) {
+                        ngPreset = k;
+                    }
+                });
                 return;
+            }
+            case "size": {
+                final java.util.ArrayList<Integer> idx = new java.util.ArrayList<Integer>();
+                java.util.ArrayList<String> names = new java.util.ArrayList<String>();
+                int cur = -1;
+                for (int k = 0; k < Nation.SIZES.length; k++) {
+                    if (!sizeOffered(k)) continue;
+                    if (k == ngSize && ngNational <= 0) cur = idx.size();
+                    idx.add(k);
+                    names.add(Nation.SIZE_NAMES[k] + " " + Math.round(Nation.SIZES[k] / Nation.KM) + " km");
+                }
+                openPick("Map size", names.toArray(new String[0]), cur, new Pick() {
+                    public void pick(int k) {
+                        ngNational = 0;
+                        ngSize = idx.get(k);
+                    }
+                });
+                return;
+            }
             case "seed": ngSeed = (ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
             case "pause": screen = S_PAUSE; pauseMore = false; topInfo = false; return;
             case "playpause": paused = !paused; return;
             case "topinfo": topInfo = !topInfo; return;
             case "pmore": pauseMore = !pauseMore; return;
-            case "speed": skipping = false; speedIdx = speedIdx >= maxSpeedIdx() ? 0 : speedIdx + 1; paused = false; achieved = 0; return;
+            case "speed": {
+                String[] names = new String[maxSpeedIdx() + 1];
+                for (int k = 0; k < names.length; k++) names[k] = speedName(k);
+                openPick("Game speed", names, speedIdx, new Pick() {
+                    public void pick(int k) {
+                        skipping = false;
+                        speedIdx = k;
+                        paused = false;
+                        achieved = 0;
+                        pf.setPref("lastSpeed", "" + k);
+                    }
+                });
+                return;
+            }
             case "skip":
                 if (skipping) {
                     skipping = false;
@@ -5428,11 +5554,15 @@ public final class Game {
         } else if (id.startsWith("fp:")) fpMode = Integer.parseInt(id.substring(3));
         else if (id.startsWith("vo:")) vehMode = Integer.parseInt(id.substring(3));
         else if (id.startsWith("rule:")) {
-            int k = Integer.parseInt(id.substring(5));
-            int[] cur = screen == S_NEW || w == null ? ngRules : w.rules.v;
-            int nv = (cur[k] + 1) % Rules.CHOICES[k].length;
-            if (screen == S_NEW || w == null) ngRules[k] = nv;
-            else Actions.rule(w, k, nv);
+            final int k = Integer.parseInt(id.substring(5));
+            final boolean setup = screen == S_NEW || w == null;
+            int[] cur = setup ? ngRules : w.rules.v;
+            openPick(Rules.KEY_NAMES[k], Rules.CHOICES[k], cur[k], new Pick() {
+                public void pick(int nv) {
+                    if (setup) ngRules[k] = nv;
+                    else if (w != null) Actions.rule(w, k, nv);
+                }
+            });
         }
         else if (id.startsWith("send:")) sendTemplate = id.substring(5);
         else if (id.startsWith("ov:")) view.overlay = Integer.parseInt(id.substring(3));
@@ -5512,18 +5642,45 @@ public final class Game {
         }
     }
 
+    /** A Settings row of several values: a dropdown of them all, and the choice saved and applied at once. */
+    private void settingPick(final String k, String title, String[] names, int cur) {
+        openPick(title, names, cur, new Pick() {
+            public void pick(int v) {
+                setValue(k, v);
+                settings.save(pf);
+                applySettings();
+            }
+        });
+    }
+
+    /** Sets a Settings row of several values to its v-th choice (as listed in its dropdown). */
+    void setValue(String k, int v) {
+        Settings s = settings;
+        switch (k) {
+            case "sound": s.sound = v * 20; break;
+            case "music": s.music = v * 25; break;
+            case "autoslow": s.autoSlow = v; break;
+            case "effects": s.effects = v; break;
+            case "fps": s.fpsCap = v == 0 ? 30 : 60; break;
+            case "ui": s.uiSize = v; break;
+            case "threads": s.threads = v; break;
+            case "max": s.maxIndividuals = Settings.MAX_OPTIONS[v]; break;
+            default:
+        }
+    }
+
     void setting(String k) {
         Settings s = settings;
         switch (k) {
-            case "sound": s.sound = (s.sound + 20) % 120; break;
-            case "music": s.music = (s.music + 25) % 125; break;
+            case "sound": settingPick(k, "Sound effects", new String[]{"Off", "20%", "40%", "60%", "80%", "100%"}, s.sound / 20); return;
+            case "music": settingPick(k, "Music", new String[]{"Off", "25%", "50%", "75%", "100%"}, s.music / 25); return;
             case "lean3d": s.lean3d = !s.lean3d; break;
             case "realistic": s.realistic = !s.realistic; break;
             case "blood": s.blood = !s.blood; break;
             case "health": s.healthBars = !s.healthBars; break;
             case "names": s.names = !s.names; break;
             case "radio": s.radio = !s.radio; break;
-            case "autoslow": s.autoSlow = (s.autoSlow + 2) % 3; break;
+            case "autoslow": settingPick(k, "Slow down when big things happen", Settings.AUTOSLOW_NAMES, s.autoSlow); return;
             case "minimap": s.minimap = !s.minimap; break;
             case "vibrate":
                 s.vibrate = !s.vibrate;
@@ -5534,8 +5691,8 @@ public final class Game {
             case "unitnames": s.unitNames = !s.unitNames; break;
             case "cb": s.colourBlind = !s.colourBlind; break;
             case "shake": s.shake = !s.shake; break;
-            case "effects": s.effects = (s.effects + 1) % 3; break;
-            case "fps": s.fpsCap = s.fpsCap == 30 ? 60 : 30; break;
+            case "effects": settingPick(k, "Effects", Settings.EFFECT_NAMES, s.effects); return;
+            case "fps": settingPick(k, "Frame rate", Settings.FPS_NAMES, s.fpsCap == 30 ? 0 : 1); return;
             case "autodetail":
                 s.autoDetail = !s.autoDetail;
                 if (!s.autoDetail) watch.level = 0; // (the player's own detail back)
@@ -5548,14 +5705,18 @@ public final class Game {
                 if (s.gpu) pf.setPref("gpuFailed", "false"); // let it try again
                 toast("Takes effect when the game next starts");
                 break;
-            case "ui": s.uiSize = (s.uiSize + 1) % Settings.SIZE_NAMES.length; break;
+            case "ui": settingPick(k, "Text and button size", Settings.SIZE_NAMES, s.uiSize); return;
             case "motion": s.reduceMotion = !s.reduceMotion; break;
-            case "threads": s.threads = (s.threads + 1) % 5; break;
+            case "threads": settingPick(k, "CPU cores", new String[]{"Auto (" + s.simThreads() + ")", "1", "2", "3", "4"}, s.threads); return;
             case "max": {
                 int idx = 0;
-                for (int i = 0; i < Settings.MAX_OPTIONS.length; i++) if (Settings.MAX_OPTIONS[i] == s.maxIndividuals) idx = i;
-                s.maxIndividuals = Settings.MAX_OPTIONS[(idx + 1) % Settings.MAX_OPTIONS.length];
-                break;
+                String[] names = new String[Settings.MAX_OPTIONS.length];
+                for (int i = 0; i < Settings.MAX_OPTIONS.length; i++) {
+                    if (Settings.MAX_OPTIONS[i] == s.maxIndividuals) idx = i;
+                    names[i] = WorldView.fmt(Settings.MAX_OPTIONS[i]);
+                }
+                settingPick(k, "People shown up close", names, idx);
+                return;
             }
             default:
         }
@@ -5926,6 +6087,23 @@ public final class Game {
         return hr + (hr == 1 ? " hour a second" : " hours a second");
     }
 
+    /** The speed picked last (kept between games), up to 8x: a new game doesn't start at a day a second. */
+    int lastSpeed() {
+        try {
+            return Math.max(0, Math.min(3, Integer.parseInt(pf.pref("lastSpeed", "0"))));
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** A speed's name in its dropdown: "4x", or game time a second for the fast ones. */
+    static String speedName(int k) {
+        int v = SPEEDS[k];
+        if (v < 60) return v + "x" + (v == 1 ? " (normal)" : "");
+        if (v >= 1440) return "1 day a second";
+        return v / 60 + (v == 60 ? " hour" : " hours") + " a second";
+    }
+
     String speedLabel() {
         if (skipping) return achieved > 0 ? "~" + Math.round(achieved) + "x" : "Skip";
         String name = SPEED_NAMES[speedIdx];
@@ -6010,6 +6188,10 @@ public final class Game {
         }
         if (askQ != null) {
             askQ = null;
+            return true;
+        }
+        if (pickOpts != null) {
+            pickOpts = null;
             return true;
         }
         if (rulesSheet) {

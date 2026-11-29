@@ -199,14 +199,17 @@ public final class UiShot {
             game.touch(Game.UP, 0, mp[0] - 40, mp[1] + 30);
         }
         tap("ed:z");
-        tap("ed:h");
-        tap("ed:role");
+        frames(2);
+        shot("d04b-editor-dropdown");
+        tapPick(2);
+        choose("ed:h", 1);
+        choose("ed:role", 1);
         frames(2);
         shot("d05-editor");
         // the campaign goal is on a tab of its own
         tap("ed:tab:3");
         frames(1);
-        tap("ed:goal");
+        choose("ed:goal", 1);
         frames(2);
         shot("d05b-editor-goals");
         tap("ed:tab:0");
@@ -1160,9 +1163,8 @@ public final class UiShot {
         frames(1);
         tap("rules");
         frames(1);
-        tap("rule:0");
-        tap("rule:6");
-        tap("rule:6");
+        choose("rule:0", 1);
+        choose("rule:6", 2);
         frames(1);
         shot("t01-rules-new-game");
         tap("rules:close");
@@ -1435,6 +1437,24 @@ public final class UiShot {
             game.frame(g, 1 / 30f);
             last = img;
         }
+    }
+
+    /** Opens a dropdown and picks its k-th choice, as a finger would. */
+    static void choose(String id, int k) {
+        tap(id);
+        frames(1);
+        tapPick(k);
+    }
+
+    /** Picks the k-th choice of the open dropdown (scrolling it when it isn't in view). */
+    static void tapPick(int k) {
+        float[] p = game.ui.find("pk:" + k);
+        if (p == null) game.onButton("pk:" + k);
+        else {
+            game.touch(Game.DOWN, 0, p[0], p[1]);
+            game.touch(Game.UP, 0, p[0], p[1]);
+        }
+        frames(1);
     }
 
     static void tap(String id) {

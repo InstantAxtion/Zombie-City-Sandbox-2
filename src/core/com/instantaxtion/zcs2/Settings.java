@@ -35,6 +35,8 @@ public final class Settings {
     /** Fewer moving things: no screen shake, no drifting menu map, no pulsing rings. */
     public boolean reduceMotion = false;
     public static final String[] SIZE_NAMES = {"Small", "Normal", "Large", "Largest"};
+    public static final String[] EFFECT_NAMES = {"Low", "Normal", "High"};
+    public static final String[] FPS_NAMES = {"30 (saver)", "60"};
     public static final String[] AUTOSLOW_NAMES = {"Never", "Biggest only", "All events"};
 
     /** Does fast-forward stop for this kind of alert (Records.A_*)? */

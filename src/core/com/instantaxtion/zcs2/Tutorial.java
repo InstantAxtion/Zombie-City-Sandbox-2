@@ -215,7 +215,7 @@ final class Tutorial {
                 if (!tool.equals("strike")) return "Pick the Strike tool.";
                 if (!g0.aimShown()) return "Tap where it should land.";
                 return "The ring shows where it will hit. Tap Fire, or Cancel.";
-            case FAST: return "Tap the speed button (top right) until it says 1h/s: one hour every second.";
+            case FAST: return "Tap the speed button (top right) and pick 1 hour a second.";
             case SLOW: return "When something big happens, the game slows down by itself so you can look.";
             case LAYERS: return !tool.equals("map") ? "Pick the Map tool." : "Pick a layer, like Infection or Power, to colour the map. The first button zooms out to the whole country and back.";
             case ROLES: return rolePicked >= 0 ? Roles.NAMES[rolePicked] + ": " + Roles.DESC[rolePicked] + " Pick it in Custom game."
