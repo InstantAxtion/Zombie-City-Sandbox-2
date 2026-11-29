@@ -1121,117 +1121,256 @@ public final class Game {
         return h * 2 + gap + ui.dp(8);
     }
 
+    /** The Custom game screen's step: 0 the map, 1 the start, 2 who you play (a base: where and what for), 3 the rules and difficulty, 4 go. */
+    int ngStep;
+    static final String[] STEPS = {"Map", "Start", "Role", "Rules", "Go"};
+    static final String[] STEP_TITLES = {"Choose the map", "Choose how it starts", "Choose who you play", "Rules and difficulty", "Ready to go"};
+
+    /** The step's name: a base's third step is the base itself. */
+    private String stepName(int k, boolean base) {
+        return base && k == 2 ? "Base" : STEPS[k];
+    }
+
+    private String stepTitle(int k, boolean base) {
+        return base && k == 2 ? "Choose your base" : base && k == 3 ? "Difficulty" : STEP_TITLES[k];
+    }
+
+    /** The row of steps across the top: each tappable, the one open filled, those before it ticked. Returns its height. */
+    private float stepper(Gfx g, float x, float y, float wdt, boolean base) {
+        float gap = ui.dp(4), h = ui.dp(40), cw = (wdt - gap * 4) / 5;
+        String[] labels = new String[5];
+        for (int k = 0; k < 5; k++) labels[k] = (k + 1) + " " + stepName(k, base);
+        boolean numbers = false;
+        for (String l : labels) if (g.textWidth(l, ui.dp(Ui.S), true) > cw - ui.dp(8)) numbers = true;
+        for (int k = 0; k < 5; k++) {
+            boolean on = k == ngStep;
+            String l = numbers ? (k < ngStep ? "✓" : "" + (k + 1)) : (k < ngStep ? "✓ " + stepName(k, base) : labels[k]);
+            ui.button("ngstep:" + k, x + k * (cw + gap), y, cw, h, l, on, Ui.S + 0.5f);
+            if (k < ngStep && !on) {
+                g.color(0xFF4FB061);
+                g.fillRect(x + k * (cw + gap) + ui.dp(6), y + h - ui.dp(3), cw - ui.dp(12), ui.dp(2));
+            }
+        }
+        return h;
+    }
+
+    /** One line of the Go step's summary: what, the choice, and a tap goes back to its step. */
+    private float summaryRow(Gfx g, int step, String what, String value, float x, float y, float wdt) {
+        float h = ui.dp(50);
+        boolean down = ("ngstep:" + step).equals(ui.pressed);
+        g.color(down ? 0xFF2C3746 : 0xFF1A222C);
+        g.fillRoundRect(x, y, wdt, h - ui.dp(6), ui.dp(8));
+        g.color(Ui.DIM);
+        g.text(what, x + ui.dp(12), y + ui.dp(17), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+        g.color(Ui.TEXT);
+        g.text(Ui.fit(g, value, wdt - ui.dp(80), ui.dp(Ui.L - 1), true), x + ui.dp(12), y + ui.dp(36), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, true);
+        g.color(0xFF8FB8FF);
+        g.text("Change", x + wdt - ui.dp(12), y + (h - ui.dp(6)) / 2 + ui.dp(4), ui.dp(Ui.M), Gfx.ALIGN_RIGHT, true);
+        ui.area("ngstep:" + step, x, y, wdt, h - ui.dp(6));
+        return h;
+    }
+
     private void newGame(Gfx g) {
         int W = g.width(), H = g.height();
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, H);
-        float m = ui.dp(14), y;
+        float m = ui.dp(14);
         boolean land = W > H * 1.15f;
-        // portrait: one column. Sideways: the list, then the choices, then the map
-        float colW = land ? W * 0.38f - m * 1.5f : W - m * 2;
-        float rightX = land ? W * 0.38f + m * 0.5f : m;
-        float rightW = land ? W * 0.31f - m : W - m * 2;
-        ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
-        ui.title("Custom game", m + ui.dp(84), ui.dp(35));
-        y = ui.dp(56);
-        float tabsH = modeTabs(g, m, y, colW);
-        y += tabsH;
-        List<Content.Scenario> list = scenariosFor(ngMode);
-        if (ngScenario >= list.size()) ngScenario = 0;
-        // the list: a fixed area (so nothing below jumps between tabs), cards as tall as their text, scrolling
-        float listH = land ? H - y - m : ngMode == 3 ? Math.max(ui.dp(120), H * 0.17f) : Math.max(ui.dp(150), H * 0.3f);
-        float total = 0;
-        for (Content.Scenario s : list) total += ui.cardH(s.desc, colW) + ui.dp(6);
-        maxScroll = Math.max(0, total - listH);
-        mainScroll.setMax(maxScroll);
-        scrollArea(mainScroll, 0, y, land ? m + colW + ui.dp(8) : W, listH, false);
-        float off = mainScroll.pos;
-        g.save();
-        g.clip(0, y, land ? m + colW + ui.dp(8) : W, listH);
-        ui.clipHits(0, y, land ? m + colW + ui.dp(8) : W, listH);
-        float cy = y - off;
-        for (int i = 0; i < list.size(); i++) {
-            Content.Scenario s = list.get(i);
-            float ch = ui.cardH(s.desc, colW);
-            if (cy + ch >= y && cy <= y + listH) ui.card("scen:" + i, m, cy, colW, ch, s.name, s.desc, i == ngScenario);
-            cy += ch + ui.dp(6);
-        }
-        g.restore();
-        ui.unclipHits();
-        // a card half scrolled out of the list mustn't take taps outside it: the tabs above go on top again, and
-        // below the list nothing of it can be tapped
-        modeTabs(g, m, y - tabsH, colW);
-        ui.block(0, y + listH, land ? m + colW + ui.dp(8) : W, H - y - listH);
-        if (list.isEmpty()) {
-            g.color(Ui.DIM);
-            g.text("Nothing here yet: make one with \"Make your own\".", m + colW / 2, y + ui.dp(30), ui.dp(Ui.M), Gfx.ALIGN_CENTER, false);
-        }
-        if (maxScroll > 0) {
-            // a scroll bar
-            float th = listH * listH / (listH + maxScroll);
-            g.color(0x60FFFFFF);
-            g.fillRoundRect(m + colW + ui.dp(3), y + (listH - th) * off / maxScroll, ui.dp(3), th, ui.dp(1.5f));
-        }
-        float ry = land ? ui.dp(10) : y + listH + ui.dp(10);
-        // who you are: a row that opens the list of roles
         Content.Scenario sc = chosenScenario();
-        int role = chosenRole();
-        float rh = ui.dp(48);
         boolean baseMode = sc != null && "base".equals(sc.mode);
-        if (baseMode) ry = baseUi.options(g, sc, rightX, ry, rightW) + ui.dp(4);
-        else {
-        ui.button("rolesheet", rightX, ry, rightW, rh, "", false);
-        g.color(0xFF2A3644);
-        g.fillCircle(rightX + ui.dp(24), ry + rh / 2, ui.dp(15));
-        Icons.draw(g, roleIcon(role), rightX + ui.dp(24), ry + rh / 2, ui.dp(16), Ui.TEXT);
-        g.color(Ui.DIM);
-        g.text("Play as", rightX + ui.dp(48), ry + ui.dp(18), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+        if (ngStep < 0 || ngStep > 4) ngStep = 0;
+        // sideways: the steps at the left, the map's preview always at the right
+        float colW = land ? W * 0.52f - m * 1.5f : W - m * 2;
+        ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
         g.color(Ui.TEXT);
-        g.text(Ui.fit(g, Roles.NAMES[role], rightW - ui.dp(110), ui.dp(Ui.L), true), rightX + ui.dp(48), ry + ui.dp(37), ui.dp(Ui.L), Gfx.ALIGN_LEFT, true);
-        g.color(0xFF8FB8FF);
-        g.text("Change ▸", rightX + rightW - ui.dp(12), ry + rh / 2 + ui.dp(4), ui.dp(Ui.M), Gfx.ALIGN_RIGHT, true);
-        ry += rh;
-        float dh = Ui.lines(g, Roles.DESC[role], rightW, ui.dp(12)) * ui.dp(12) * 1.3f;
-        ui.wrap(Roles.DESC[role], rightX, ry + ui.dp(16), rightW, ui.dp(12), Ui.DIM, 5);
-        ry += Math.min(dh, ui.dp(12) * 1.3f * 5) + ui.dp(12);
-        }
-        // the map
-        float bw = (rightW - ui.dp(16)) / 3;
-        ui.dropdown("preset", rightX, ry, bw, ui.dp(40), Data.presetName(ngPreset));
-        ui.dropdown("size", rightX + bw + ui.dp(8), ry, bw, ui.dp(40), firstFit(g, bw, 11, ngSizeLabel(), ngSizeName(), ngNational > 0 ? "Test" : ngSizeName()));
-        ui.button("seed", rightX + (bw + ui.dp(8)) * 2, ry, bw, ui.dp(40), "New map", false, 13);
-        ry += ui.dp(46);
-        // difficulty: what your choices cost and how hard the zombies push
-        ui.button("stakes", rightX, ry, rightW, ui.dp(40), Ui.fit(g, "Difficulty: " + STAKES_CHOICES[ngStakes] + "  ▸", rightW - ui.dp(16), ui.dp(13), true), ngStakes != 2, 13);
-        ry += ui.dp(46);
-        // the start, and the challenge code tucked above it
-        float startH = ui.dp(52);
-        float startY = H - startH - ui.dp(12);
-        float codeY = startY - ui.dp(42);
-        float third = (rightW - ui.dp(16)) / 3;
-        ui.button("code", rightX, codeY, third, ui.dp(34), "Enter a code", false, 12);
-        ui.button("editor", rightX + third + ui.dp(8), codeY, third, ui.dp(34), firstFit(g, third, 11, "Make your own", "Editor"), false, 12);
-        ui.button("rules", rightX + (third + ui.dp(8)) * 2, codeY, third, ui.dp(34), ngRulesChanged() ? "Rules (changed)" : "Rules", ngRulesChanged(), 12);
-        String best = bestText(challengeCode());
-        g.color(best != null ? Ui.GOOD : 0xFF707A86);
-        g.text(Ui.fit(g, best != null ? best : "Code " + challengeCode(), rightW, ui.dp(Ui.S), false), rightX, codeY - ui.dp(6), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
-        ui.bigButton("start", rightX, startY, rightW, startH, sc == null ? "Start" : Ui.fit(g, "Start: " + sc.name, rightW - ui.dp(20), ui.dp(17), true), Ui.ACCENT);
-        // the preview: below the choices, or in its own column sideways
-        if (land) {
-            float px = rightX + rightW + m, pw = W - px - m;
-            float ps = Math.min(pw, H - ui.dp(20));
-            drawPreview(g, px + (pw - ps) / 2, (H - ps) / 2, ps);
-            baseUi.preview(g, sc, px + (pw - ps) / 2, (H - ps) / 2, ps);
+        g.text(Ui.fit(g, "Custom game", colW - ui.dp(90), ui.dp(Ui.XL), true), m + ui.dp(84), ui.dp(35), ui.dp(Ui.XL), Gfx.ALIGN_LEFT, true);
+        float y = ui.dp(56);
+        y += stepper(g, m, y, colW, baseMode) + ui.dp(10);
+        g.color(Ui.ACCENT);
+        g.text(Ui.fit(g, stepTitle(ngStep, baseMode).toUpperCase(), colW, ui.dp(Ui.S + 0.5f), true), m, y + ui.dp(12), ui.dp(Ui.S + 0.5f), Gfx.ALIGN_LEFT, true);
+        y += ui.dp(22);
+        // the bottom: Back a step and Next, or Start on the last step
+        float bh = ui.dp(52), by = H - bh - ui.dp(12);
+        if (ngStep < 4) {
+            float pw2 = ngStep > 0 ? Math.min(ui.dp(110), colW * 0.3f) : 0;
+            if (ngStep > 0) ui.button("ngprev", m, by, pw2, bh, "◂ Back", false, 14);
+            float nx = m + (ngStep > 0 ? pw2 + ui.dp(8) : 0);
+            ui.bigButton("ngnext", nx, by, m + colW - nx, bh, Ui.fit(g, "Next: " + stepName(ngStep + 1, baseMode) + "  ▸", m + colW - nx - ui.dp(20), ui.dp(17), true), Ui.ON);
         } else {
-            float avail = codeY - ry - ui.dp(24);
-            float ps = Math.min(rightW, avail);
-            if (ps > ui.dp(60)) {
-                drawPreview(g, rightX + (rightW - ps) / 2, ry, ps);
-                baseUi.preview(g, sc, rightX + (rightW - ps) / 2, ry, ps);
+            float pw2 = Math.min(ui.dp(110), colW * 0.3f);
+            ui.button("ngprev", m, by, pw2, bh, "◂ Back", false, 14);
+            float nx = m + pw2 + ui.dp(8);
+            ui.bigButton("start", nx, by, m + colW - nx, bh, sc == null ? "Start" : Ui.fit(g, "Start: " + sc.name, m + colW - nx - ui.dp(20), ui.dp(17), true), Ui.ACCENT);
+        }
+        float bottom = by - ui.dp(10);
+        // where the preview goes: its own column sideways; in portrait under the step's choices on the steps it matters to
+        float py0 = -1, px0 = 0, ps = 0;
+        if (land) {
+            float px = m + colW + m, pw = W - px - m;
+            ps = Math.min(pw, H - ui.dp(20));
+            px0 = px + (pw - ps) / 2;
+            py0 = (H - ps) / 2;
+        }
+        float x = m;
+        switch (ngStep) {
+            case 0: {
+                float rh = ui.dp(46), lw = Math.min(ui.dp(110), colW * 0.32f);
+                rowLabel(g, "Country", x, y, rh, lw);
+                ui.dropdown("preset", x + lw, y, colW - lw, rh - ui.dp(6), Data.presetName(ngPreset));
+                y += rh;
+                rowLabel(g, "Size", x, y, rh, lw);
+                ui.dropdown("size", x + lw, y, colW - lw, rh - ui.dp(6), ngSizeLabel());
+                y += rh;
+                float hw = (colW - ui.dp(8)) / 2;
+                ui.button("seed", x, y, hw, ui.dp(40), "Another map", false, 13);
+                ui.button("code", x + hw + ui.dp(8), y, hw, ui.dp(40), "Enter a code", false, 13);
+                y += ui.dp(48);
+                String best = bestText(challengeCode());
+                g.color(best != null ? Ui.GOOD : 0xFF8A94A0);
+                g.text(Ui.fit(g, best != null ? best : "Challenge code " + challengeCode(), colW, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                y += ui.dp(20);
+                if (!land) {
+                    ps = Math.min(colW, bottom - y);
+                    px0 = x + (colW - ps) / 2;
+                    py0 = y;
+                }
+                break;
             }
+            case 1: {
+                float tabsH = modeTabs(g, x, y, colW);
+                y += tabsH;
+                List<Content.Scenario> list = scenariosFor(ngMode);
+                if (ngScenario >= list.size()) ngScenario = 0;
+                float listH = bottom - y;
+                float total = 0;
+                for (Content.Scenario s : list) total += ui.cardH(s.desc, colW) + ui.dp(6);
+                maxScroll = Math.max(0, total - listH);
+                mainScroll.setMax(maxScroll);
+                scrollArea(mainScroll, 0, y, x + colW + ui.dp(8), listH, false);
+                float off = mainScroll.pos;
+                g.save();
+                g.clip(0, y, x + colW + ui.dp(8), listH);
+                ui.clipHits(0, y, x + colW + ui.dp(8), listH);
+                float cy = y - off;
+                for (int i = 0; i < list.size(); i++) {
+                    Content.Scenario s = list.get(i);
+                    float ch = ui.cardH(s.desc, colW);
+                    if (cy + ch >= y && cy <= y + listH) ui.card("scen:" + i, x, cy, colW, ch, s.name, s.desc, i == ngScenario);
+                    cy += ch + ui.dp(6);
+                }
+                g.restore();
+                ui.unclipHits();
+                modeTabs(g, x, y - tabsH, colW);
+                if (list.isEmpty()) ui.wrap("Nothing here yet: make one with the editor (under Rules).", x, y + ui.dp(30), colW, ui.dp(Ui.M), Ui.DIM, 3);
+                if (maxScroll > 0) {
+                    float th = listH * listH / (listH + maxScroll);
+                    g.color(0x60FFFFFF);
+                    g.fillRoundRect(x + colW + ui.dp(3), y + (listH - th) * off / maxScroll, ui.dp(3), th, ui.dp(1.5f));
+                }
+                break;
+            }
+            case 2: {
+                if (baseMode) {
+                    y = baseUi.options(g, sc, x, y, colW) + ui.dp(6);
+                    // the place to pick on: as big as the room left (it was small on a phone)
+                    if (!land) {
+                        ps = Math.min(colW, bottom - y);
+                        px0 = x + (colW - ps) / 2;
+                        py0 = y;
+                    }
+                    break;
+                }
+                int[] rs = rolesFor(sc);
+                int cur = chosenRole();
+                float tw = colW - ui.dp(62);
+                float listH = bottom - y, total = 0;
+                for (int r : rs) total += ui.dp(30) + Ui.lines(g, Roles.DESC[r], tw, ui.dp(12)) * ui.dp(12) * 1.3f + ui.dp(10);
+                maxScroll = Math.max(0, total - listH);
+                mainScroll.setMax(maxScroll);
+                scrollArea(mainScroll, 0, y, x + colW + ui.dp(8), listH, false);
+                g.save();
+                g.clip(0, y, x + colW + ui.dp(8), listH);
+                ui.clipHits(0, y, x + colW + ui.dp(8), listH);
+                float yy = y - mainScroll.pos;
+                for (int r : rs) {
+                    float h = ui.dp(30) + Ui.lines(g, Roles.DESC[r], tw, ui.dp(12)) * ui.dp(12) * 1.3f + ui.dp(6);
+                    if (yy + h >= y && yy <= y + listH) {
+                        boolean on = r == cur;
+                        g.color(on ? 0xFF24426E : ("rolepick:" + r).equals(ui.pressed) ? 0xFF2C3746 : 0xFF202832);
+                        g.fillRoundRect(x, yy, colW, h, ui.dp(8));
+                        if (on) {
+                            g.color(Ui.ON);
+                            g.fillRoundRect(x, yy, ui.dp(4), h, ui.dp(2));
+                        }
+                        g.color(0xFF2E3A48);
+                        g.fillCircle(x + ui.dp(26), yy + ui.dp(22), ui.dp(14));
+                        Icons.draw(g, roleIcon(r), x + ui.dp(26), yy + ui.dp(22), ui.dp(15), on ? 0xFFFFFFFF : 0xFFC8D0DA);
+                        g.color(Ui.TEXT);
+                        g.text(Ui.fit(g, Roles.NAMES[r], tw, ui.dp(Ui.L - 1), true), x + ui.dp(50), yy + ui.dp(21), ui.dp(Ui.L - 1), Gfx.ALIGN_LEFT, true);
+                        ui.wrap(Roles.DESC[r], x + ui.dp(50), yy + ui.dp(38), tw, ui.dp(12), Ui.DIM, 6);
+                        ui.area("rolepick:" + r, x, yy, colW, h);
+                    }
+                    yy += h + ui.dp(4);
+                }
+                g.restore();
+                ui.unclipHits();
+                break;
+            }
+            case 3: {
+                float rh = ui.dp(46), lw = Math.min(ui.dp(110), colW * 0.32f);
+                rowLabel(g, "Difficulty", x, y, rh, lw);
+                String desc;
+                if (baseMode) {
+                    ui.dropdown("bg:diff", x + lw, y, colW - lw, rh - ui.dp(6), BaseScreens.DIFFS[baseUi.diff], baseUi.diff != 1);
+                    desc = BaseScreens.DIFF_DESC[baseUi.diff];
+                } else {
+                    ui.dropdown("stakes", x + lw, y, colW - lw, rh - ui.dp(6), STAKES_CHOICES[ngStakes], ngStakes != 2);
+                    desc = ngStakes == 0 ? "No stakes: nothing costs anything and there is no way to lose." : Stakes.DIFF_DESC[ngStakes - 1];
+                }
+                y += rh;
+                y += ui.wrap(desc, x, y + ui.dp(12), colW, ui.dp(Ui.M), Ui.DIM, 5) + ui.dp(14);
+                rowLabel(g, "Rules", x, y, rh, lw);
+                ui.button("rules", x + lw, y, colW - lw, rh - ui.dp(6), ngRulesChanged() ? "Changed: see them" : "Normal: change them", ngRulesChanged(), 13);
+                y += rh;
+                y += ui.wrap("The rules set the dead's speed and infection, the forces' strength, the weather and the time of day.", x, y + ui.dp(12), colW, ui.dp(Ui.M), Ui.DIM, 4) + ui.dp(14);
+                ui.button("editor", x, y, colW, ui.dp(40), "Make your own scenario", false, 13);
+                break;
+            }
+            default: {
+                String role = baseMode ? "Base commander" : Roles.NAMES[chosenRole()];
+                y += summaryRow(g, 0, "Map", Data.presetName(ngPreset) + ", " + ngSizeLabel(), x, y, colW);
+                y += summaryRow(g, 1, "Start", sc == null ? "None" : sc.name, x, y, colW);
+                if (baseMode) {
+                    int goal = BaseScreens.GOALS[baseUi.goalIdx];
+                    y += summaryRow(g, 2, "Base", (sc.id.equals("base_any") ? Base.SITE_NAMES[baseUi.site] + ", " : "") + (goal == 0 ? "endless" : "survive " + goal + " waves"), x, y, colW);
+                    y += summaryRow(g, 3, "Difficulty", BaseScreens.DIFFS[baseUi.diff] + (ngRulesChanged() ? ", rules changed" : ""), x, y, colW);
+                } else {
+                    y += summaryRow(g, 2, "Play as", role, x, y, colW);
+                    y += summaryRow(g, 3, "Difficulty", STAKES_CHOICES[ngStakes] + (ngRulesChanged() ? ", rules changed" : ""), x, y, colW);
+                }
+                String best = bestText(challengeCode());
+                g.color(best != null ? Ui.GOOD : 0xFF8A94A0);
+                g.text(Ui.fit(g, best != null ? best : "Challenge code " + challengeCode(), colW, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                y += ui.dp(20);
+                if (!land) {
+                    ps = Math.min(colW, bottom - y);
+                    px0 = x + (colW - ps) / 2;
+                    py0 = y;
+                }
+            }
+        }
+        if (py0 >= 0 && ps > ui.dp(60)) {
+            drawPreview(g, px0, py0, ps);
+            baseUi.preview(g, sc, px0, py0, ps);
         }
         if (roleSheet) roleSheet(g, sc);
         if (rulesSheet) rulesSheet(g);
+    }
+
+    /** A row's label at the left, centred on a row of height rh. */
+    private void rowLabel(Gfx g, String s, float x, float y, float rh, float lw) {
+        g.color(Ui.TEXT);
+        g.text(Ui.fit(g, s, lw - ui.dp(8), ui.dp(Ui.M + 1), true), x, y + (rh - ui.dp(6)) / 2 + ui.dp(5), ui.dp(Ui.M + 1), Gfx.ALIGN_LEFT, true);
     }
 
     /**
@@ -1531,7 +1670,7 @@ public final class Game {
                     // the rules sheet's choices, as recorded inputs (a replay plays by the same rules)
                     for (int r = 0; r < Rules.KEYS; r++) Actions.rule(nw, r, ngRules[r]);
                     // stakes: what decisions cost and lead to (a recorded input, so a replay plays with them too)
-                    if (ngStakes > 0) Actions.stakes(nw, ngStakes - 1);
+                    if (ngStakes > 0 && (sc == null || !"base".equals(sc.mode))) Actions.stakes(nw, ngStakes - 1); // (a base has its own difficulty)
                     loadingText = "Putting everyone in place...";
                     startX = Setup.originX;
                     startY = Setup.originY;
@@ -3380,6 +3519,13 @@ public final class Game {
     private static final String PAUSE_MORE = ",radio,timelapse,savereplay,sharecode,players,shot,hideui,rules,";
 
     boolean reveal(String id) {
+        if (screen == S_NEW) {
+            int st = ngStepOf(id);
+            if (st < 0 || st == ngStep) return false;
+            ngStep = st;
+            resetScroll();
+            return true;
+        }
         if (screen == S_PAUSE && PAUSE_MORE.contains("," + id + ",")) {
             // an item behind More: open it, as a finger would
             if (pauseMore) return false;
@@ -3399,6 +3545,16 @@ public final class Game {
         else if (it[0] + it[1] > off + it[2]) off = it[0] + it[1] - it[2] + ui.dp(30);
         sc.set(off);
         return true;
+    }
+
+    /** The Custom game step a button is on (-1: on every step, or none). */
+    static int ngStepOf(String id) {
+        if (id.equals("preset") || id.equals("size") || id.equals("seed") || id.equals("code")) return 0;
+        if (id.startsWith("mode:") || id.startsWith("scen:")) return 1;
+        if (id.startsWith("rolepick:") || id.equals("rolesheet") || id.equals("bg:goal") || id.equals("bg:site") || id.startsWith("bs:") || id.equals("bpick")) return 2;
+        if (id.equals("stakes") || id.equals("rules") || id.equals("editor") || id.equals("bg:diff")) return 3;
+        if (id.equals("start")) return 4;
+        return -1;
     }
 
     private void toolButton(String t, float x, float y, float w2, float h) {
@@ -5788,7 +5944,7 @@ public final class Game {
             return;
         }
         switch (id) {
-            case "new": screen = S_NEW; resetScroll(); return;
+            case "new": screen = S_NEW; ngStep = 0; resetScroll(); return;
             case "play":
                 // quick start: the first sandbox, its own role, the map chosen last (or the default)
                 ngMode = 0;
@@ -5910,9 +6066,17 @@ public final class Game {
                 resetScroll();
                 return;
             case "start": start(); return;
-            case "stakes": ngStakes = (ngStakes + 1) % STAKES_CHOICES.length; toast(ngStakes == 0 ? "No stakes: nothing costs anything and there is no way to lose" : Stakes.DIFF_DESC[ngStakes - 1]); return;
+            case "stakes":
+                openPick("Difficulty", STAKES_CHOICES, ngStakes, new Pick() {
+                    public void pick(int k) {
+                        ngStakes = k;
+                    }
+                });
+                return;
+            case "ngnext": ngStep = Math.min(4, ngStep + 1); resetScroll(); return;
+            case "ngprev": ngStep = Math.max(0, ngStep - 1); resetScroll(); return;
             case "retry": paused = false; start(); return;
-            case "otherrole": autosave(); screen = S_NEW; roleSheet = true; resetScroll(); return;
+            case "otherrole": autosave(); screen = S_NEW; ngStep = 2; resetScroll(); return;
             case "scorecard": scoreOpen = !scoreOpen; return;
             case "preset": {
                 String[] names = new String[Data.presetCount()];
@@ -6207,7 +6371,10 @@ public final class Game {
         }
         if (dir.onButton(id)) return;
         if (baseUi.onButton(id)) return;
-        if (id.startsWith("mode:")) {
+        if (id.startsWith("ngstep:")) {
+            ngStep = Integer.parseInt(id.substring(7));
+            resetScroll();
+        } else if (id.startsWith("mode:")) {
             ngMode = Integer.parseInt(id.substring(5));
             ngScenario = 0;
             ngRole = -1;

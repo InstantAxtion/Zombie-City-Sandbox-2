@@ -349,7 +349,7 @@ public final class Stakes extends Module {
         laters();
         trustConsequences(dt);
         if (card == null && w.roles.role <= Roles.PRECINCT) cards();
-        else if (t - card.at > 180) decide(card.id, card.opts.length - 1, true);
+        else if (card != null && t - card.at > 180) decide(card.id, card.opts.length - 1, true);
         mission();
         if (w.day() > dayReported) dayReport();
     }
