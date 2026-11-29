@@ -3323,8 +3323,9 @@ public final class NationGen {
                 lastWet = i;
             }
         }
-        if (firstWet <= 0 || lastWet >= steps) return false;
-        float ta = (firstWet - 1) / (float) steps, tb = (lastWet + 1) / (float) steps;
+        if (firstWet < 0) return false;
+        // (a junction at the water's very edge: the pier starts from it)
+        float ta = Math.max(0, firstWet - 1) / (float) steps, tb = Math.min(steps, lastWet + 1) / (float) steps;
         int sa = roads.nset[a], sb = roads.nset[b];
         int pa = roads.addNode((ax + (bx - ax) * ta) * 16 + 8, (ay + (by - ay) * ta) * 16 + 8, sa);
         int pb = roads.addNode((ax + (bx - ax) * tb) * 16 + 8, (ay + (by - ay) * tb) * 16 + 8, sb);
