@@ -134,7 +134,7 @@ public final class Strategic {
     /** Has this sector got electric light? Bases and the prison run their own generators. */
     public boolean lit(int s) {
         int g = w.sec.grid[s];
-        if (g >= 0) return gridOn[g];
+        if (g >= 0) return gridOn[g] && w.infra.fed(w.sec.settlement[s]); // (and its power line up: national maps)
         int st = w.sec.settlement[s];
         return st >= 0 && (w.r.settlements.get(st).kind == Region.S_BASE || w.r.settlements.get(st).kind == Region.S_PRISON);
     }

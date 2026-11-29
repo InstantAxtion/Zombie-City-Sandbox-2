@@ -822,15 +822,16 @@ public final class Tests {
     static final long[] OLD_REGION = {7541346224121036853L, 5717814252102046637L, 1073831598034722776L, -5103872686852295160L,
             350794609727050026L, -194660480813946018L, -6916372190236208595L, 8371790037975010950L};
     static final int[] OLD_REGION_NAMES = {-432190659, -1698590290, 987147127, -170146497, 1805316018, -2130176824, -2143075508, -1708706981};
-    // (re-recorded in P10: downtown blocks of one, two and four lattice cells, towers round plazas)
-    static final long[] OLD_NATION = {5042255307011530386L, 8267388383151469706L, 6652278332439866455L, 5162018547629075945L};
+    // (re-recorded in P10: downtown blocks of one, two and four lattice cells, towers round plazas; again for the
+    // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs)
+    static final long[] OLD_NATION = {5003834949861473929L, -8283157119272403510L, -9021314963176643711L, 1231790509959262164L};
     static final int OLD_NAMES = 1579710398;
 
     static void dataMoved() throws Exception {
         check(java.util.Arrays.equals(Data.names("placePrefixes"), OLD_PRE), "place prefixes");
         check(java.util.Arrays.equals(Data.names("placeSuffixes"), OLD_SUF), "place suffixes (\"_\" is a space)");
         for (int k = 0; k < OLD_BNAMES.length; k++) check(Data.buildingName(k).equals(OLD_BNAMES[k]), "building " + k);
-        check(Data.presetCount() == 4, "presets: " + Data.presetCount());
+        check(Data.presetCount() >= 4, "presets: " + Data.presetCount()); // (the first four as they were; more on real-scale maps)
         for (int k = 0; k < 4; k++) check(Data.presetName(k).equals(OLD_PRESETS[k]) && Data.terrain(k) == k, "preset " + k);
         check(java.util.Arrays.equals(Data.outside("mobilise", null), new String[]{"infantry", "armour", "infantry", "artillery"}), "mobilisation");
         for (String o : new String[]{"lab", "crash", "prison", "festival", "port", "random", "state", "countryside", "edges", "none"})
@@ -884,13 +885,13 @@ public final class Tests {
         String ini = builtinIni();
         try {
             String mod = ini.replaceFirst("placePrefixes = [^\n]*", "placePrefixes = Zed, Quorn")
-                    + "\n[preset drycoast]\nindex = 4\nname = Dry Coast\nterrain = coast\nlevel = 0.24\nrelief = 0.4\nfeature = 1.2\nfeatureAt = 0.18\nfeatureCap = 0.2\nrivers = 1\nnaval = 1\n"
+                    + "\n[preset drycoast]\nindex = 9\nname = Dry Coast\nterrain = coast\nlevel = 0.24\nrelief = 0.4\nfeature = 1.2\nfeatureAt = 0.18\nfeatureCap = 0.2\nrivers = 1\nnaval = 1\n"
                     + "\n[origin mall]\nname = The fuel depot\nstart = facility\nfacility = fuel\nstreet = 40\n"
                     + "\n[origin biglab]\nname = A bigger lab leak\nstart = lab\n";
             Content mc = Content.load(new ByteArrayInputStream(mod.getBytes("UTF-8")));
             check(mc.rulesHash == content.rulesHash, "a data section changed the rules' fingerprint");
-            check(Data.presetCount() == 5 && Data.presetName(4).equals("Dry Coast"), "the mod's preset");
-            Region r = RegionGen.generate(768, 4, 5);
+            check(Data.presetCount() == 10 && Data.presetName(9).equals("Dry Coast"), "the mod's preset");
+            Region r = RegionGen.generate(768, 9, 5);
             check(r.settlements.get(0).name.startsWith("Zed") || r.settlements.get(0).name.contains("Zed") || r.settlements.get(0).name.contains("Quorn"), "the mod's names: " + r.settlements.get(0).name);
             check(r.checksum() != RegionGen.generate(768, 0, 5).checksum(), "the mod's preset made the coast");
             // an origin at a kind of facility, and one that reuses a built-in start
@@ -902,7 +903,7 @@ public final class Tests {
             sc.goal = "";
             sc.desc = "";
             sc.zombies = 100;
-            World w = Setup.newGame(mc, 768, 4, 6, sc, 1, Roles.GOD, 60000);
+            World w = Setup.newGame(mc, 768, 9, 6, sc, 1, Roles.GOD, 60000);
             w.sp.build(w.e);
             check(w.totalZombies() == 100, "the mod's origin put down " + w.totalZombies() + " of the dead");
             Region.Facility fuel = null;
@@ -910,7 +911,7 @@ public final class Tests {
             check(fuel == null || dist(Setup.originX, Setup.originY, fuel.x, fuel.y) < 50, "it didn't start at the fuel depot");
             w.shutdown();
             sc.origin = "biglab";
-            w = Setup.newGame(mc, 768, 4, 6, sc, 1, Roles.GOD, 60000);
+            w = Setup.newGame(mc, 768, 9, 6, sc, 1, Roles.GOD, 60000);
             Region.Facility lab = null;
             for (Region.Facility f : w.r.facilities) if (f.kind == Region.F_LAB && lab == null) lab = f;
             check(lab != null && dist(Setup.originX, Setup.originY, lab.x, lab.y) < 50, "the origin that reuses the lab start");
@@ -930,7 +931,7 @@ public final class Tests {
             // the built-in tables back in place for the other tests
             Content.load(new ByteArrayInputStream(ini.getBytes("UTF-8")));
         }
-        check(Data.presetCount() == 4, "the built-in presets weren't put back");
+        check(Data.presetCount() == 9, "the built-in presets weren't put back");
     }
     static void steps(World w, float seconds) {
         for (int k = 0; k < (int) (seconds * 20); k++) w.step();
@@ -2251,25 +2252,25 @@ public final class Tests {
                     frames(g, 2);
                     check(!g.dir.modOk && g.dir.modMsg.contains("line ") && g.dir.modMsg.contains("[unit odd]"), "the mistake: " + g.dir.modMsg);
                     check(!pf.exists("content.ini"), "a broken content.ini was kept");
-                    check(Data.presetCount() == 4, "checking it put its data in use");
+                    check(Data.presetCount() == 9, "checking it put its data in use");
                     // a good one with a new preset: kept, and in use at once (no game open)
-                    String mod = ini + "\n[preset dry]\nindex = 4\nname = Dry Coast\nterrain = coast\nlevel = 0.24\nrelief = 0.4\nfeature = 1.2\nfeatureAt = 0.18\nfeatureCap = 0.2\nnaval = 1\n";
+                    String mod = ini + "\n[preset dry]\nindex = 9\nname = Dry Coast\nterrain = coast\nlevel = 0.24\nrelief = 0.4\nfeature = 1.2\nfeatureAt = 0.18\nfeatureCap = 0.2\nnaval = 1\n";
                     pf.files.add(new String[]{"mine.ini", mod});
                     g.dir.onButton("mod:import");
                     frames(g, 2);
                     check(g.dir.modOk && pf.exists("content.ini") && g.customContent, "not imported: " + g.dir.modMsg);
-                    check(Data.presetCount() == 5, "its preset isn't in use");
+                    check(Data.presetCount() == 10, "its preset isn't in use");
                     // shared as it is
                     g.dir.onButton("mod:share");
                     check(mod.equals(pf.sharedText) && "content.ini".equals(pf.sharedName), "shared something else");
                     // the next start reads it; a mod without the data sections keeps the built-in ones
                     Game g2 = new Game(pf);
-                    check(g2.customContent && Data.presetCount() == 5, "the next start didn't use it");
+                    check(g2.customContent && Data.presetCount() == 10, "the next start didn't use it");
                     java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, "content.ini"));
                     o.write(ini.replaceAll("(?s)# =+ data.*", "").getBytes("UTF-8"));
                     o.close();
                     Game g3 = new Game(pf);
-                    check(g3.customContent && Data.presetCount() == 4 && Data.names("first").length > 10, "a mod without data sections");
+                    check(g3.customContent && Data.presetCount() == 9 && Data.names("first").length > 10, "a mod without data sections");
                     // a damaged one at start: the built-in content, and Settings says why
                     o = new java.io.FileOutputStream(new java.io.File(dir, "content.ini"));
                     o.write("[weapon x]\nrange = far\n".getBytes("UTF-8"));
@@ -4507,6 +4508,16 @@ public final class Tests {
             public void run() {
                 for (int p = 0; p < Data.presetCount(); p++) {
                     Nation n = p == RegionGen.COAST ? country() : NationGen.generate(20480, p, 10 + p, 2);
+                    // no road crosses open sea: a ferry does
+                    for (int e = 0; e < n.roads.edgeCount; e++) {
+                        float ax = n.roads.nx[n.roads.ea[e]] / 16, ay = n.roads.ny[n.roads.ea[e]] / 16, bx = n.roads.nx[n.roads.eb[e]] / 16, by = n.roads.ny[n.roads.eb[e]] / 16;
+                        int steps = Math.max(1, (int) (Math.hypot(bx - ax, by - ay) / 8)), wet = 0, run = 0;
+                        for (int i = 0; i <= steps; i++) {
+                            run = Nation.wet(n.coverAt((int) (ax + (bx - ax) * i / steps), (int) (ay + (by - ay) * i / steps))) ? run + 1 : 0;
+                            wet = Math.max(wet, run);
+                        }
+                        check(wet * 8 <= 4 * 1024, Data.presetName(p) + ": a road bridges " + wet * 8 + " tiles of open water");
+                    }
                     RoadGraph g = n.roads;
                     boolean[] seen = new boolean[g.nodeCount];
                     int[] q = new int[g.nodeCount];
@@ -4522,6 +4533,12 @@ public final class Tests {
                                 q[t++] = b;
                             }
                         }
+                        for (int[] f : n.ferries) // or by ferry, to an island
+                            for (int k = 0; k < 2; k++)
+                                if (f[k] == a && !seen[f[1 - k]]) {
+                                    seen[f[1 - k]] = true;
+                                    q[t++] = f[1 - k];
+                                }
                     }
                     for (Region.Settlement s : n.settlements) check(s.hubNode >= 0 && seen[s.hubNode], Data.presetName(p) + ": no road to " + s.name);
                     check(t == g.nodeCount, Data.presetName(p) + ": " + (g.nodeCount - t) + " junctions cut off");
@@ -4634,6 +4651,29 @@ public final class Tests {
         return n.secSettlement[s] >= 0 && n.district[s] == Nation.D_NONE;
     }
 
+    /** Whether some road edge (as ChunkGen marks it: a band along the grid, a capsule, a turning circle) covers tile (tx, ty). */
+    static boolean roadShape(Nation n, int tx, int ty) {
+        RoadGraph g = n.roads;
+        int c = n.sector(tx, ty);
+        float px = tx * 16 + 8, py = ty * 16 + 8;
+        for (int k = g.chunkEdgeStart[c]; k < g.chunkEdgeStart[c + 1]; k++) {
+            int e = g.chunkEdge[k];
+            float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
+            if (ax == bx || ay == by) {
+                int lh = (int) (g.ehalf[e] / 16);
+                if (tx >= (int) Math.floor(Math.min(ax, bx) / 16) - lh && tx <= (int) Math.floor(Math.max(ax, bx) / 16) + lh
+                        && ty >= (int) Math.floor(Math.min(ay, by) / 16) - lh && ty <= (int) Math.floor(Math.max(ay, by) / 16) + lh) return true;
+            } else {
+                float r = Math.max(g.ehalf[e] - 4, 24);
+                if (NationPainter.segDist2(px, py, ax, ay, bx, by) <= r * r) return true;
+            }
+            if (g.ekind[e] != RoadGraph.HIGHWAY && g.ehalf[e] <= 24)
+                for (int j : new int[]{g.ea[e], g.eb[e]})
+                    if (ChunkGen.bulb(n, j) && NationPainter.segDist2(px, py, g.nx[j], g.ny[j], g.nx[j], g.ny[j]) <= ChunkGen.BULB * ChunkGen.BULB) return true;
+        }
+        return false;
+    }
+
     private static boolean roadTile(int t) {
         return t == Tile.ROAD || t == Tile.HIGHWAY || t == Tile.BRIDGE;
     }
@@ -4707,14 +4747,17 @@ public final class Tests {
                                     + ": " + Tile.NAMES[ta] + " / " + Tile.NAMES[tb]);
                             seams++;
                         }
-                        // and along the whole seam, road meets road (a diagonal road may shift by a tile)
+                        // and along the whole seam, each side's road tiles are exactly where the road shapes put them (a
+                        // curving street running along the seam leaves road on one side only, by its true course)
                         int mismatch = 0, road = 0;
                         for (int k = 0; k < 64; k++) {
-                            boolean ra = roadTile(dir == 0 ? a.t(63, k) : a.t(k, 63)), rb = roadTile(dir == 0 ? b.t(0, k) : b.t(k, 0));
+                            int ax0 = dir == 0 ? 63 : k, ay0 = dir == 0 ? k : 63, bx0 = dir == 0 ? 0 : k, by0 = dir == 0 ? k : 0;
+                            boolean ra = roadTile(a.t(ax0, ay0)), rb = roadTile(b.t(bx0, by0));
                             if (ra || rb) road++;
-                            if (ra != rb) mismatch++;
+                            if (ra != roadShape(n, cx * 64 + ax0, cy * 64 + ay0)) mismatch++;
+                            if (rb != roadShape(n, bx * 64 + bx0, by * 64 + by0)) mismatch++;
                         }
-                        check(mismatch <= Math.max(4, road / 3), mismatch + " of " + road + " road tiles don't match at the seam of " + cx + "," + cy);
+                        check(mismatch <= 2, mismatch + " of " + road + " road tiles aren't where the roads run at the seam of " + cx + "," + cy);
                     }
                 }
                 check(seams > 500, "only " + seams + " roads crossing seams looked at");
@@ -4756,6 +4799,65 @@ public final class Tests {
                 }
                 check(unhoused == 0, unhoused + " people outside sites found no house");
                 System.out.printf("        %d chunks, %d buildings, %d residents, all matching their sectors%n", chunks, buildings, people);
+            }
+        });
+        test("chunks: every preset: the same bytes in any order, seams line up, residents add up (State, 20,480)", new T() {
+            public void run() throws Exception {
+                StringBuilder sb = new StringBuilder();
+                for (int p = 0; p < Data.presetCount(); p++) {
+                    if (p == RegionGen.COAST) continue; // (the Country map's tests above)
+                    final Nation n = NationGen.generate(20480, p, 20 + p, 2);
+                    final List<int[]> cs = sampleChunks(n, 60);
+                    // the same bytes backwards on one thread and shuffled on two
+                    final long[] one = new long[cs.size()], two = new long[cs.size()];
+                    for (int i = cs.size() - 1; i >= 0; i--) one[i] = ChunkGen.generate(n, cs.get(i)[0], cs.get(i)[1]).checksum();
+                    final int[] order = new int[cs.size()];
+                    for (int i = 0; i < order.length; i++) order[i] = i;
+                    Rng r = new Rng(11 + p);
+                    for (int i = order.length - 1; i > 0; i--) {
+                        int j = r.nextInt(i + 1), t = order[i];
+                        order[i] = order[j];
+                        order[j] = t;
+                    }
+                    Thread[] ts = new Thread[2];
+                    for (int t = 0; t < 2; t++) {
+                        final int t0 = t;
+                        ts[t] = new Thread(new Runnable() {
+                            public void run() {
+                                for (int k = t0; k < order.length; k += 2) two[order[k]] = ChunkGen.generate(n, cs.get(order[k])[0], cs.get(order[k])[1]).checksum();
+                            }
+                        });
+                        ts[t].start();
+                    }
+                    for (Thread t : ts) t.join();
+                    for (int i = 0; i < one.length; i++) check(one[i] == two[i], Data.presetName(p) + ": chunk " + cs.get(i)[0] + "," + cs.get(i)[1] + " differs between runs");
+                    // residents exactly; no building on water; every road tile where the roads run, on both sides of each seam
+                    boolean[] wet = new boolean[Chunk.AREA];
+                    int seams = 0, chunks = 0;
+                    for (int[] q : cs) {
+                        int sct = q[1] * n.sw + q[0];
+                        Chunk c = ChunkGen.generate(n, q[0], q[1], wet);
+                        check(c.residents() + c.elsewhere == n.residents[sct], Data.presetName(p) + ": chunk " + q[0] + "," + q[1] + " houses " + c.residents() + " + " + c.elsewhere + " of " + n.residents[sct]);
+                        if (!site(n, sct) && n.built(sct)) check(c.elsewhere == 0, Data.presetName(p) + ": a town chunk has nowhere for " + c.elsewhere + " people");
+                        for (int b = 0; b < c.bCount; b++)
+                            for (int y = c.by[b]; y < c.by[b] + c.bh[b]; y++)
+                                for (int x = c.bx[b]; x < c.bx[b] + c.bw[b]; x++)
+                                    check(!wet[y * 64 + x], Data.presetName(p) + ": " + Data.buildingName(c.bkind[b]) + " on water in chunk " + q[0] + "," + q[1]);
+                        chunks++;
+                        if (q[0] + 1 >= n.sw || site(n, sct) || site(n, sct + 1)) continue;
+                        Chunk e = ChunkGen.generate(n, q[0] + 1, q[1]);
+                        int bad = 0;
+                        for (int k = 0; k < 64; k++) {
+                            if (roadTile(c.t(63, k)) != roadShape(n, q[0] * 64 + 63, q[1] * 64 + k)) bad++;
+                            if (roadTile(e.t(0, k)) != roadShape(n, q[0] * 64 + 64, q[1] * 64 + k)) bad++;
+                        }
+                        check(bad <= 2, Data.presetName(p) + ": " + bad + " road tiles aren't where the roads run at the seam of " + q[0] + "," + q[1]);
+                        seams++;
+                    }
+                    sb.append(String.format("%s %d chunks (%d seams, %d ferries, %d landmarks, %d power lines, nation %d ms); ", Data.presetName(p), chunks, seams,
+                            n.ferries.size(), n.landmarks.size(), n.powerLines.size(), n.buildMs));
+                }
+                System.out.println("        " + sb);
             }
         });
         test("chunks: generated in under 1.5 ms each at p95 (5 ms allowed on a busy machine)", new T() {

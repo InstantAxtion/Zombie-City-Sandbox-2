@@ -6,12 +6,12 @@ public final class Tile {
 
     public static final byte GRASS = 0, FARM = 1, FOREST = 2, WATER = 3, SAND = 4, ROAD = 5, HIGHWAY = 6, PAVEMENT = 7,
             BUILDING = 8, PARK = 9, BRIDGE = 10, BASE = 11, FENCE = 12, RUBBLE = 13, ROCK = 14, LOT = 15, YARD = 16,
-            TREE = 17, DEEP = 18, PLAZA = 19, WALL = 20, RUNWAY = 21, RAIL = 22, BARRICADE = 23, CAMP = 24;
-    public static final int KINDS = 25;
+            TREE = 17, DEEP = 18, PLAZA = 19, WALL = 20, RUNWAY = 21, RAIL = 22, BARRICADE = 23, CAMP = 24, MARSH = 25;
+    public static final int KINDS = 26;
 
     public static final String[] NAMES = {"Grass", "Farmland", "Forest", "Water", "Sand", "Street", "Highway", "Pavement",
             "Building", "Park", "Bridge", "Base", "Fence", "Rubble", "Rock", "Car park", "Yard", "Trees", "Sea", "Plaza",
-            "Wall", "Runway", "Railway", "Barricade", "Camp"};
+            "Wall", "Runway", "Railway", "Barricade", "Camp", "Marsh"};
 
     private static final boolean[] WALK = new boolean[KINDS];
     private static final boolean[] SIGHT_BLOCK = new boolean[KINDS];
@@ -35,6 +35,7 @@ public final class Tile {
         SLOW[SAND] = 0.8f;
         SLOW[RUBBLE] = 0.7f;
         SLOW[TREE] = 0.8f;
+        SLOW[MARSH] = 0.55f; // wet ground: slow going for the living and the dead
         SMASH_HP[BARRICADE] = 120;
         SMASH_HP[FENCE] = 60;
         SMASH_HP[WALL] = 400;
@@ -64,6 +65,7 @@ public final class Tile {
         c[RAIL] = 0xFF6E5E52;
         c[BARRICADE] = 0xFFB09040;
         c[CAMP] = 0xFFA89870;
+        c[MARSH] = 0xFF5E6E48;
     }
 
     public static boolean walkable(int t) {

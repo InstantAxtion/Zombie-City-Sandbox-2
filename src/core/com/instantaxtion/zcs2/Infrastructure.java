@@ -28,8 +28,17 @@ public final class Infrastructure extends Module {
     public int saved;
     private int[] seenLosses = new int[0];
 
+    /** National maps: each transmission line cut (and the game seconds it has been down), Nation.powerLines. */
+    public boolean[] lineCut;
+    public float[] lineDown;
+    public int linesCut, linesMended;
+    private float lineHourT;
+
     public Infrastructure(World w) {
         super(w);
+        int nl = w.r.nation != null ? w.r.nation.powerLines.size() : 0;
+        lineCut = new boolean[nl];
+        lineDown = new float[nl];
         int ns = w.r.settlements.size();
         dryT = new float[ns];
         shortage = new int[ns];
@@ -100,6 +109,70 @@ public final class Infrastructure extends Module {
         }
     }
 
+    // ------------------------------------------------------------------ transmission lines (national maps)
+
+    /** True unless a line on the way from its station to settlement s is down (its grid's station is another matter). */
+    public boolean fed(int s) {
+        Nation n = w.r.nation;
+        if (n == null || s < 0 || n.feedLine == null || s >= n.feedLine.length || lineCut.length == 0) return true;
+        for (int l = n.feedLine[s], guard = 0; l >= 0 && guard < 64; l = n.powerLines.get(l).parent, guard++)
+            if (lineCut[l]) return false;
+        return true;
+    }
+
+    /** A line comes down (a storm, a blast): the towns beyond it lose their power until it's mended. */
+    public void cutLine(int i, String why) {
+        if (i < 0 || i >= lineCut.length || lineCut[i]) return;
+        lineCut[i] = true;
+        lineDown[i] = 0;
+        linesCut++;
+        Nation.PowerLine l = w.r.nation.powerLines.get(i);
+        int mid = l.pts.length / 4 * 2;
+        float x = l.pts[mid], y = l.pts[mid + 1];
+        String to = w.r.settlements.get(l.to).name;
+        w.news.radio(why + " brings down the power line to " + to + "; " + to + " is dark", x, y, News.COMMAND);
+        w.engineers.mendLine(i, x, y);
+    }
+
+    /** The line is mended (by the engineers, or a utility crew in time). */
+    public void mendLine(int i) {
+        if (i < 0 || i >= lineCut.length || !lineCut[i]) return;
+        lineCut[i] = false;
+        linesMended++;
+        Nation.PowerLine l = w.r.nation.powerLines.get(i);
+        w.news.radio("The power line to " + w.r.settlements.get(l.to).name + " is mended", l.pts[0], l.pts[1], News.COMMAND);
+    }
+
+    /** A blast at (x, y) of radius rad (px) brings down any line with a pylon or span inside it. */
+    public void blastAt(float x, float y, float rad) {
+        if (lineCut.length == 0) return;
+        java.util.List<Nation.PowerLine> pl = w.r.nation.powerLines;
+        for (int i = 0; i < pl.size(); i++) {
+            if (lineCut[i]) continue;
+            float[] p = pl.get(i).pts;
+            for (int k = 0; k + 3 < p.length; k += 2)
+                if (NationPainter.segDist2(x, y, p[k], p[k + 1], p[k + 2], p[k + 3]) < rad * rad) {
+                    cutLine(i, "A blast");
+                    break;
+                }
+        }
+    }
+
+    private void lines(float dt) {
+        if (lineCut.length == 0) return;
+        // storms bring lines down, now and then; a utility crew mends one the engineers haven't, in time
+        lineHourT += dt;
+        boolean hour = lineHourT >= 60;
+        if (hour) lineHourT -= 60;
+        float p = w.rule("lineStormCut", 0.004f), crew = w.rule("lineRepairHours", 8) * 60;
+        for (int i = 0; i < lineCut.length; i++) {
+            if (lineCut[i]) {
+                lineDown[i] += dt;
+                if (lineDown[i] > crew && !w.engineers.mending(i)) mendLine(i);
+            } else if (hour && w.weather.state == Weather.STORM && Rng.unit(w.seed, w.tick, i * 7L + 3) < p) cutLine(i, "The storm");
+        }
+    }
+
     /** Fills the stores at the start of a game. */
     private void init() {
         inited = true;
@@ -163,6 +236,7 @@ public final class Infrastructure extends Module {
 
     @Override
     public void update(float dt) {
+        lines(dt);
         if (!inited) init();
         networks();
         Region r = w.r;
@@ -315,6 +389,16 @@ public final class Infrastructure extends Module {
         o.writeInt(saved);
         o.writeInt(seenLosses.length);
         for (int v : seenLosses) o.writeInt(v);
+        if (lineCut.length > 0) { // (national maps with power lines only: every other save is as before)
+            o.writeInt(lineCut.length);
+            for (int i = 0; i < lineCut.length; i++) {
+                o.writeBoolean(lineCut[i]);
+                o.writeFloat(lineDown[i]);
+            }
+            o.writeInt(linesCut);
+            o.writeInt(linesMended);
+            o.writeFloat(lineHourT);
+        }
     }
 
     @Override
@@ -345,6 +429,20 @@ public final class Infrastructure extends Module {
         saved = in.readInt();
         seenLosses = new int[in.readInt()];
         for (int i = 0; i < seenLosses.length; i++) seenLosses[i] = in.readInt();
+        if (lineCut.length > 0 && in.available() > 0) {
+            int nl = in.readInt();
+            for (int i = 0; i < nl; i++) {
+                boolean c = in.readBoolean();
+                float d = in.readFloat();
+                if (i < lineCut.length) {
+                    lineCut[i] = c;
+                    lineDown[i] = d;
+                }
+            }
+            linesCut = in.readInt();
+            linesMended = in.readInt();
+            lineHourT = in.readFloat();
+        }
     }
 
     // ------------------------------------------------------------------ drawing

@@ -409,7 +409,7 @@ public final class RoadGraph {
         int[] cnt = new int[nc + 1];
         for (int pass = 0; pass < 2; pass++) {
             for (int e = 0; e < edgeCount; e++) {
-                float ax = nx[ea[e]], ay = ny[ea[e]], bx = nx[eb[e]], by = ny[eb[e]], m = ehalf[e] + 1;
+                float ax = nx[ea[e]], ay = ny[ea[e]], bx = nx[eb[e]], by = ny[eb[e]], m = Math.max(ehalf[e], ChunkGen.BULB) + 1; // (a dead end's turning circle reaches further than a street)
                 int x0 = clampC((int) ((Math.min(ax, bx) - m) / chunkPx)), x1 = clampC((int) ((Math.max(ax, bx) + m) / chunkPx));
                 int y0 = clampC((int) ((Math.min(ay, by) - m) / chunkPx)), y1 = clampC((int) ((Math.max(ay, by) + m) / chunkPx));
                 boolean straight = x0 == x1 || y0 == y1;

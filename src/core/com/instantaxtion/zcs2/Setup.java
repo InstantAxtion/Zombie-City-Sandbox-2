@@ -218,12 +218,34 @@ public final class Setup {
 
     // ------------------------------------------------------------------ scenarios
 
+    /** A landmark of this id as a place to start from (its block as the site), or null on a map without one. */
+    static Region.Facility landmarkSite(World w, String id) {
+        Nation n = w.r.nation;
+        if (n == null) return null;
+        for (Nation.Landmark l : n.landmarks) {
+            if (!l.id.equals(id) || l.edge >= 0) continue;
+            Region.Facility f = new Region.Facility();
+            f.kind = Region.F_PARK;
+            f.settlement = l.settlement;
+            f.name = l.name;
+            f.bx0 = l.x0;
+            f.by0 = l.y0;
+            f.bx1 = l.x1;
+            f.by1 = l.y1;
+            // its forecourt: the block's southern edge, where the crowds come and go
+            f.x = l.x;
+            f.y = (l.y1 - 2) * 16 + 8;
+            return f;
+        }
+        return null;
+    }
+
     static void scenario(World w, Content.Scenario sc) {
         Region r = w.r;
         String o = sc.origin;
         // an origin of content.ini's may name a built-in start of its own (start = lab...)
         Data.Origin named = Data.origin(o);
-        if (named != null && named.facility < 0 && !named.start.equals(o)) o = named.start;
+        if (named != null && named.facility < 0 && named.landmark == null && !named.start.equals(o)) o = named.start;
         int n = sc.zombies;
         Region.Facility at = null;
         if (o.equals("random")) {
@@ -337,11 +359,29 @@ public final class Setup {
         }
         if (o.equals("lab")) at = facility(w, Region.F_LAB);
         else if (o.equals("prison")) at = facility(w, Region.F_PRISON);
-        else if (o.equals("festival")) at = facility(w, Region.F_PARK);
+        else if (o.equals("festival")) {
+            // on a real-scale map the festival is at the capital's stadium
+            at = landmarkSite(w, "stadium");
+            if (at == null) at = facility(w, Region.F_PARK);
+        }
         // an origin of content.ini's at a kind of facility (the hospital, the railway station...): street of the dead
         // out on the street there, the rest in the buildings round about
         int street = 300;
         Data.Origin og = o.equals("done") ? null : Data.origin(o);
+        if (at == null && og != null && og.landmark != null) {
+            // an origin at a landmark (the stadium, the mall...): the first of its kind, the capital's
+            at = landmarkSite(w, og.landmark);
+            street = og.street;
+            if (at == null) {
+                float[] q = landNear(w, r.city().cx * 16f, r.city().cy * 16f, 400, 9);
+                originX = q[0];
+                originY = q[1];
+                int ind = Math.min(n, street);
+                pack(w, q[0], q[1], ind, 8, 9);
+                if (n > ind) spreadIndoors(w, r.sectorOfPx(q[0], q[1]), n - ind, 2);
+                o = "done";
+            }
+        }
         if (at == null && og != null && og.facility >= 0) {
             at = facility(w, og.facility);
             street = og.street;
@@ -561,7 +601,19 @@ public final class Setup {
                 if (p[0].equals("squad")) {
                     Squads.Squad s = Tools.placeTemplate(w, p[1], x, y);
                     if (s != null) s.player = true;
-                } else Tools.placeDefence(w, Integer.parseInt(p[1]), x, y);
+                } else {
+                    // on the nearest open ground (a scenario's spot may fall on a building or the water)
+                    for (int ring = 1; ring <= 12 && !r.walkablePx(x, y); ring++)
+                        for (int k = 0; k < 8; k++) {
+                            float qx = x + (float) Math.cos(k * Math.PI / 4) * ring * 16, qy = y + (float) Math.sin(k * Math.PI / 4) * ring * 16;
+                            if (r.walkablePx(qx, qy)) {
+                                x = qx;
+                                y = qy;
+                                break;
+                            }
+                        }
+                    Tools.placeDefence(w, Integer.parseInt(p[1]), x, y);
+                }
             }
         } catch (java.io.IOException e) {
             // (checked when the scenario was read: nothing gets here)

@@ -14,7 +14,7 @@ public final class Actions {
             WATCH = 25, ADD_PLAYER = 26, SWITCH_PLAYER = 27, GENERAL = 28, PRECINCT_CORDON = 29, PRECINCT_EVAC = 30,
             DEFENCE = 31, BUILD = 32, VEH_ORDER = 33, DRIVE = 34, POSSESS = 35, STANCE = 36, SQ_ORDER = 37, MOUNT = 38,
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
-            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50;
+            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51;
 
     public static Object exec(World w, int kind, float[] f, int[] i, String s) {
         w.director.record(kind, f, i, s);
@@ -245,6 +245,7 @@ public final class Actions {
             case MESSAGE: w.news.headline(e.s, f.length >= 2 ? f[0] : -1, f.length >= 2 ? f[1] : -1); return null;
             case ENGINEER: return w.engineers.order(i[0], f[0], f[1]);
             case AIRPORT: w.services.setAirport(i[0] != 0, true); return null;
+            case FERRIES: if (w.ferries != null) w.ferries.setClosed(i[0] != 0, true); return null;
             case ADMIT: w.services.setAdmitBitten(i[0], i[1] != 0, true); return null;
             case CORRIDOR: return w.services.openCorridor(i[0], true);
             default:
@@ -318,6 +319,11 @@ public final class Actions {
     /** The President closes the airport to civilian flights (or opens it again). */
     public static void airport(World w, boolean closed) {
         exec(w, AIRPORT, null, new int[]{closed ? 1 : 0}, null);
+    }
+
+    /** The President stops the ferries to and from the islands (or lets them run again). */
+    public static void ferries(World w, boolean closed) {
+        exec(w, FERRIES, null, new int[]{closed ? 1 : 0}, null);
     }
 
     /** Whether a town's ambulances take the bitten to its hospital. */

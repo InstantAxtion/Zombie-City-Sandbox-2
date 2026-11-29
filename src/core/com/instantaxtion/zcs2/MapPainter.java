@@ -63,7 +63,59 @@ public final class MapPainter {
         GROUND[Tile.RUBBLE] = 0xFF67605A;
         GROUND[Tile.CAMP] = 0xFFA39878;
         GROUND[Tile.BUILDING] = 0xFF57524C;
+        GROUND[Tile.MARSH] = 0xFF5E6E48;
     }
+
+    /**
+     * The ground's colours for a biome (real-scale maps): temperate is GROUND; the desert's dry scrub, ochre sand and
+     * red rock; the swamp's dark wet greens and murky water; the frozen north's snow on the fields and open ground, dark
+     * taiga, pale ice. Roads, roofs and paving keep their colours.
+     */
+    public static int[] palette(int biome) {
+        int[] g = GROUND.clone();
+        switch (biome) {
+            case Data.B_DESERT:
+                g[Tile.GRASS] = 0xFFB0A274;
+                g[Tile.FARM] = 0xFF8E9A5C;
+                g[Tile.FOREST] = 0xFF5E6E44;
+                g[Tile.SAND] = 0xFFD6BE8C;
+                g[Tile.YARD] = 0xFFA89C74;
+                g[Tile.PARK] = 0xFF7C8A58;
+                g[Tile.TREE] = 0xFF5A6A40;
+                g[Tile.ROCK] = 0xFFA27A62;
+                g[Tile.MARSH] = 0xFF8A8A5E;
+                break;
+            case Data.B_SWAMP:
+                g[Tile.GRASS] = 0xFF627250;
+                g[Tile.FARM] = 0xFF84865A;
+                g[Tile.FOREST] = 0xFF38483A;
+                g[Tile.WATER] = 0xFF3E5A52;
+                g[Tile.DEEP] = 0xFF2E4846;
+                g[Tile.YARD] = 0xFF6A7C52;
+                g[Tile.PARK] = 0xFF5E7A50;
+                g[Tile.TREE] = 0xFF3C523A;
+                g[Tile.SAND] = 0xFF9A9274;
+                break;
+            case Data.B_FROZEN:
+                g[Tile.GRASS] = 0xFFC6CED0;
+                g[Tile.FARM] = 0xFFD2D4CE;
+                g[Tile.FOREST] = 0xFF3C4E46;
+                g[Tile.TREE] = 0xFF3E5248;
+                g[Tile.YARD] = 0xFFD0D6D6;
+                g[Tile.PARK] = 0xFFC8D2D0;
+                g[Tile.SAND] = 0xFFCCCCC4;
+                g[Tile.ROCK] = 0xFF94989C;
+                g[Tile.MARSH] = 0xFFB4C0BE;
+                g[Tile.WATER] = 0xFFB8CCD8; // ice on the lakes and rivers
+                break;
+            default:
+        }
+        return g;
+    }
+
+    /** The ground's colours this painter uses (GROUND, or a biome's palette on a real-scale map). */
+    private int[] G = GROUND;
+    private int[] CLS;
 
     public MapPainter(Region r, Platform pf, int maxChunks) {
         this.r = r;
@@ -71,6 +123,7 @@ public final class MapPainter {
         src = null;
         nat = null;
         seed = r.seed;
+        CLS = CLS_COLOR;
         cache = new LinkedHashMap<Integer, GImage>(128, 0.75f, true);
         buildRegionImage();
         seenChanges = r.changes;
@@ -87,6 +140,8 @@ public final class MapPainter {
         this.pf = pf;
         nat = src.nation();
         seed = nat.seed;
+        G = palette(nat.biome);
+        CLS = classColours(G);
         cache = new LinkedHashMap<Integer, GImage>(128, 0.75f, true);
         regionImage = countryImage;
     }
@@ -145,7 +200,7 @@ public final class MapPainter {
     private int tileColorAt(int x, int y, boolean texture) {
         if (r != null) return tileColor(r, x, y, texture);
         int t = t(x, y);
-        int c = GROUND[t];
+        int c = G[t];
         if (t == Tile.BUILDING) {
             int k = ((y >> 6) - winY) * 3 + (x >> 6) - winX;
             Chunk ch = k >= 0 && k <= 8 ? win[k] : null;
@@ -178,7 +233,12 @@ public final class MapPainter {
     }
 
     private static boolean natural(int t) {
-        return t == Tile.GRASS || t == Tile.FOREST || t == Tile.FARM || t == Tile.PARK || t == Tile.YARD || t == Tile.TREE || t == Tile.SAND;
+        return t == Tile.GRASS || t == Tile.FOREST || t == Tile.FARM || t == Tile.PARK || t == Tile.YARD || t == Tile.TREE || t == Tile.SAND || t == Tile.MARSH;
+    }
+
+    /** Frozen north: lakes and rivers (not the sea) lie under ice. */
+    private boolean iceAt(int tx, int ty) {
+        return nat != null && nat.biome == Data.B_FROZEN && t(tx, ty) == Tile.WATER;
     }
 
     public static int tileColor(Region r, int x, int y, boolean texture) {
@@ -343,12 +403,15 @@ public final class MapPainter {
     // ------------------------------------------------------------------ diagonal roads, anti-aliased
 
     private int[] diagSrc;
+    private float[] shp = new float[64 * 6];
 
     /**
      * National maps: roads that don't run along the grid (highways, roads between towns, the capital's diagonal
-     * avenues) are marked on whole tiles, so their edges are staircases. Along each such road the pixels within
-     * about a tile of its true edge are blended between the road (sampled towards its middle) and what lies beside
-     * it (sampled outwards), by how much of the pixel the road covers: a straight, anti-aliased edge.
+     * avenues, the curving streets of suburbs and old towns, cul-de-sacs' turning circles) are marked on whole tiles,
+     * so their edges are staircases. Every pixel near the edge of such a road is set by how much of it the true road
+     * covers (the union of every road shape in the chunk: capsules, the grid's square bands, turning circles), blended
+     * between the road's own colour (sampled at its middle) and the ground beside it (sampled outwards): smooth,
+     * anti-aliased curves, and junctions that join cleanly.
      */
     private void smoothDiagonals(int[] pix, int X0, int Y0, int ppt, int side) {
         RoadGraph g = nat.roads;
@@ -356,46 +419,128 @@ public final class MapPainter {
         int c = (Y0 / Chunk.SIZE) * g.chunkW + X0 / Chunk.SIZE;
         float pxw = Tile.SIZE / (float) ppt; // world px a pixel
         float wx0 = X0 * Tile.SIZE, wy0 = Y0 * Tile.SIZE, wspan = side * pxw;
-        boolean copied = false;
+        // the shapes: kind (0 capsule, 1 box, 2 disc), then x0, y0, x1, y1, radius (px)
+        int ns = 0;
+        boolean anyCurve = false;
         for (int k = g.chunkEdgeStart[c]; k < g.chunkEdgeStart[c + 1]; k++) {
             int e = g.chunkEdge[k];
             float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
-            if (ax == bx || ay == by) continue; // along the grid: already straight
-            float dx = bx - ax, dy = by - ay, len = (float) Math.sqrt(dx * dx + dy * dy);
-            if (len < 1) continue;
-            float ux = dx / len, uy = dy / len;
-            // ChunkGen marks tile centres within this of the line
-            float R = Math.max(g.ehalf[e] - 4, 24), band = Tile.SIZE * 0.9f;
-            float minx = Math.min(ax, bx) - R - band, maxx = Math.max(ax, bx) + R + band;
-            float miny = Math.min(ay, by) - R - band, maxy = Math.max(ay, by) + R + band;
-            int px0 = Math.max(0, (int) ((minx - wx0) / pxw)), px1 = Math.min(side - 1, (int) ((maxx - wx0) / pxw));
-            int py0 = Math.max(0, (int) ((miny - wy0) / pxw)), py1 = Math.min(side - 1, (int) ((maxy - wy0) / pxw));
-            if (px0 > px1 || py0 > py1) continue;
-            if (!copied) {
-                if (diagSrc == null || diagSrc.length < side * side) diagSrc = new int[side * side];
-                System.arraycopy(pix, 0, diagSrc, 0, side * side);
-                copied = true;
+            float m = Math.max(g.ehalf[e], ChunkGen.BULB) + 32;
+            if (Math.max(ax, bx) + m < wx0 || Math.min(ax, bx) - m > wx0 + wspan || Math.max(ay, by) + m < wy0 || Math.min(ay, by) - m > wy0 + wspan) continue;
+            if ((ns + 3) * 6 > shp.length) shp = java.util.Arrays.copyOf(shp, shp.length * 2);
+            int o = ns++ * 6;
+            if (ax == bx || ay == by) { // ChunkGen's band of whole tiles
+                int lh = (int) (g.ehalf[e] / 16);
+                shp[o] = 1;
+                shp[o + 1] = ((float) Math.floor(Math.min(ax, bx) / 16) - lh) * 16;
+                shp[o + 2] = ((float) Math.floor(Math.min(ay, by) / 16) - lh) * 16;
+                shp[o + 3] = ((float) Math.floor(Math.max(ax, bx) / 16) + lh + 1) * 16;
+                shp[o + 4] = ((float) Math.floor(Math.max(ay, by) / 16) + lh + 1) * 16;
+                shp[o + 5] = 0;
+            } else {
+                shp[o] = 0;
+                shp[o + 1] = ax;
+                shp[o + 2] = ay;
+                shp[o + 3] = bx;
+                shp[o + 4] = by;
+                shp[o + 5] = Math.max(g.ehalf[e] - 4, 24) + 2; // the tile centres within r are road
+                anyCurve = true;
             }
+            if (g.ekind[e] != RoadGraph.HIGHWAY && g.ehalf[e] <= 24)
+                for (int j : new int[]{g.ea[e], g.eb[e]})
+                    if (ChunkGen.bulb(nat, j)) {
+                        int q = ns++ * 6;
+                        shp[q] = 2;
+                        shp[q + 1] = shp[q + 3] = g.nx[j];
+                        shp[q + 2] = shp[q + 4] = g.ny[j];
+                        shp[q + 5] = ChunkGen.BULB + 2;
+                        anyCurve = true;
+                    }
+        }
+        if (!anyCurve) return;
+        if (diagSrc == null || diagSrc.length < side * side) diagSrc = new int[side * side];
+        System.arraycopy(pix, 0, diagSrc, 0, side * side);
+        float band = Math.max(pxw, 12f);
+        for (int s = 0; s < ns; s++) {
+            int o = s * 6;
+            if (shp[o] == 1) continue; // square bands are already exact
+            float ax = shp[o + 1], ay = shp[o + 2], bx = shp[o + 3], by = shp[o + 4], R = shp[o + 5];
+            float reach = R + PAVE + band; // the road's edge, and the pavement's in curving towns
+            int px0 = Math.max(0, (int) ((Math.min(ax, bx) - reach - wx0) / pxw)), px1 = Math.min(side - 1, (int) ((Math.max(ax, bx) + reach - wx0) / pxw));
+            int py0 = Math.max(0, (int) ((Math.min(ay, by) - reach - wy0) / pxw)), py1 = Math.min(side - 1, (int) ((Math.max(ay, by) + reach - wy0) / pxw));
             for (int py = py0; py <= py1; py++)
                 for (int px = px0; px <= px1; px++) {
                     float wx = wx0 + (px + 0.5f) * pxw, wy = wy0 + (py + 0.5f) * pxw;
-                    float rx = wx - ax, ry = wy - ay;
-                    float along = rx * ux + ry * uy;
-                    if (along < 0 || along > len) continue; // the ends meet other roads at junctions: leave them
-                    float across = -rx * uy + ry * ux, d = Math.abs(across);
-                    if (Math.abs(d - R) > band) continue;
-                    float sgn = across < 0 ? -1 : 1;
-                    // the road's own colour a little inside the edge, the ground's a little outside
-                    float inD = Math.max(0, R - band - 2), outD = R + band + 2;
-                    int ix = (int) ((ax + ux * along - uy * sgn * inD - wx0) / pxw), iy = (int) ((ay + uy * along + ux * sgn * inD - wy0) / pxw);
-                    int ox = (int) ((ax + ux * along - uy * sgn * outD - wx0) / pxw), oy = (int) ((ay + uy * along + ux * sgn * outD - wy0) / pxw);
+                    float d = (float) Math.sqrt(NationPainter.segDist2(wx, wy, ax, ay, bx, by)) - R;
+                    if (d < -band || d > PAVE + band) continue;
+                    // the union of every shape: its signed distance, and the shape nearest
+                    float best = Float.MAX_VALUE;
+                    int bs = -1;
+                    for (int t = 0; t < ns; t++) {
+                        int q = t * 6;
+                        float v;
+                        if (shp[q] == 1) {
+                            float qx = Math.max(shp[q + 1] - wx, wx - shp[q + 3]), qy = Math.max(shp[q + 2] - wy, wy - shp[q + 4]);
+                            v = qx > 0 || qy > 0 ? (float) Math.sqrt(Math.max(qx, 0) * Math.max(qx, 0) + Math.max(qy, 0) * Math.max(qy, 0)) : Math.max(qx, qy);
+                        } else v = (float) Math.sqrt(NationPainter.segDist2(wx, wy, shp[q + 1], shp[q + 2], shp[q + 3], shp[q + 4])) - shp[q + 5];
+                        if (v < best) {
+                            best = v;
+                            bs = t;
+                        }
+                    }
+                    if (bs != s && shp[bs * 6] == 1) continue; // a square band decides: exact already
+                    if (best > band) {
+                        pavement(pix, px, py, side, wx, wy, best, bs, pxw, band, wx0, wy0);
+                        continue;
+                    }
+                    float cov = Math.max(0, Math.min(1, 0.5f - best / pxw));
+                    // the road's colour at the middle of the nearest shape, the ground's beyond its edge
+                    int q = bs * 6;
+                    float sx = shp[q + 1], sy = shp[q + 2], dx = shp[q + 3] - sx, dy = shp[q + 4] - sy, l2 = dx * dx + dy * dy;
+                    float u = l2 <= 0 ? 0 : Math.max(0, Math.min(1, ((wx - sx) * dx + (wy - sy) * dy) / l2));
+                    float cxp = sx + dx * u, cyp = sy + dy * u, nxv = wx - cxp, nyv = wy - cyp, nl = (float) Math.sqrt(nxv * nxv + nyv * nyv);
+                    if (nl < 0.01f) continue;
+                    nxv /= nl;
+                    nyv /= nl;
+                    float inD = Math.max(0, shp[q + 5] - band - 6), outD = shp[q + 5] + band + 3;
+                    int ix = (int) ((cxp + nxv * inD - wx0) / pxw), iy = (int) ((cyp + nyv * inD - wy0) / pxw);
+                    int ox = (int) ((cxp + nxv * outD - wx0) / pxw), oy = (int) ((cyp + nyv * outD - wy0) / pxw);
                     int self = diagSrc[py * side + px];
                     int in = ix >= 0 && iy >= 0 && ix < side && iy < side ? diagSrc[iy * side + ix] : self;
                     int out = ox >= 0 && oy >= 0 && ox < side && oy < side ? diagSrc[oy * side + ox] : self;
-                    float cov = Math.max(0, Math.min(1, (R - d) / pxw + 0.5f));
                     pix[py * side + px] = mix(out, in, cov);
                 }
         }
+    }
+
+    /** The pavement along a curving town's streets: a tile wide (px). */
+    private static final float PAVE = 16;
+
+    /**
+     * Outside a road, in a curving suburb or old town: the pavement's outer edge as a smooth curve PAVE beyond the
+     * road's, blended against what lies behind it (gardens, sampled outwards). Buildings are left alone.
+     */
+    private void pavement(int[] pix, int px, int py, int side, float wx, float wy, float best, int bs, float pxw, float band, float wx0, float wy0) {
+        if (best > PAVE + band) return;
+        int tx = (int) Math.floor(wx / Tile.SIZE), ty = (int) Math.floor(wy / Tile.SIZE);
+        int st = nat.organicAt(nat.sector(Math.max(0, Math.min(nat.size - 1, tx)), Math.max(0, Math.min(nat.size - 1, ty))));
+        if (st != Nation.O_SUBURB && st != Nation.O_OLD) return;
+        int k = t(tx, ty);
+        if (k != Tile.PAVEMENT && k != Tile.YARD && k != Tile.LOT && k != Tile.GRASS && k != Tile.PARK) return;
+        float cov = Math.max(0, Math.min(1, 0.5f - (best - PAVE) / pxw));
+        if (k == Tile.PAVEMENT ? cov >= 1 : cov <= 0) return;
+        int q = bs * 6;
+        float sx = shp[q + 1], sy = shp[q + 2], dx = shp[q + 3] - sx, dy = shp[q + 4] - sy, l2 = dx * dx + dy * dy;
+        float u = l2 <= 0 ? 0 : Math.max(0, Math.min(1, ((wx - sx) * dx + (wy - sy) * dy) / l2));
+        float cxp = sx + dx * u, cyp = sy + dy * u, nxv = wx - cxp, nyv = wy - cyp, nl = (float) Math.sqrt(nxv * nxv + nyv * nyv);
+        if (nl < 0.01f) return;
+        nxv /= nl;
+        nyv /= nl;
+        float outD = shp[q + 5] + PAVE + band + 4;
+        int ox = (int) ((cxp + nxv * outD - wx0) / pxw), oy = (int) ((cyp + nyv * outD - wy0) / pxw);
+        int self = diagSrc[py * side + px];
+        int behind = k != Tile.PAVEMENT ? self : ox >= 0 && oy >= 0 && ox < side && oy < side ? diagSrc[oy * side + ox] : G[Tile.YARD];
+        pix[py * side + px] = mix(behind, G[Tile.PAVEMENT], cov);
     }
 
     // ------------------------------------------------------------------ the ground, pixel by pixel
@@ -423,12 +568,18 @@ public final class MapPainter {
         SOFT[Tile.FOREST] = C_FOREST;
         SOFT[Tile.FARM] = C_FARM;
         SOFT[Tile.ROCK] = C_ROCK;
-        CLS_COLOR[C_WATER] = MIDWATER;
-        CLS_COLOR[C_SAND] = GROUND[Tile.SAND];
-        CLS_COLOR[C_GRASS] = GROUND[Tile.GRASS];
-        CLS_COLOR[C_FOREST] = GROUND[Tile.FOREST];
-        CLS_COLOR[C_FARM] = GROUND[Tile.FARM];
-        CLS_COLOR[C_ROCK] = GROUND[Tile.ROCK];
+        System.arraycopy(classColours(GROUND), 0, CLS_COLOR, 0, NCLS);
+    }
+
+    private static int[] classColours(int[] g) {
+        int[] c = new int[NCLS];
+        c[C_WATER] = MIDWATER;
+        c[C_SAND] = g[Tile.SAND];
+        c[C_GRASS] = g[Tile.GRASS];
+        c[C_FOREST] = g[Tile.FOREST];
+        c[C_FARM] = g[Tile.FARM];
+        c[C_ROCK] = g[Tile.ROCK];
+        return c;
     }
 
     /** The margin of tiles round a chunk that its ground looks at (for the distance from the shore). */
@@ -666,10 +817,10 @@ public final class MapPainter {
                     // man-made: square, one colour (gardens and parks mottled smoothly)
                     int t = t(tx, ty);
                     if (realistic && natural(t)) {
-                        fillPlain(out, base, side, p, wi, GROUND[t], false, false);
+                        fillPlain(out, base, side, p, wi, G[t], false, false);
                         continue;
                     }
-                    int col = t == Tile.BUILDING && lvl >= 1 ? GROUND[Tile.BUILDING] : tileColorAt(tx, ty, realistic);
+                    int col = t == Tile.BUILDING && lvl >= 1 ? G[Tile.BUILDING] : tileColorAt(tx, ty, realistic);
                     for (int j = 0; j < p; j++) {
                         int o = base + j * side;
                         for (int i = 0; i < p; i++) out[o + i] = col;
@@ -701,9 +852,14 @@ public final class MapPainter {
                 }
                 local |= 1 << c0;
                 // furrows run one way or the other, field by field (only fields need to know)
-                boolean across = furrows && (local & 1 << C_FARM) != 0 && Rng.unit(seed, tx >> 3, ty >> 3) < 0.5f;
+                boolean across;
+                int farm = CLS[C_FARM];
+                if (nat != null && (local & 1 << C_FARM) != 0) { // national: along each field's rows, each field its own crop
+                    across = furrows && (ChunkGen.field(seed, tx, ty) & ChunkGen.F_ALONG_Y) == 0;
+                    farm = ChunkGen.fieldColour(seed, tx, ty, farm, nat.biome);
+                } else across = furrows && (local & 1 << C_FARM) != 0 && Rng.unit(seed, tx >> 3, ty >> 3) < 0.5f;
                 if (!mixed) {
-                    fillPlain(out, base, side, p, wi, c0 == C_WATER ? 0 : CLS_COLOR[c0], c0 == C_FARM && furrows, across);
+                    fillPlain(out, base, side, p, wi, c0 == C_WATER ? (iceAt(tx, ty) ? G[Tile.WATER] : 0) : c0 == C_FARM ? farm : CLS[c0], c0 == C_FARM && furrows, across);
                     continue;
                 }
                 // the kinds about, in order
@@ -760,7 +916,8 @@ public final class MapPainter {
                         if (s2 <= 0) k2 = -1;
                         else ep = (s1 - s2) * 1.1f * p; // about the distance to the edge, in pixels
                         int col;
-                        if (k1 == C_WATER) {
+                        if (k1 == C_WATER && iceAt(tx, ty)) col = shade(G[Tile.WATER], sh);
+                        else if (k1 == C_WATER) {
                             float d = (wd[wi] * (1 - ax) + wd[i10] * ax) * (1 - ay) + (wd[i01] * (1 - ax) + wd[i11] * ax) * ay;
                             col = waterColor(Math.max(0.5f, d));
                             if (k2 >= 0) {
@@ -769,7 +926,7 @@ public final class MapPainter {
                                 if (ep < fw) col = lerp(lerp(col, FOAM, 0.55f), col, ep / fw);
                             }
                         } else {
-                            col = shade(CLS_COLOR[k1], sh);
+                            col = shade(k1 == C_FARM ? farm : CLS[k1], sh);
                             if (k1 == C_FARM && furrows) {
                                 float cv = across ? fur[j] : fur[i];
                                 if (cv > 0) col = lerp(col, shade(col, 0.88f), cv);
@@ -788,7 +945,7 @@ public final class MapPainter {
                                 int other;
                                 if (k2 == C_WATER) other = lerp(SHALLOW, FOAM, 0.55f);
                                 else if (k1 == C_WATER && beachy(k2)) other = WET_SAND;
-                                else other = shade(CLS_COLOR[k2], sh);
+                                else other = shade(k2 == C_FARM ? farm : CLS[k2], sh);
                                 col = lerp(other, col, a);
                             }
                         }
@@ -934,7 +1091,7 @@ public final class MapPainter {
                 int tx = tx0 + x, ty = ty0 + y;
                 int t = t(tx, ty);
                 float px = x * p, py = y * p;
-                int c = GROUND[t];
+                int c = G[t];
                 switch (t) {
                     case Tile.PAVEMENT:
                     case Tile.PLAZA:

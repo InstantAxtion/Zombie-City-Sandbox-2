@@ -46,13 +46,27 @@ public final class Weather extends Module {
         return (d + 1) + " " + MONTHS[m];
     }
 
-    /** Degrees C now: the season, the time of day, the weather. */
+    /** The map's climate (Data.B_TEMPERATE...): real-scale maps take their preset's biome; today's maps are temperate. */
+    public int biome() {
+        return w.r.nation != null ? w.r.nation.biome : Data.B_TEMPERATE;
+    }
+
+    // per biome: the year's mean temperature and its swing from winter to summer, the swing from night to day (C)
+    private static final float[] MEAN = {11, 25, 19, -5}, SEASON = {13, 9, 8, 15}, DAILY = {5, 9, 4, 5};
+
+    /** Degrees C now: the season, the time of day, the weather (and the climate). */
     public float temperature() {
         double season = -Math.cos((dayOfYear() - 15) / 365.0 * 2 * Math.PI); // -1 mid January, +1 mid July
-        float mean = 11 + (float) season * 13;
+        int b = biome();
+        float mean = MEAN[b] + (float) season * SEASON[b];
         float h = w.hour();
-        float daily = (float) -Math.cos((h - 3) / 24.0 * 2 * Math.PI) * 5;
+        float daily = (float) -Math.cos((h - 3) / 24.0 * 2 * Math.PI) * DAILY[b];
         return mean + daily + tempOffset;
+    }
+
+    /** Frozen north: the lakes and rivers bear ice while it's cold. */
+    public boolean iced() {
+        return biome() == Data.B_FROZEN && temperature() < -2;
     }
 
     /** How fast the dead can move now (1 = normal). */
@@ -122,6 +136,11 @@ public final class Weather extends Module {
         float t = temperature();
         boolean winter = t < 3;
         float roll = r.nextFloat();
+        int b = biome();
+        if (b != Data.B_TEMPERATE) {
+            biomeChange(b, roll, winter, t);
+            return;
+        }
         switch (state) {
             case CLEAR: state = roll < 0.25f ? CLOUDY : roll < 0.3f ? FOG : CLEAR; break;
             case CLOUDY: state = roll < 0.25f ? (winter ? SNOW : RAIN) : roll < 0.45f ? CLEAR : CLOUDY; break;
@@ -130,6 +149,48 @@ public final class Weather extends Module {
             case FOG: state = roll < 0.4f ? CLEAR : roll < 0.5f ? CLOUDY : FOG; break;
             case SNOW: state = roll < 0.3f ? CLOUDY : SNOW; break;
             default: state = CLEAR;
+        }
+        if (state == SNOW && !winter) state = RAIN;
+        if (state == RAIN && t < 0) state = SNOW;
+        tempOffset += (r.nextFloat() - 0.5f) * 1.5f;
+        tempOffset *= 0.92f;
+        tempOffset += state == CLEAR ? 0.3f : state == STORM ? -0.5f : 0;
+    }
+
+    /**
+     * The weather of a biome other than the temperate one (whose odds above are today's): the desert clear and dry, a
+     * rare storm; the swamp humid, wet and often in fog; the frozen north grey, snowing much of the year.
+     */
+    private void biomeChange(int b, float roll, boolean winter, float t) {
+        Rng r = w.rng;
+        switch (b) {
+            case Data.B_DESERT:
+                switch (state) {
+                    case CLEAR: state = roll < 0.08f ? CLOUDY : CLEAR; break;
+                    case CLOUDY: state = roll < 0.06f ? STORM : roll < 0.55f ? CLEAR : CLOUDY; break;
+                    case STORM: state = roll < 0.7f ? CLOUDY : STORM; break;
+                    default: state = roll < 0.6f ? CLEAR : CLOUDY;
+                }
+                break;
+            case Data.B_SWAMP:
+                switch (state) {
+                    case CLEAR: state = roll < 0.25f ? CLOUDY : roll < 0.45f ? FOG : CLEAR; break;
+                    case CLOUDY: state = roll < 0.35f ? RAIN : roll < 0.5f ? FOG : roll < 0.65f ? CLEAR : CLOUDY; break;
+                    case RAIN: state = roll < 0.15f ? STORM : roll < 0.35f ? CLOUDY : RAIN; break;
+                    case STORM: state = roll < 0.5f ? RAIN : STORM; break;
+                    case FOG: state = roll < 0.18f ? CLEAR : roll < 0.3f ? CLOUDY : FOG; break; // it lies for hours
+                    default: state = CLOUDY;
+                }
+                break;
+            default: // frozen
+                switch (state) {
+                    case CLEAR: state = roll < 0.35f ? CLOUDY : roll < 0.42f ? FOG : CLEAR; break;
+                    case CLOUDY: state = roll < 0.4f ? (winter ? SNOW : RAIN) : roll < 0.55f ? CLEAR : CLOUDY; break;
+                    case RAIN: state = roll < 0.4f ? CLOUDY : RAIN; break;
+                    case FOG: state = roll < 0.4f ? CLEAR : roll < 0.5f ? CLOUDY : FOG; break;
+                    case SNOW: state = roll < 0.2f ? CLOUDY : SNOW; break;
+                    default: state = CLOUDY;
+                }
         }
         if (state == SNOW && !winter) state = RAIN;
         if (state == RAIN && t < 0) state = SNOW;

@@ -580,6 +580,10 @@ public final class WorldView {
     private static final int SHAPE_FLAT = 0, SHAPE_PITCHED = 1;
 
     private void roof(Gfx g, int b, int kind, float x, float y, float rw, float rh, float z, int roof, boolean detail) {
+        if (kind == Region.B_STADIUM || kind == Region.B_CAPITOL || kind == Region.B_CATHEDRAL) {
+            landmarkRoof(g, kind, x, y, rw, rh, z, roof);
+            return;
+        }
         int shape = Data.pitched(kind) ? SHAPE_PITCHED : SHAPE_FLAT;
         if (shape == SHAPE_PITCHED) {
             // two slopes either side of the ridge, one in the sun
@@ -625,6 +629,119 @@ public final class WorldView {
         }
         g.color(0x50000000);
         g.strokeRect(x, y, rw, rh, 1);
+    }
+
+    /**
+     * The landmarks' own roofs: a stadium's oval of stands round a striped pitch under its floodlights, the capitol's
+     * great dome on its colonnaded block, a cathedral's steep slate roof (its spire on the nave's west end).
+     */
+    private void landmarkRoof(Gfx g, int kind, float x, float y, float rw, float rh, float z, int roof) {
+        float cx = x + rw / 2, cy = y + rh / 2;
+        switch (kind) {
+            case Region.B_STADIUM: {
+                // the stands: an oval ring, shaded, then the pitch inside
+                g.color(MapPainter.shade(roof, 0.75f));
+                fillOval(g, x, y, rw, rh);
+                g.color(roof);
+                fillOval(g, x + rw * 0.04f, y + rh * 0.05f, rw * 0.92f, rh * 0.9f);
+                g.color(MapPainter.shade(roof, 0.88f));
+                for (int k = 1; k < 4; k++) strokeOval(g, x + rw * 0.04f * k * 1.6f, y + rh * 0.05f * k * 1.6f, rw * (1 - 0.08f * k * 1.6f), rh * (1 - 0.1f * k * 1.6f), Math.max(1, z));
+                float px = x + rw * 0.22f, py = y + rh * 0.26f, pw = rw * 0.56f, ph = rh * 0.48f;
+                for (int k = 0; k < 8; k++) {
+                    g.color(k % 2 == 0 ? 0xFF4E8A3E : 0xFF5A9646);
+                    g.fillRect(px + pw * k / 8f, py, pw / 8f + 0.5f, ph);
+                }
+                g.color(0xD0F0F0F0);
+                float lw = Math.max(1, 1.2f * z);
+                g.strokeRect(px + pw * 0.04f, py + ph * 0.06f, pw * 0.92f, ph * 0.88f, lw);
+                g.line(cx, py + ph * 0.06f, cx, py + ph * 0.94f, lw);
+                g.strokeCircle(cx, cy, Math.min(pw, ph) * 0.14f, lw);
+                // floodlight masts at the four corners
+                g.color(0xFFE8E4D0);
+                float m = Math.max(2, 4 * z);
+                g.fillCircle(x + rw * 0.12f, y + rh * 0.14f, m);
+                g.fillCircle(x + rw * 0.88f, y + rh * 0.14f, m);
+                g.fillCircle(x + rw * 0.12f, y + rh * 0.86f, m);
+                g.fillCircle(x + rw * 0.88f, y + rh * 0.86f, m);
+                break;
+            }
+            case Region.B_CAPITOL: {
+                g.color(MapPainter.shade(roof, 0.9f));
+                g.fillRect(x, y, rw, rh);
+                g.color(roof);
+                g.fillRect(x + rw * 0.03f, y + rh * 0.06f, rw * 0.94f, rh * 0.88f);
+                // the colonnade along the front
+                g.color(MapPainter.shade(roof, 0.78f));
+                for (int k = 0; k < 12; k++) g.fillRect(x + rw * (0.08f + k * 0.075f), y + rh * 0.8f, Math.max(1, rw * 0.02f), rh * 0.14f);
+                // the dome, lit from the top left, and its lantern
+                float dr = Math.min(rw, rh) * 0.42f;
+                g.color(0xFF6E7468);
+                g.fillCircle(cx + dr * 0.08f, cy + dr * 0.1f, dr * 1.02f);
+                g.color(0xFFD8D4C4);
+                g.fillCircle(cx, cy, dr);
+                g.color(0xFFF2EEE2);
+                g.fillCircle(cx - dr * 0.28f, cy - dr * 0.28f, dr * 0.5f);
+                g.color(0xFFB0A890);
+                g.strokeCircle(cx, cy, dr * 0.7f, Math.max(1, z));
+                g.color(0xFFE8D9A0);
+                g.fillCircle(cx, cy, dr * 0.16f);
+                break;
+            }
+            default: { // the cathedral: a steep roof, the ridge, and on the nave the spire
+                boolean wide = rw >= rh;
+                g.color(MapPainter.shade(roof, 1.1f));
+                if (wide) g.fillRect(x, y, rw, rh / 2 + 0.5f);
+                else g.fillRect(x, y, rw / 2 + 0.5f, rh);
+                g.color(MapPainter.shade(roof, 0.75f));
+                if (wide) g.fillRect(x, y + rh / 2, rw, rh / 2);
+                else g.fillRect(x + rw / 2, y, rw / 2, rh);
+                g.color(0xFF4A525A);
+                float lw = Math.max(1, 1.6f * z);
+                if (wide) g.line(x + 1, y + rh / 2, x + rw - 1, y + rh / 2, lw);
+                else g.line(x + rw / 2, y + 1, x + rw / 2, y + rh - 1, lw);
+                if (wide && rw > rh * 2) {
+                    // the west front's spire: a tall pointed shadow and its square base
+                    float s = rh * 0.62f, sx = x + s * 0.7f, sy = cy;
+                    g.color(0x50000000);
+                    g.line(sx, sy, sx + s * 1.6f, sy + s * 2.2f, s * 0.35f);
+                    g.color(0xFF7E868C);
+                    g.fillRect(sx - s * 0.5f, sy - s * 0.5f, s, s);
+                    g.color(0xFF5A6268);
+                    g.line(sx - s * 0.5f, sy - s * 0.5f, sx + s * 0.5f, sy + s * 0.5f, lw);
+                    g.line(sx + s * 0.5f, sy - s * 0.5f, sx - s * 0.5f, sy + s * 0.5f, lw);
+                    g.color(0xFFC8B880);
+                    g.fillCircle(sx, sy, Math.max(1.5f, s * 0.12f));
+                    // rose window at the east end
+                    g.color(0xFF8A6AA0);
+                    g.fillCircle(x + rw - rh * 0.3f, cy, rh * 0.18f);
+                }
+            }
+        }
+        g.color(0x50000000);
+        g.strokeRect(x, y, rw, rh, 1);
+    }
+
+    private final float[] ovalXY = new float[48 * 4];
+
+    /** An ellipse filling (x, y, w, h), as a polygon. */
+    private void fillOval(Gfx g, float x, float y, float w, float h) {
+        for (int i = 0; i < 32; i++) {
+            double a = i * Math.PI * 2 / 32;
+            ovalXY[i * 2] = x + w / 2 + (float) Math.cos(a) * w / 2;
+            ovalXY[i * 2 + 1] = y + h / 2 + (float) Math.sin(a) * h / 2;
+        }
+        g.fillPoly(ovalXY, 32);
+    }
+
+    private void strokeOval(Gfx g, float x, float y, float w, float h, float lw) {
+        for (int i = 0; i < 32; i++) {
+            double a = i * Math.PI * 2 / 32, b = (i + 1) * Math.PI * 2 / 32;
+            ovalXY[i * 4] = x + w / 2 + (float) Math.cos(a) * w / 2;
+            ovalXY[i * 4 + 1] = y + h / 2 + (float) Math.sin(a) * h / 2;
+            ovalXY[i * 4 + 2] = x + w / 2 + (float) Math.cos(b) * w / 2;
+            ovalXY[i * 4 + 3] = y + h / 2 + (float) Math.sin(b) * h / 2;
+        }
+        g.lines(ovalXY, 32, lw);
     }
 
     /** What stands on a flat roof: units, tanks, panels, a helipad, a sign. */
@@ -1480,7 +1597,10 @@ public final class WorldView {
                 }
             }
         }
-        if (overlay == OV_UTIL) utilities(g, cam);
+        if (overlay == OV_UTIL) {
+            if (nat != null) powerLines(g, cam, cam.x0() - 80, cam.y0() - 80, cam.x1() + 80, cam.y1() + 80, true);
+            utilities(g, cam);
+        }
         if (overlay == OV_SUPPLY) supplies(g, cam);
         if (z < 0.6f) for (Strategic.Column c : w.strat.columns) {
             if (!c.alive) continue;
@@ -2012,7 +2132,7 @@ public final class WorldView {
         float z = cam.zoom;
         float fade = 1 - districtFade(z);
         if (fade > 0) {
-            g.color(MapPainter.alpha(NationPainter.RIVER, fade));
+            g.color(MapPainter.alpha(nat.biome == Data.B_FROZEN ? 0xFFB8CCD8 : NationPainter.RIVER, fade)); // (frozen rivers white)
             for (int r = 0; r < nat.rivers.size(); r++) {
                 float[] p = nat.rivers.get(r);
                 float lw = Math.max(1.1f * dp, nat.riverWidth.get(r) * 16 * z);
@@ -2030,6 +2150,8 @@ public final class WorldView {
                 g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), Math.max(0.8f * dp, rg.ehalf[e] * 2 * z));
             }
         }
+        ferryLines(g, cam, x0, y0, x1, y1);
+        powerLines(g, cam, x0, y0, x1, y1, false);
         if (z >= 0.45f) return;
         RoadGraph rail = nat.rails;
         if (rail.edgeCount > 0) {
@@ -2056,6 +2178,161 @@ public final class WorldView {
                 g.line(cam.toScreenX(ax), cam.toScreenY(ay), cam.toScreenX(bx), cam.toScreenY(by), pass == 0 ? lw + 1.2f * dp : lw);
             }
         }
+    }
+
+    /**
+     * The ferries: each crossing a dashed line over the water (red while tied up), and the ferry itself on it, a
+     * white hull with its wake, heading for the far side (from the game's timetable; on a map alone, the clock).
+     */
+    private void ferryLines(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
+        java.util.List<int[]> fl = nat.ferries;
+        if (fl.isEmpty()) return;
+        RoadGraph rg = nat.roads;
+        float z = cam.zoom;
+        for (int i = 0; i < fl.size(); i++) {
+            int[] f = fl.get(i);
+            float ax = rg.nx[f[0]], ay = rg.ny[f[0]], bx = rg.nx[f[1]], by = rg.ny[f[1]];
+            if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) continue;
+            boolean tied = w != null && w.ferries != null && w.ferries.stopped(i);
+            float sx = cam.toScreenX(ax), sy = cam.toScreenY(ay), ex = cam.toScreenX(bx), ey = cam.toScreenY(by);
+            float len = (float) Math.hypot(ex - sx, ey - sy);
+            if (len < 2) continue;
+            float dash = Math.max(5 * dp, 160 * z), lw = Math.max(1.3f * dp, 10 * z);
+            g.color(tied ? 0xC0D05040 : 0xB0E8F0F4);
+            for (float d = 0; d < len; d += dash * 2) {
+                float t0 = d / len, t1 = Math.min(1, (d + dash) / len);
+                g.line(sx + (ex - sx) * t0, sy + (ey - sy) * t0, sx + (ex - sx) * t1, sy + (ey - sy) * t1, lw);
+            }
+            // the ferry
+            float[] p;
+            if (w != null && w.ferries != null) p = w.ferries.position(i);
+            else {
+                float c = 60, t = (time + i * 23.7f) % (2 * c);
+                boolean back = t >= c;
+                float u = (back ? t - c : t) / c;
+                u = u * u * (3 - 2 * u);
+                if (back) u = 1 - u;
+                p = new float[]{ax + (bx - ax) * u, ay + (by - ay) * u, (bx - ax) * (back ? -1 : 1), (by - ay) * (back ? -1 : 1), 0};
+            }
+            float px = cam.toScreenX(p[0]), py = cam.toScreenY(p[1]);
+            float hl = (float) Math.hypot(p[2], p[3]);
+            if (hl < 1e-3f) continue;
+            float hx = p[2] / hl, hy = p[3] / hl;
+            float L = Math.max(7 * dp, 280 * z), B = L * 0.3f; // about 70 m long
+            if (p[4] == 0) { // the wake
+                g.color(0x60FFFFFF);
+                g.line(px - hx * L * 0.5f, py - hy * L * 0.5f, px - hx * L * 2.2f, py - hy * L * 2.2f, B * 0.9f);
+            }
+            g.color(0xE0101418);
+            g.line(px - hx * (L * 0.5f + dp), py - hy * (L * 0.5f + dp), px + hx * (L * 0.5f + dp), py + hy * (L * 0.5f + dp), B + 2 * dp);
+            g.color(0xFFF2F2EE);
+            g.line(px - hx * L * 0.5f, py - hy * L * 0.5f, px + hx * L * 0.42f, py + hy * L * 0.42f, B);
+            g.color(0xFF2E5A8C);
+            g.line(px - hx * L * 0.25f, py - hy * L * 0.25f, px + hx * L * 0.15f, py + hy * L * 0.15f, B * 0.45f);
+        }
+    }
+
+    /**
+     * The transmission lines from the power stations to the towns they feed: from the region view a thin grey line,
+     * at street zoom the pylons (a lattice tower every 300 m) with the wires sagging between; a line that's down is
+     * dashed red. On the utilities layer every line is drawn bold in its grid's colour, green while it carries power,
+     * red where it's cut or its station is lost, so it shows which towns each station feeds.
+     */
+    private void powerLines(Gfx g, Camera cam, float x0, float y0, float x1, float y1, boolean layer) {
+        java.util.List<Nation.PowerLine> pl = nat.powerLines;
+        if (pl.isEmpty()) return;
+        float z = cam.zoom;
+        if (!layer && z < 0.004f) return;
+        boolean pylons = !layer && z >= 0.12f;
+        for (int i = 0; i < pl.size(); i++) {
+            Nation.PowerLine l = pl.get(i);
+            float[] p = l.pts;
+            float mnx = Float.MAX_VALUE, mny = Float.MAX_VALUE, mxx = -Float.MAX_VALUE, mxy = -Float.MAX_VALUE;
+            for (int k = 0; k < p.length; k += 2) {
+                mnx = Math.min(mnx, p[k]);
+                mxx = Math.max(mxx, p[k]);
+                mny = Math.min(mny, p[k + 1]);
+                mxy = Math.max(mxy, p[k + 1]);
+            }
+            if (mxx < x0 || mnx > x1 || mxy < y0 || mny > y1) continue;
+            boolean cut = w != null && i < w.infra.lineCut.length && w.infra.lineCut[i];
+            boolean on = !cut && (w == null || l.grid < 0 || l.grid >= w.strat.gridOn.length || w.strat.gridOn[l.grid]) && (w == null || l.from < 0 || w.infra.fed(l.from));
+            int col;
+            float lw;
+            if (layer) {
+                col = on ? 0xF040C050 : 0xF0E04030;
+                lw = Math.max(2.2f * dp, 6 * z);
+            } else {
+                col = cut ? 0xD0D04030 : 0xC0B4A0D8; // a pale violet, apart from the roads' greys
+                lw = Math.max(1f * dp, 2.5f * z);
+            }
+            if (layer) { // a dark edge under the whole line first, so the spans join up
+                g.color(0xA0000000);
+                for (int k = 0; k + 3 < p.length; k += 2)
+                    g.line(cam.toScreenX(p[k]), cam.toScreenY(p[k + 1]), cam.toScreenX(p[k + 2]), cam.toScreenY(p[k + 3]), lw + 2 * dp);
+            }
+            for (int k = 0; k + 3 < p.length; k += 2) {
+                float ax = cam.toScreenX(p[k]), ay = cam.toScreenY(p[k + 1]), bx = cam.toScreenX(p[k + 2]), by = cam.toScreenY(p[k + 3]);
+                boolean sea = l.wet[k / 2] != 0 && l.wet[k / 2 + 1] != 0;
+                g.color(col);
+                if (cut || sea) { // dashed: down, or a cable under the water
+                    float len = (float) Math.hypot(bx - ax, by - ay), d = Math.max(4 * dp, lw * 3);
+                    for (float t = 0; t < len; t += d * 2) {
+                        float u0 = t / len, u1 = Math.min(1, (t + d) / len);
+                        g.line(ax + (bx - ax) * u0, ay + (by - ay) * u0, ax + (bx - ax) * u1, ay + (by - ay) * u1, lw);
+                    }
+                    continue;
+                }
+                if (!pylons) {
+                    g.line(ax, ay, bx, by, lw);
+                    if (!layer && z >= 0.02f) g.fillCircle(ax, ay, lw * 1.3f); // the pylons as dots
+                    continue;
+                }
+                // three wires, each sagging a little between the pylons
+                float dx = bx - ax, dy = by - ay, len = (float) Math.hypot(dx, dy);
+                if (len < 1) continue;
+                float nx = -dy / len, ny = dx / len, sp = Math.max(1.5f * dp, 22 * z);
+                g.color(0x60000000);
+                g.line(ax + 10 * z, ay + 14 * z, bx + 10 * z, by + 14 * z, Math.max(1, 1.2f * z));
+                g.color(0xD0404448);
+                for (int wv = -1; wv <= 1; wv++) {
+                    float ox = nx * sp * wv, oy = ny * sp * wv, sag = Math.max(1, 12 * z);
+                    float mx = (ax + bx) / 2 + ox, my = (ay + by) / 2 + oy + sag;
+                    g.line(ax + ox, ay + oy, mx, my, Math.max(1, 1.1f * z));
+                    g.line(mx, my, bx + ox, by + oy, Math.max(1, 1.1f * z));
+                }
+            }
+            if (pylons)
+                for (int k = 0; k < p.length; k += 2) {
+                    if (l.wet[k / 2] != 0) continue;
+                    float sx = cam.toScreenX(p[k]), sy = cam.toScreenY(p[k + 1]);
+                    if (sx < -20 || sy < -20 || sx > cam.sw + 20 || sy > cam.sh + 20) continue;
+                    float r = Math.max(2.5f * dp, 40 * z);
+                    // a lattice tower from above: its square footing, the cross bracing, the arms across the line
+                    g.color(0x50000000);
+                    g.fillRect(sx - r * 0.5f + r * 0.4f, sy - r * 0.5f + r * 0.6f, r, r);
+                    g.color(0xFF5A5E62);
+                    g.strokeRect(sx - r * 0.5f, sy - r * 0.5f, r, r, Math.max(1, r * 0.12f));
+                    g.line(sx - r * 0.5f, sy - r * 0.5f, sx + r * 0.5f, sy + r * 0.5f, Math.max(1, r * 0.08f));
+                    g.line(sx + r * 0.5f, sy - r * 0.5f, sx - r * 0.5f, sy + r * 0.5f, Math.max(1, r * 0.08f));
+                    int k2 = Math.min(p.length - 2, k + 2), k1 = Math.max(0, k - 2);
+                    float dx = p[k2] - p[k1], dy = p[k2 + 1] - p[k1 + 1], len = (float) Math.hypot(dx, dy);
+                    if (len > 1) {
+                        float ax2 = -dy / len, ay2 = dx / len, arm = Math.max(1.5f * dp, 26 * z);
+                        g.color(0xFF6A6E72);
+                        g.line(sx - ax2 * arm * 1.3f, sy - ay2 * arm * 1.3f, sx + ax2 * arm * 1.3f, sy + ay2 * arm * 1.3f, Math.max(1, r * 0.14f));
+                    }
+                }
+        }
+        if (layer) // the stations, ringed in their state's colour
+            for (Region.Facility f : nat.facilities) {
+                if (f.kind != Region.F_POWER) continue;
+                float sx = cam.toScreenX(f.x), sy = cam.toScreenY(f.y);
+                if (sx < -30 || sy < -30 || sx > cam.sw + 30 || sy > cam.sh + 30) continue;
+                boolean on = w == null || f.grid < 0 || f.grid >= w.strat.gridOn.length || w.strat.gridOn[f.grid];
+                g.color(on ? 0xFF40C050 : 0xFFE04030);
+                g.strokeCircle(sx, sy, 12 * dp, 2.5f * dp);
+            }
     }
 
     private int[] natStamp;
@@ -2227,6 +2504,7 @@ public final class WorldView {
                     if (two) labelAlways(g, people(s.residents), sx, sy + (size * 0.4f + 11) * dp, 10, 0xFFE0E0E0, Gfx.ALIGN_CENTER, false);
                 }
         }
+        landmarkLabels(g, cam);
         if (z >= 1.2f) return;
         for (Region.Facility f : nat.facilities) {
             int k = f.kind;
@@ -2245,6 +2523,131 @@ public final class WorldView {
             if (z > 0.35f && names && f.name != null) {
                 float tw = g.textWidth(f.name, 10.5f * dp, false), ly = sy + s + 12 * dp;
                 if (place(sx - tw / 2, ly - 10 * dp, sx + tw / 2, ly + 3 * dp)) labelAlways(g, f.name, sx, ly, 10.5f, 0xFFFFFFFF, Gfx.ALIGN_CENTER, false);
+            }
+        }
+    }
+
+    /**
+     * The landmarks: a gold badge and the name (the capital's from the country view, every city's from the region
+     * view), the badge alone once the buildings stand up; the famous bridge's towers and cables over its span.
+     */
+    private void landmarkLabels(Gfx g, Camera cam) {
+        float z = cam.zoom;
+        for (Nation.Landmark l : nat.landmarks) {
+            if (l.edge >= 0 && z > 0.02f) bridgeTowers(g, cam, l);
+            boolean cap = l.settlement >= 0 && nat.settlements.get(l.settlement).capital;
+            if (z < (cap ? 0.004f : 0.009f) || z > 1.6f) continue;
+            float sx = cam.toScreenX(l.x), sy = cam.toScreenY(l.y);
+            if (sx < -60 * dp || sy < -30 * dp || sx > cam.sw + 60 * dp || sy > cam.sh + 30 * dp) continue;
+            float r = (z < 0.03f ? 6.5f : 8.5f) * dp;
+            if (!place(sx - r - dp, sy - r - dp, sx + r + dp, sy + r + dp)) continue;
+            g.color(0xE0000000);
+            g.fillCircle(sx, sy, r + 1.5f * dp);
+            g.color(0xFFD8A830);
+            g.fillCircle(sx, sy, r);
+            g.color(0xFF3A2A08);
+            landmarkGlyph(g, l.id, sx, sy, r);
+            if (!names || z > 0.6f) continue;
+            float size = cap ? 11.5f : 10.5f, tw = g.textWidth(l.name, size * dp, true), ly = sy + r + (size + 2) * dp;
+            if (place(sx - tw / 2, ly - size * dp, sx + tw / 2, ly + 3 * dp)) labelAlways(g, l.name, sx, ly, size, 0xFFFFE4A0, Gfx.ALIGN_CENTER, true);
+        }
+    }
+
+    /** A small picture of each kind of landmark on its badge. */
+    private void landmarkGlyph(Gfx g, String id, float x, float y, float r) {
+        float lw = Math.max(1, r * 0.16f);
+        switch (id) {
+            case "stadium":
+                g.strokeCircle(x, y, r * 0.55f, lw);
+                g.line(x - r * 0.3f, y, x + r * 0.3f, y, lw);
+                break;
+            case "capitol":
+                g.fillCircle(x, y - r * 0.05f, r * 0.35f);
+                g.fillRect(x - r * 0.6f, y + r * 0.2f, r * 1.2f, r * 0.3f);
+                break;
+            case "cathedral":
+                g.line(x, y - r * 0.65f, x, y + r * 0.6f, lw * 1.4f);
+                g.line(x - r * 0.4f, y - r * 0.25f, x + r * 0.4f, y - r * 0.25f, lw * 1.4f);
+                break;
+            case "towers":
+                g.fillRect(x - r * 0.45f, y - r * 0.6f, r * 0.3f, r * 1.2f);
+                g.fillRect(x + r * 0.15f, y - r * 0.45f, r * 0.3f, r * 1.05f);
+                break;
+            case "university":
+                g.fillRect(x - r * 0.55f, y - r * 0.15f, r * 1.1f, r * 0.2f);
+                g.line(x - r * 0.6f, y - r * 0.15f, x, y - r * 0.55f, lw);
+                g.line(x, y - r * 0.55f, x + r * 0.6f, y - r * 0.15f, lw);
+                g.fillRect(x - r * 0.45f, y + r * 0.35f, r * 0.9f, r * 0.15f);
+                break;
+            case "hospital":
+                g.fillRect(x - r * 0.5f, y - r * 0.15f, r, r * 0.3f);
+                g.fillRect(x - r * 0.15f, y - r * 0.5f, r * 0.3f, r);
+                break;
+            case "mall":
+                g.fillRect(x - r * 0.45f, y - r * 0.2f, r * 0.9f, r * 0.6f);
+                g.line(x - r * 0.25f, y - r * 0.2f, x - r * 0.25f, y - r * 0.5f, lw);
+                g.line(x + r * 0.25f, y - r * 0.2f, x + r * 0.25f, y - r * 0.5f, lw);
+                break;
+            case "port":
+                g.line(x - r * 0.5f, y - r * 0.5f, x - r * 0.5f, y + r * 0.5f, lw * 1.3f);
+                g.line(x - r * 0.5f, y - r * 0.5f, x + r * 0.55f, y - r * 0.5f, lw * 1.3f);
+                g.fillRect(x - r * 0.1f, y + r * 0.1f, r * 0.6f, r * 0.35f);
+                break;
+            case "bridge":
+                g.line(x - r * 0.6f, y + r * 0.2f, x + r * 0.6f, y + r * 0.2f, lw * 1.3f);
+                g.line(x - r * 0.3f, y - r * 0.5f, x - r * 0.3f, y + r * 0.2f, lw);
+                g.line(x + r * 0.3f, y - r * 0.5f, x + r * 0.3f, y + r * 0.2f, lw);
+                g.line(x - r * 0.6f, y + r * 0.05f, x - r * 0.3f, y - r * 0.5f, lw * 0.7f);
+                g.line(x - r * 0.3f, y - r * 0.5f, x + r * 0.3f, y - r * 0.5f, lw * 0.7f);
+                g.line(x + r * 0.3f, y - r * 0.5f, x + r * 0.6f, y + r * 0.05f, lw * 0.7f);
+                break;
+            default:
+                g.fillCircle(x, y, r * 0.3f);
+        }
+    }
+
+    /** The famous bridge: two towers a third of the way from each end, the cables sagging between them. */
+    private void bridgeTowers(Gfx g, Camera cam, Nation.Landmark l) {
+        RoadGraph rg = nat.roads;
+        int e = l.edge;
+        float ax = rg.nx[rg.ea[e]], ay = rg.ny[rg.ea[e]], bx = rg.nx[rg.eb[e]], by = rg.ny[rg.eb[e]];
+        float len = (float) Math.hypot(bx - ax, by - ay);
+        if (len < 1) return;
+        float ux = (bx - ax) / len, uy = (by - ay) / len, nx = -uy, ny = ux;
+        float half = rg.ehalf[e] + 10, z = cam.zoom;
+        float t0 = 0.22f, t1 = 0.78f;
+        float lw = Math.max(1.2f * dp, 3 * z);
+        for (int side = -1; side <= 1; side += 2) {
+            // the cable: from the deck at the ends up over both towers, sagging in the middle
+            float px = 0, py = 0;
+            for (int i = 0; i <= 24; i++) {
+                float t = i / 24f;
+                float lift;
+                if (t < t0) lift = t / t0;
+                else if (t > t1) lift = (1 - t) / (1 - t1);
+                else {
+                    float m = (t - t0) / (t1 - t0) * 2 - 1;
+                    lift = 0.25f + 0.75f * m * m;
+                }
+                float wx = ax + ux * len * t + nx * half * side, wy = ay + uy * len * t + ny * half * side - lift * 140;
+                float sx = cam.toScreenX(wx), sy = cam.toScreenY(wy);
+                if (i > 0) {
+                    g.color(0xC0D8C8A0);
+                    g.line(px, py, sx, sy, lw);
+                }
+                px = sx;
+                py = sy;
+            }
+        }
+        for (float t : new float[]{t0, t1}) {
+            float cx = ax + ux * len * t, cy = ay + uy * len * t;
+            for (int side = -1; side <= 1; side += 2) {
+                float sx = cam.toScreenX(cx + nx * half * side), sy = cam.toScreenY(cy + ny * half * side);
+                float th = Math.max(4 * dp, 140 * z), tw = Math.max(2 * dp, 14 * z);
+                g.color(0xFF7A2E22);
+                g.fillRect(sx - tw / 2, sy - th, tw, th);
+                g.color(0x40000000);
+                g.fillRect(sx - tw / 2 + tw * 0.6f, sy - th, tw * 0.4f, th);
             }
         }
     }

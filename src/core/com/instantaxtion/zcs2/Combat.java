@@ -219,6 +219,7 @@ final class Combat {
 
     /** An explosion: hurts everything in reach, the dead and the living alike. killer may be -1. */
     void blast(float x, float y, float rad, float dmg, int killer, int faction) {
+        if (rad >= 48) w.infra.blastAt(x, y, rad); // a big blast brings down a power line (national maps)
         Ents e = w.e;
         w.fx.add(rad > 90 ? Effects.BIGBLAST : Effects.BLAST, x, y, rad, 0, rad > 90 ? 1.6f : 0.7f);
         w.fx.add(Effects.SMOKE, x, y, rad, 0, 6f);

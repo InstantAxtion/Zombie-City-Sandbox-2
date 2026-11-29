@@ -14,7 +14,7 @@ import java.util.Map;
  * each kind a loaded content.ini has is installed here for them (a file without a kind keeps the one in use).
  */
 public final class Data {
-    static final String[] KINDS = {"names", "building", "preset", "origin", "outside"};
+    static final String[] KINDS = {"names", "building", "preset", "origin", "outside", "landmark"};
 
     static boolean isKind(String k) {
         for (String s : KINDS) if (s.equals(k)) return true;
@@ -41,10 +41,30 @@ public final class Data {
         public float level, relief, feature, featureAt, featureCap, featureScale;
         public int riversMin, riversMax;
         public boolean naval;
+        /** Real-scale maps only: the climate and ground (BIOMES), offshore islands with towns, and a country of islands. */
+        public int biome, islands;
+        public boolean archipelago;
+    }
+
+    public static final String[] BIOMES = {"temperate", "desert", "swamp", "frozen"};
+    public static final int B_TEMPERATE = 0, B_DESERT = 1, B_SWAMP = 2, B_FROZEN = 3;
+
+    /**
+     * A named landmark of a real-scale country (a stadium, the capitol, a cathedral...): what it's called, the building
+     * kind it's drawn as, where it goes (the capital, every city, the towns; the district types it likes, and how far
+     * out from the middle), its layout on its block (Nation.LM_*) and how many floors its buildings have.
+     */
+    public static final class Landmark {
+        public String id, name, layout, desc;
+        public int building, floors;
+        public String[] places, districts;
+        public float near, far;
     }
 
     /** A place an outbreak can start: a built-in start, or at a facility of a kind. */
     public static final class Origin {
+        /** start = landmark: the landmark of this id (on a real-scale map; elsewhere, the capital's centre). */
+        public String landmark;
         public String id, name, desc, start;
         /** For start = facility: the facility kind (Region.F_*), and how many of the dead start on the street. */
         public int facility = -1, street = 300;
@@ -59,6 +79,8 @@ public final class Data {
     final List<Building> buildings = new ArrayList<Building>();
     final List<Preset> presets = new ArrayList<Preset>();
     final List<Origin> origins = new ArrayList<Origin>();
+    final List<Landmark> landmarks = new ArrayList<Landmark>();
+    private boolean hasLandmarks;
     final Map<String, String[]> outside = new LinkedHashMap<String, String[]>();
     private boolean hasNames, hasBuildings, hasPresets, hasOrigins, hasOutside;
 
@@ -108,7 +130,31 @@ public final class Data {
                 throw new IOException(where + ": rivers is a number or a range like 1-2, not " + rv);
             }
             p.naval = num(b, "naval", where, 0) > 0;
+            String bio = str(b, "biome", "temperate");
+            p.biome = -1;
+            for (int i = 0; i < BIOMES.length; i++) if (BIOMES[i].equals(bio)) p.biome = i;
+            if (p.biome < 0) throw new IOException(where + ": biome is temperate, desert, swamp or frozen, not " + bio);
+            p.islands = num(b, "islands", where, 0);
+            p.archipelago = num(b, "archipelago", where, 0) > 0;
             presets.add(p);
+        } else if (kind.equals("landmark")) {
+            hasLandmarks = true;
+            Landmark l = new Landmark();
+            l.id = id;
+            l.name = str(b, "name", id);
+            l.desc = str(b, "desc", "");
+            l.layout = str(b, "layout", id);
+            String bk = str(b, "building", "office");
+            l.building = -1;
+            for (Building k : buildings) if (k.id.equals(bk)) l.building = k.index;
+            if (l.building < 0 && buildings0 != null) for (Building k : buildings0.buildings) if (k.id.equals(bk)) l.building = k.index;
+            if (l.building < 0) throw new IOException(where + ": no [building " + bk + "]");
+            l.floors = num(b, "floors", where, 3);
+            l.places = list(str(b, "in", "capital"), false);
+            l.districts = list(str(b, "districts", "core, dense, mixed"), false);
+            l.near = fnum(b, "near", where, 0);
+            l.far = fnum(b, "far", where, 1);
+            landmarks.add(l);
         } else if (kind.equals("origin")) {
             hasOrigins = true;
             Origin o = new Origin();
@@ -123,6 +169,10 @@ public final class Data {
                 o.start = "facility";
             }
             o.street = num(b, "street", where, 300);
+            if (b.containsKey("landmark")) {
+                o.landmark = str(b, "landmark", "");
+                o.start = "landmark";
+            }
             origins.add(o);
         }
     }
@@ -202,7 +252,7 @@ public final class Data {
 
     // ------------------------------------------------------------------ the tables in use
 
-    private static volatile Data names0, buildings0, presets0, origins0, outside0;
+    private static volatile Data names0, buildings0, presets0, origins0, outside0, landmarks0;
 
     /** Installs each kind this file has. */
     static synchronized void install(Data d) {
@@ -211,6 +261,13 @@ public final class Data {
         if (d.hasPresets) presets0 = d;
         if (d.hasOrigins) origins0 = d;
         if (d.hasOutside) outside0 = d;
+        if (d.hasLandmarks) landmarks0 = d;
+    }
+
+    /** The landmarks a real-scale country is given (none if content.ini has no [landmark] sections). */
+    public static List<Landmark> landmarks() {
+        if (landmarks0 == null && presets0 == null) fallback();
+        return landmarks0 == null ? new ArrayList<Landmark>() : landmarks0.landmarks;
     }
 
     /** A tool that made a map before loading any content: the built-in content.ini from the working directory. */
@@ -319,6 +376,11 @@ public final class Data {
 
     public static String presetName(int i) {
         return preset(i).name;
+    }
+
+    /** A preset's climate and ground on real-scale maps (B_TEMPERATE...); today's maps are all temperate. */
+    public static int biome(int preset) {
+        return preset >= 0 && preset < presetCount() ? preset(preset).biome : B_TEMPERATE;
     }
 
     /** The kind of land a preset makes (RegionGen.COAST...). */

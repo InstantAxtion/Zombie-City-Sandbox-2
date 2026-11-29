@@ -15,6 +15,14 @@ try to live through it as one person.
 
 ## What's in it
 
+- **Countries of their own.** Coast, River Valley, Highlands and Lake District, and now Islands (towns on islands
+  off the coast) and Archipelago (a country of islands), linked by bridges or by ferries that carry refugees and the
+  infection until they're stopped; Desert, Swamp and Frozen North, each with its ground, colours and weather (heat
+  that rots the dead, fog, cold that slows them, frozen lakes). Suburbs and towns have curving streets, crescents,
+  cul-de-sacs and ragged edges, old towns their own crooked streets; trains run through every city's central station;
+  named landmarks (the Capitol, a stadium, a cathedral, twin towers, a university, a general hospital, a mall, a port,
+  the longest bridge) can be tapped and are where some outbreaks start; power lines run from each station to the
+  towns it feeds, and storms and blasts bring them down until engineers mend them.
 - **One camera from a street corner to the whole country.** Pinch to zoom. Close in, every person, car and
   shot, and buildings that stand up and lean as you pan. Further out, people become dots. From high up you see
   the infection as a red stain over the map, hordes on the march, refugee columns on the roads, formations as
@@ -173,7 +181,8 @@ The game is plain Java with no libraries and no game engine.
 ```
 
 The suite takes four to five minutes on two cores. `ScaleProbe` measures the real-scale maps (memory, new-game
-time, the step, the active set, fast-forward), `NationView` draws one at every zoom and flies across it.
+time, the step, the active set, fast-forward), `NationView` draws one at every zoom and flies across it, `VarietyShot outDir [preset] [seed]` shoots a
+preset's country, capital, central station, suburbs, towns, ferries, landmarks and power lines at every zoom.
 
 `build.sh` needs the Android command-line tools: on Ubuntu or Debian,
 `sudo apt-get install aapt dalvik-exchange zipalign apksigner android-sdk-platform-23`.
@@ -229,7 +238,9 @@ trigger.5 = time:30 -> message:Reports of the dead in the hills
 
 The data the map makers use is there too: `[names]` (places, people, callsigns), `[building]` (each kind's name,
 roof colours on today's and national maps, pitched or flat, lit at night), `[preset]` (a map preset's terrain
-and the numbers that shape it; add one with index 4 on), `[origin]` (where an outbreak can start: a built-in start,
+and the numbers that shape it, and on national maps its biome, offshore islands or a country of islands; add one with
+index 9 on), `[landmark]` (the named places of a real-scale country: name, building, which places get one, the
+districts and distance from the middle it likes, its layout), `[origin]` (where an outbreak can start: a built-in start,
 or any kind of facility) and `[outside]` (the formations national mobilisation sends). These are kept out of the
 rules' fingerprint, and the built-in file makes exactly the maps the code made before. A `content.ini` without one
 of them keeps the built-in one. Mistakes are reported with the line and section.
