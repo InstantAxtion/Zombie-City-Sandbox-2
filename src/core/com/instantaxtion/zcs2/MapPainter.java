@@ -383,8 +383,10 @@ public final class MapPainter {
         paintDetails(pix, cx * CHUNK, cy * CHUNK, ppt, lvl);
         if (nat != null) {
             smoothDiagonals(pix, cx * CHUNK, cy * CHUNK, ppt, side);
+            countryLanes(pix, cx * CHUNK, cy * CHUNK, ppt, side);
             parkPaths(pix, cx * CHUNK, cy * CHUNK, ppt, side);
             railTracks(pix, cx * CHUNK, cy * CHUNK, ppt, side);
+            farmTracks(pix, cx * CHUNK, cy * CHUNK, ppt, side);
         }
         img.setPixels(pix, side, side);
         if (hasLanes(cx * CHUNK, cy * CHUNK, lvl)) paintLanes(img.gfx(), cx * CHUNK, cy * CHUNK, ppt, lvl);
@@ -434,7 +436,8 @@ public final class MapPainter {
             if ((ns + 3) * 6 > shp.length) shp = java.util.Arrays.copyOf(shp, shp.length * 2);
             int o = ns++ * 6;
             int mt = nat.sector(Math.max(0, Math.min(nat.size - 1, (int) ((ax + bx) / 32))), Math.max(0, Math.min(nat.size - 1, (int) ((ay + by) / 32))));
-            if ((ax == bx || ay == by) && nat.organicAt(mt) != Nation.O_GRID) {
+            boolean band = ChunkGen.band(g, e);
+            if (band && nat.organicAt(mt) != Nation.O_GRID) {
                 // a straight piece of a curving town's street: smoothed as a stroke too, so it meets its bent
                 // neighbours without a step (its band of whole tiles reaches half a tile past lh)
                 shp[o] = 0;
@@ -444,7 +447,7 @@ public final class MapPainter {
                 shp[o + 4] = by;
                 shp[o + 5] = ((int) (g.ehalf[e] / 16) + 0.5f) * 16;
                 anyCurve = true;
-            } else if (ax == bx || ay == by) { // ChunkGen's band of whole tiles
+            } else if (band) { // ChunkGen's band of whole tiles
                 int lh = (int) (g.ehalf[e] / 16);
                 shp[o] = 1;
                 shp[o + 1] = ((float) Math.floor(Math.min(ax, bx) / 16) - lh) * 16;
@@ -524,6 +527,102 @@ public final class MapPainter {
                     int in = ix >= 0 && iy >= 0 && ix < side && iy < side ? diagSrc[iy * side + ix] : self;
                     int out = ox >= 0 && oy >= 0 && ox < side && oy < side ? diagSrc[oy * side + ox] : self;
                     pix[py * side + px] = mix(out, in, cov);
+                }
+        }
+    }
+
+    private float[] lseg = new float[64], oseg = new float[64];
+
+    /**
+     * National maps: country lanes as narrow paved roads, not the width of whole tiles that ChunkGen marks them on:
+     * a strip of paler, weathered asphalt about a lane and a half wide down the middle, its edges soft and a little
+     * ragged, mown grass verges either side over the rest of the marked tiles, fading into the ground beside at an
+     * edge of their own. Where a lane meets another road, that road keeps its own width.
+     */
+    private void countryLanes(int[] pix, int X0, int Y0, int ppt, int side) {
+        RoadGraph g = nat.roads;
+        if (g.chunkEdgeStart == null || g.chunkW != nat.sw) return;
+        int c = (Y0 / Chunk.SIZE) * g.chunkW + X0 / Chunk.SIZE;
+        float pxw = Tile.SIZE / (float) ppt;
+        float wx0 = X0 * Tile.SIZE, wy0 = Y0 * Tile.SIZE, wspan = side * pxw;
+        final float TILE_R = 36, LANE_R = 13; // marked tiles reach about TILE_R from the middle
+        int nl = 0, no = 0;
+        for (int k = g.chunkEdgeStart[c]; k < g.chunkEdgeStart[c + 1]; k++) {
+            int e = g.chunkEdge[k];
+            float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
+            float m = Math.max(g.ehalf[e], TILE_R) + 40;
+            if (Math.max(ax, bx) + m < wx0 || Math.min(ax, bx) - m > wx0 + wspan || Math.max(ay, by) + m < wy0 || Math.min(ay, by) - m > wy0 + wspan) continue;
+            boolean lane = g.ekind[e] == RoadGraph.STREET && g.ehalf[e] == NationGen.LANE_HALF && !ChunkGen.band(g, e);
+            if (lane) {
+                if ((nl + 1) * 4 > lseg.length) lseg = java.util.Arrays.copyOf(lseg, lseg.length * 2);
+                lseg[nl * 4] = ax;
+                lseg[nl * 4 + 1] = ay;
+                lseg[nl * 4 + 2] = bx;
+                lseg[nl * 4 + 3] = by;
+                nl++;
+            } else {
+                if ((no + 1) * 5 > oseg.length) oseg = java.util.Arrays.copyOf(oseg, oseg.length * 2);
+                oseg[no * 5] = ax;
+                oseg[no * 5 + 1] = ay;
+                oseg[no * 5 + 2] = bx;
+                oseg[no * 5 + 3] = by;
+                // how far that road's own tiles reach (a square band: its half-diagonal)
+                oseg[no * 5 + 4] = ChunkGen.band(g, e) ? ((int) (g.ehalf[e] / 16) + 1) * 16 * 1.42f : Math.max(g.ehalf[e] - 4, 24) + 12;
+                no++;
+            }
+        }
+        if (nl == 0) return;
+        if (diagSrc == null || diagSrc.length < side * side) diagSrc = new int[side * side];
+        System.arraycopy(pix, 0, diagSrc, 0, side * side);
+        int asphalt = mix(G[Tile.ROAD], 0xFF8E8880, 0.3f), worn = mix(asphalt, 0xFF9A9284, 0.35f);
+        float soft = Math.max(pxw, 3.5f);
+        for (int s = 0; s < nl; s++) {
+            float ax = lseg[s * 4], ay = lseg[s * 4 + 1], bx = lseg[s * 4 + 2], by = lseg[s * 4 + 3];
+            int px0 = Math.max(0, (int) ((Math.min(ax, bx) - TILE_R - wx0) / pxw)), px1 = Math.min(side - 1, (int) ((Math.max(ax, bx) + TILE_R - wx0) / pxw));
+            int py0 = Math.max(0, (int) ((Math.min(ay, by) - TILE_R - wy0) / pxw)), py1 = Math.min(side - 1, (int) ((Math.max(ay, by) + TILE_R - wy0) / pxw));
+            for (int py = py0; py <= py1; py++)
+                for (int px = px0; px <= px1; px++) {
+                    float wx = wx0 + (px + 0.5f) * pxw, wy = wy0 + (py + 0.5f) * pxw;
+                    if (NationPainter.segDist2(wx, wy, ax, ay, bx, by) > TILE_R * TILE_R) continue;
+                    // the nearest lane decides (each pixel painted once)
+                    float best = Float.MAX_VALUE;
+                    int bs = -1;
+                    for (int t = 0; t < nl; t++) {
+                        float d2 = NationPainter.segDist2(wx, wy, lseg[t * 4], lseg[t * 4 + 1], lseg[t * 4 + 2], lseg[t * 4 + 3]);
+                        if (d2 < best) {
+                            best = d2;
+                            bs = t;
+                        }
+                    }
+                    if (bs != s) continue;
+                    int tt = t((int) Math.floor(wx / 16), (int) Math.floor(wy / 16));
+                    // what was marked as the lane, and the anti-aliased fringe the smoothing gave its old edge
+                    if (tt == Tile.BRIDGE) continue;
+                    boolean other = false;
+                    for (int t = 0; t < no && !other; t++) {
+                        float r = oseg[t * 5 + 4];
+                        other = NationPainter.segDist2(wx, wy, oseg[t * 5], oseg[t * 5 + 1], oseg[t * 5 + 2], oseg[t * 5 + 3]) < r * r;
+                    }
+                    if (other) continue; // another road's own ground
+                    float d = (float) Math.sqrt(best);
+                    // the lane's edge wavers a little, as a country road's crumbling edge does
+                    float rag = (lumpy(seed + 77, (int) (wx / 6), (int) (wy / 6)) - 0.5f) * 3f;
+                    float cov = Math.max(0, Math.min(1, (LANE_R + rag - d) / soft + 0.5f));
+                    int i = py * side + px;
+                    int road = mix(asphalt, worn, lumpy(seed + 78, (int) (wx / 10), (int) (wy / 10)));
+                    if (cov >= 1) {
+                        pix[i] = road;
+                        continue;
+                    }
+                    // the verge: mown grass over the rest of the marked tiles, fading into the ground beside at its
+                    // own wandering edge (not the tiles' staircase)
+                    float vg = lumpy(seed + 79, (int) (wx / 5), (int) (wy / 5));
+                    int verge = shade(mix(G[Tile.GRASS], 0xFF8FA068, 0.25f), 0.94f + vg * 0.12f);
+                    float vEdge = TILE_R - 2 + (vg - 0.5f) * 4;
+                    float vc = Math.max(0, Math.min(1, (vEdge - d) / 3f + 0.5f));
+                    int under = diagSrc[i];
+                    if (Tile.roadish(tt)) under = verge; // (no ground of its own there)
+                    pix[i] = mix(mix(under, verge, vc), road, cov);
                 }
         }
     }
@@ -651,6 +750,67 @@ public final class MapPainter {
                     if (!Tile.roadish(ct) || ct == Tile.BRIDGE) continue;
                     float c = Math.max(0, Math.min(1, 0.5f - (bar - 1.1f) / pxw));
                     pix[py * side + px] = mix(pix[py * side + px], 0xFFEDEDE6, c * 0.9f);
+                }
+        }
+    }
+
+    /**
+     * National maps: the farm tracks (Chunk.tracks) along their curves: pale gravel and dirt about a tile wide, its
+     * edges soft against the ground, close in two worn wheel ruts with a strip of grass between, the colour wandering
+     * a little along it.
+     */
+    private void farmTracks(int[] pix, int X0, int Y0, int ppt, int side) {
+        Chunk ch = win[4]; // the chunk the picture lies in
+        if (ch == null || ch.tracks == null) return;
+        float ox = ch.cx * Chunk.SIZE - X0, oy = ch.cy * Chunk.SIZE - Y0; // chunk tiles to the picture's
+        float[] tr = ch.tracks;
+        final float HALF = 0.55f, RUT = 0.27f;
+        final int GRAVEL = 0xFFB4A584, DIRT = 0xFF9C8A68, RUTC = 0xFF85745A, MID = 0xFF8C9466;
+        float soft = Math.max(1f / ppt, 0.22f), reach = HALF + soft;
+        boolean ruts = ppt >= 16;
+        for (int o = 0; o < tr.length; ) {
+            int np = (int) tr[o];
+            int b = o + 1;
+            o = b + 2 * np;
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            for (int k = 0; k < np; k++) {
+                x0 = Math.min(x0, tr[b + 2 * k] + ox);
+                x1 = Math.max(x1, tr[b + 2 * k] + ox);
+                y0 = Math.min(y0, tr[b + 2 * k + 1] + oy);
+                y1 = Math.max(y1, tr[b + 2 * k + 1] + oy);
+            }
+            int px0 = Math.max(0, (int) ((x0 - reach) * ppt)), px1 = Math.min(side - 1, (int) ((x1 + reach) * ppt));
+            int py0 = Math.max(0, (int) ((y0 - reach) * ppt)), py1 = Math.min(side - 1, (int) ((y1 + reach) * ppt));
+            for (int py = py0; py <= py1; py++)
+                for (int px = px0; px <= px1; px++) {
+                    float x = (px + 0.5f) / ppt - ox, y = (py + 0.5f) / ppt - oy; // in the chunk's tiles
+                    float best = Float.MAX_VALUE;
+                    for (int k = 0; k + 1 < np; k++) {
+                        float sx = tr[b + 2 * k], sy = tr[b + 2 * k + 1], dx = tr[b + 2 * k + 2] - sx, dy = tr[b + 2 * k + 3] - sy, l2 = dx * dx + dy * dy;
+                        float u = l2 <= 0 ? 0 : Math.max(0, Math.min(1, ((x - sx) * dx + (y - sy) * dy) / l2));
+                        float qx = sx + dx * u - x, qy = sy + dy * u - y, d2 = qx * qx + qy * qy;
+                        if (d2 < best) best = d2;
+                    }
+                    float d = (float) Math.sqrt(best);
+                    if (d > reach) continue;
+                    // the ends fade into the yard and the road's verge
+                    float cov = Math.max(0, Math.min(1, (HALF - d) / soft + 0.5f));
+                    if (cov <= 0) continue;
+                    int i = py * side + px;
+                    int ground = pix[i];
+                    // gravel and dirt in patches along the track
+                    float w = lumpy(seed + 41, (int) (x * 2), (int) (y * 2));
+                    int col = mix(GRAVEL, DIRT, w * 0.8f);
+                    if (ruts) {
+                        float r = Math.abs(d - RUT), rc = Math.max(0, Math.min(1, 0.5f - (r - 0.07f) * ppt));
+                        col = mix(col, RUTC, rc * 0.55f);
+                        float mc = Math.max(0, Math.min(1, 0.5f - (d - 0.09f) * ppt));
+                        col = mix(col, mix(MID, ground, 0.5f), mc * 0.6f);
+                    }
+                    // crumbling edges: grass reaching over it here and there
+                    float edgeRag = (Rng.unit(seed ^ 0x7AC, (int) (x * 3), (int) (y * 3)) - 0.5f) * 0.35f;
+                    cov = Math.max(0, Math.min(1, cov + (d > HALF * 0.6f ? edgeRag : 0)));
+                    pix[i] = mix(ground, col, cov * 0.92f);
                 }
         }
     }
@@ -1024,11 +1184,17 @@ public final class MapPainter {
                 // furrows run one way or the other, field by field (only fields need to know)
                 boolean across;
                 int farm = CLS[C_FARM];
+                long fl = 0;
                 if (nat != null && (local & 1 << C_FARM) != 0) { // national: along each field's rows, each field its own crop
-                    long fl = ChunkGen.field(seed, tx, ty);
+                    fl = ChunkGen.field(seed, tx, ty);
+                    if (ChunkGen.pasture(fl)) furrows = false; // grazed grass: no rows
                     across = furrows && (fl & ChunkGen.F_ALONG_Y) == 0;
                     farm = ChunkGen.fieldColourOf(fl, farm, nat.biome);
                 } else across = furrows && (local & 1 << C_FARM) != 0 && Rng.unit(seed, tx >> 3, ty >> 3) < 0.5f;
+                if (!mixed && c0 == C_FARM && nat != null) {
+                    fillField(out, base, side, p, wi, tx, ty, fl, lvl >= 1);
+                    continue;
+                }
                 if (!mixed) {
                     fillPlain(out, base, side, p, wi, c0 == C_WATER ? (iceAt(tx, ty) ? G[Tile.WATER] : 0) : c0 == C_FARM ? farm : CLS[c0], c0 == C_FARM && furrows, across);
                     continue;
@@ -1110,7 +1276,7 @@ public final class MapPainter {
                         }
                         if (k2 >= 0) {
                             // anti-aliased against the other side: a pixel's width at the water, softer between kinds of land
-                            float soft = k1 == C_WATER || k2 == C_WATER ? 1 : Math.max(1, p * 0.12f);
+                            float soft = k1 == C_WATER || k2 == C_WATER ? 1 : Math.max(1, p * 0.05f);
                             float a = 0.5f + ep / soft;
                             if (a < 1) {
                                 int other;
@@ -1166,6 +1332,61 @@ public final class MapPainter {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * A tile of national farmland: each pixel the crop of the field it lies in (on a tile where fields meet, the
+     * field worked out at the pixel itself, so the edges between fields are crisp curves rather than staircases),
+     * mottled as the ground is, its rows of furrows its own way, and a fine grain: pasture tufted, crops speckled.
+     */
+    private void fillField(int[] out, int base, int side, int p, int wi, int tx, int ty, long f0, boolean rowsOn) {
+        long key = f0 & ~15L;
+        boolean meet = (ChunkGen.field(seed, tx + 1, ty) & ~15L) != key || (ChunkGen.field(seed, tx - 1, ty) & ~15L) != key
+                || (ChunkGen.field(seed, tx, ty + 1) & ~15L) != key || (ChunkGen.field(seed, tx, ty - 1) & ~15L) != key;
+        int baseCol = CLS[C_FARM], biome = nat.biome;
+        long lastF = f0;
+        int col0 = ChunkGen.fieldColourOf(f0, baseCol, biome);
+        boolean past = ChunkGen.pasture(f0), along = (f0 & ChunkGen.F_ALONG_Y) != 0;
+        float grainA = p >= 9 ? 1 : 0.5f;
+        int X = tx * p, Y = ty * p;
+        for (int j = 0; j < p; j++) {
+            int o = base + j * side;
+            int i01 = wi + lo[j] * WIN;
+            float ay = lt[j];
+            for (int i = 0; i < p; i++) {
+                if (meet) {
+                    long f = ChunkGen.fieldAt(seed, tx + (i + 0.5f) / p, ty + (j + 0.5f) / p);
+                    if ((f & ~15L) != (lastF & ~15L)) {
+                        lastF = f;
+                        col0 = ChunkGen.fieldColourOf(f, baseCol, biome);
+                        past = ChunkGen.pasture(f);
+                        along = (f & ChunkGen.F_ALONG_Y) != 0;
+                    }
+                }
+                float ax = lt[i];
+                int n = lo[i];
+                float sh = (wm[wi] * (1 - ax) + wm[wi + n] * ax) * (1 - ay) + (wm[i01] * (1 - ax) + wm[i01 + n] * ax) * ay;
+                // a fine grain from the pixel's place
+                int h = (X + i) * 0x45D9F3B ^ (Y + j) * 0x27D4EB2D;
+                h ^= h >>> 15;
+                h *= 0x2C1B3C6D;
+                h ^= h >>> 12;
+                float g = ((h & 255) / 255f - 0.5f) * grainA;
+                int col;
+                if (past) {
+                    sh *= 1 + g * 0.09f;
+                    if ((h >>> 8 & 15) == 0) sh *= 0.9f; // a tussock
+                    col = shade(col0, sh);
+                } else {
+                    col = shade(col0, sh * (1 + g * 0.045f));
+                    if (rowsOn) {
+                        float cv = along ? fur[i] : fur[j];
+                        if (cv > 0) col = mix(col, shade(col, 0.84f), cv);
+                    }
+                }
+                out[o + i] = col;
             }
         }
     }
@@ -1272,18 +1493,24 @@ public final class MapPainter {
                     default: continue;
                 }
                 int px0 = x * p, py0 = y * p;
-                // a broad, slow variation over two-tile blocks, then the speckle
-                float block = 1 + (Rng.unit(seed, tx >> 1, (ty >> 1) + 7777) - 0.5f) * clump;
+                // a broad, slow variation over two-tile cells (smooth across them: no squares), then the speckle
+                int bx = tx >> 1, by = ty >> 1;
+                float b00 = Rng.unit(seed, bx, by + 7777), b10 = Rng.unit(seed, bx + 1, by + 7777);
+                float b01 = Rng.unit(seed, bx, by + 7778), b11 = Rng.unit(seed, bx + 1, by + 7778);
+                float ox = (tx & 1) * 0.5f, oy = (ty & 1) * 0.5f, inv = 0.5f / p;
                 for (int j = 0; j < p; j++) {
                     int o = (py0 + j) * side + px0;
                     int gy = ty * p + j;
+                    float fy = oy + (j + 0.5f) * inv;
+                    float l0 = b00 + (b01 - b00) * fy, l1 = b10 + (b11 - b10) * fy;
                     for (int i = 0; i < p; i++) {
                         int gx = tx * p + i;
                         int h = gx * 0x27d4eb2d ^ gy * 0x165667b1;
                         h ^= h >>> 15;
                         h *= 0x2c1b3c6d;
                         h ^= h >>> 12;
-                        float n = ((h & 255) / 255f - 0.5f) * amp + block - 1;
+                        float block = (l0 + (l1 - l0) * (ox + (i + 0.5f) * inv) - 0.5f) * clump;
+                        float n = ((h & 255) / 255f - 0.5f) * amp + block;
                         int c = out[o + i];
                         float k = 1 + n;
                         int r = (int) (((c >> 16) & 255) * k), g = (int) (((c >> 8) & 255) * k), b = (int) ((c & 255) * k);
