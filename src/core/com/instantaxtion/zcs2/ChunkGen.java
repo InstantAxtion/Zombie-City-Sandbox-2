@@ -88,7 +88,8 @@ public final class ChunkGen {
         RoadGraph rl = n.rails;
         for (int e = 0; e < rl.edgeCount; e++) {
             float ax = rl.nx[rl.ea[e]] / 16, ay = rl.ny[rl.ea[e]] / 16, bx = rl.nx[rl.eb[e]] / 16, by = rl.ny[rl.eb[e]] / 16;
-            p.rect(StrictMath.min(ax, bx) - 2, StrictMath.min(ay, by) - 2, StrictMath.max(ax, bx) + 2, StrictMath.max(ay, by) + 2, e);
+            float m = RAIL_VERGE / 16 + 2; // as far as the corridor reaches
+            p.rect(StrictMath.min(ax, bx) - m, StrictMath.min(ay, by) - m, StrictMath.max(ax, bx) + m, StrictMath.max(ay, by) + m, e);
         }
         ix.rails = p.done();
         p = new Pairs(sw);
@@ -119,7 +120,7 @@ public final class ChunkGen {
     }
 
     /** The first position in sorted list a whose chunk is c (or where it would be). */
-    private static int first(long[] a, int c) {
+    static int first(long[] a, int c) {
         long key = (long) c << 32;
         int lo = 0, hi = a.length;
         while (lo < hi) {
@@ -144,7 +145,7 @@ public final class ChunkGen {
     private final byte[] t;
     private final short[] bld;
     private final boolean[] wet = new boolean[AREA];
-    private final byte[] mark = new byte[AREA]; // road marks: 1 street or avenue, 2 highway, 4 rail, 8 highway verge
+    private final byte[] mark = new byte[AREA]; // road marks: 1 street or avenue, 2 highway, 4 rail, 8 highway verge, 16 rail corridor
     private final boolean capital;
 
     private ChunkGen(Nation n, Index ix, int cx, int cy) {
@@ -255,8 +256,9 @@ public final class ChunkGen {
         for (int j = 0; j < L; j++)
             for (int i = 0; i < L; i++) {
                 float x = X0 + i * 4, y = Y0 + j * 4;
-                jx[j * L + i] = ix.jitX.value(x / 11f, y / 11f) * 7;
-                jy[j * L + i] = ix.jitY.value(x / 11f, y / 11f) * 7;
+                // two octaves, so the edges between kinds of land wander both close up and over a few hundred metres
+                jx[j * L + i] = ix.jitX.value(x / 11f, y / 11f) * 7 + ix.jitX.value(x / 29f + 70, y / 29f) * 9;
+                jy[j * L + i] = ix.jitY.value(x / 11f, y / 11f) * 7 + ix.jitY.value(x / 29f + 70, y / 29f) * 9;
                 wn[j * L + i] = ix.wob.value(x / 9f, y / 9f) * 0.6f + ix.wob.value(x / 3.1f + 40, y / 3.1f) * 0.25f;
             }
         long fs = seed ^ 0xF1E1D5L;
@@ -395,39 +397,133 @@ public final class ChunkGen {
     }
 
     /**
-     * Fields: parcels about 300 m across (offset row by row), each with its own heading, depth of rows and lengths of
-     * field. Returns the field's hash with flags in the low bits: F_EDGE where a hedge or track between fields runs,
-     * F_BOUND on a parcel's boundary, F_ALONG_Y when the parcel's rows run north-south.
+     * Fields: blocks of farmland between hedges (bands of irregular height, blocks of their own widths along each
+     * band), each block cut into parcels with one heading and depth of rows; every boundary wanders with a smooth
+     * noise in world coordinates (no two hedges parallel for long, no repeating wave). Returns the parcel's hash with
+     * flags in the low bits: F_EDGE where a hedge or track between fields runs, F_BOUND on a block's boundary (a
+     * hedgerow), F_ALONG_Y when the parcel's rows run north-south, F_GATE where a hedgerow has a gap for a gate.
      */
     static long field(long seed, int tx, int ty) {
-        final int P = 72;
-        long fs = seed ^ 0xF1E1D5L;
-        // bands of parcels whose edges wander a little north and south, parcels of their own widths along each band
-        int j = bandShift(fs, tx), band = floorDiv(ty + j, P);
-        long bh = Rng.hash(fs, band, 0x77);
-        int pw = 56 + (int) ((bh >>> 4) % 48), sh = (int) ((bh >>> 12) % pw), px = floorDiv(tx + sh, pw);
-        long ph = Rng.hash(fs, px, band);
-        boolean vert = (ph & 1) != 0;
-        int u0 = tx + sh - px * pw, v0 = ty + j - band * P;
-        int u = vert ? v0 : u0, v = vert ? u0 : v0;
-        int depth = 9 + (int) ((ph >>> 1) % 11);
-        int row = v / depth;
-        long rh = Rng.hash(ph, row, 0x33);
-        int len = 15 + (int) ((rh >>> 3) % 32), off = (int) ((rh >>> 11) % len);
-        int col = (u + off) / len;
-        long fh = Rng.hash(rh, col, 0x55);
-        boolean bound = u0 == 0 || floorDiv(ty - 1 + j, P) != band;
-        boolean edge = bound || (u + off) % len == 0 || v % depth == 0;
-        return (fh & ~15L) | (edge ? F_EDGE : 0) | (bound ? F_BOUND : 0) | (vert ? F_ALONG_Y : 0);
+        return FIELDS.get().at(seed, tx, ty);
     }
 
-    /** A slow wander (tiles, about +-10) along x: smooth noise in one dimension from hashes 64 tiles apart. */
-    private static int bandShift(long fs, int tx) {
-        int k = floorDiv(tx, 64);
-        float f = (tx - k * 64) / 64f;
-        f = f * f * (3 - 2 * f);
-        float a = Rng.unit(fs ^ 0xBA4DL, k, 0), b = Rng.unit(fs ^ 0xBA4DL, k + 1, 0);
-        return (int) StrictMath.floor((a + (b - a) * f) * 20 - 10);
+    private static final ThreadLocal<Fields> FIELDS = new ThreadLocal<Fields>() {
+        @Override
+        protected Fields initialValue() {
+            return new Fields();
+        }
+    };
+
+    /** field()'s working: the hashes it needs, each kept for the next tile (neighbours mostly share them). */
+    static final class Fields {
+        private long fs = 1, k0 = Long.MIN_VALUE, h00, h10, h01, h11, bigK = Long.MIN_VALUE, bgh, bandK = Long.MIN_VALUE, bh;
+        private long phK1 = Long.MIN_VALUE, phK2, ph, rhK1, rhK2 = Long.MIN_VALUE, rh, fhK1, fhK2 = Long.MIN_VALUE, fh;
+
+        private int lastX = Integer.MIN_VALUE, lastY;
+        private long last;
+
+        long at(long seed, int tx, int ty) {
+            long f0 = seed ^ 0xF1E1D5L;
+            if (f0 != fs) {
+                fs = f0;
+                k0 = bigK = bandK = phK1 = rhK2 = fhK2 = Long.MIN_VALUE;
+                lastX = Integer.MIN_VALUE;
+            } else if (tx == lastX && ty == lastY) return last; // the tile asked for again (its tile, then its colour)
+            lastX = tx;
+            lastY = ty;
+            return last = field(tx, ty);
+        }
+
+        private long field(int tx, int ty) {
+            // the warp: a smooth noise over 64-tile cells, about +-8 tiles each way (one hash a corner for both)
+            float nx = tx / 64f, ny = ty / 64f;
+            int gx = (int) StrictMath.floor(nx), gy = (int) StrictMath.floor(ny);
+            long key = (long) gx << 32 ^ (gy & 0xFFFFFFFFL);
+            if (key != k0) {
+                k0 = key;
+                h00 = Rng.hash(fs ^ 0xA1L, gx, gy);
+                h10 = Rng.hash(fs ^ 0xA1L, gx + 1, gy);
+                h01 = Rng.hash(fs ^ 0xA1L, gx, gy + 1);
+                h11 = Rng.hash(fs ^ 0xA1L, gx + 1, gy + 1);
+            }
+            float fx = nx - gx, fy = ny - gy;
+            fx = fx * fx * (3 - 2 * fx);
+            fy = fy * fy * (3 - 2 * fy);
+            float wx = tx + (bilerp(lo16(h00), lo16(h10), lo16(h01), lo16(h11), fx, fy) - 0.5f) * 17;
+            float wy = ty + (bilerp(hi16(h00), hi16(h10), hi16(h01), hi16(h11), fx, fy) - 0.5f) * 17;
+            // bands: 288-tile rows split in two or three at hashed heights
+            int big = floorDiv((int) StrictMath.floor(wy), 288);
+            if (big != bigK) {
+                bigK = big;
+                bgh = Rng.hash(fs, big, 0x71);
+            }
+            float in = wy - big * 288f;
+            int c1 = 70 + (int) ((bgh >>> 5) % 80), c2 = c1 + 70 + (int) ((bgh >>> 13) % 80);
+            int band;
+            float v0;
+            if (in < c1) {
+                band = big * 3;
+                v0 = in;
+            } else if (in < c2 || c2 > 250) {
+                band = big * 3 + 1;
+                v0 = in - c1;
+            } else {
+                band = big * 3 + 2;
+                v0 = in - c2;
+            }
+            if (band != bandK) {
+                bandK = band;
+                bh = Rng.hash(fs, band, 0x77);
+            }
+            // blocks of their own widths along the band
+            int pw = 70 + (int) ((bh >>> 4) % 110), sh = (int) ((bh >>> 12) % pw);
+            float ux = wx + sh;
+            int px = (int) StrictMath.floor(ux / pw);
+            float u0 = ux - px * (float) pw;
+            if (px != phK1 || band != phK2) {
+                phK1 = px;
+                phK2 = band;
+                ph = Rng.hash(fs, px, band);
+            }
+            boolean vert = (ph & 1) != 0;
+            float u = vert ? v0 : u0, v = vert ? u0 : v0;
+            // parcels: strips across the heading, each cut into fields along it
+            int depth = 22 + (int) ((ph >>> 1) % 30);
+            int row = (int) StrictMath.floor(v / depth);
+            if (ph != rhK1 || row != rhK2) {
+                rhK1 = ph;
+                rhK2 = row;
+                rh = Rng.hash(ph, row, 0x33);
+            }
+            int len = 30 + (int) ((rh >>> 3) % 70), off = (int) ((rh >>> 11) % len);
+            float uu = u + off;
+            int col = (int) StrictMath.floor(uu / len);
+            if (rh != fhK1 || col != fhK2) {
+                fhK1 = rh;
+                fhK2 = col;
+                fh = Rng.hash(rh, col, 0x55);
+            }
+            boolean bound = u0 < 1.4f || v0 < 1.4f;
+            boolean edge = bound || uu - col * (float) len < 1.4f || v - row * (float) depth < 1.4f;
+            boolean gate = false;
+            if (bound) { // a gate now and then: a gap of about seven tiles in the hedge
+                float along = u0 < 1.4f ? wy : wx;
+                gate = (Rng.hash(fs ^ 0x6A7EL, (int) StrictMath.floor(along / 7), px * 31 + band) & 7) == 0;
+            }
+            return (fh & ~15L) | (edge ? F_EDGE : 0) | (bound ? F_BOUND : 0) | (vert ? F_ALONG_Y : 0) | (gate ? F_GATE : 0);
+        }
+    }
+
+    private static float lo16(long h) {
+        return ((h >>> 20) & 0xFFFF) / 65535f;
+    }
+
+    private static float hi16(long h) {
+        return ((h >>> 44) & 0xFFFF) / 65535f;
+    }
+
+    private static float bilerp(float a, float b, float c, float d, float fx, float fy) {
+        return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
     }
 
     /** a / b rounded down (Math.floorDiv isn't on Android 5). */
@@ -436,27 +532,31 @@ public final class ChunkGen {
         return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
     }
 
-    static final long F_EDGE = 1, F_BOUND = 2, F_ALONG_Y = 4;
+    static final long F_EDGE = 1, F_BOUND = 2, F_ALONG_Y = 4, F_GATE = 8;
 
-    /** The tile of farmland at (tx, ty): crops in fields, hedges and tracks between them, now and then a meadow. */
+    /** The tile of farmland at (tx, ty): crops in fields, hedgerows round the blocks, tracks or hedges between fields, now and then a meadow. */
     static byte farmTile(long seed, int tx, int ty) {
         long f = field(seed, tx, ty);
         if ((f & F_EDGE) != 0) {
-            long h = Rng.hash(seed ^ 0xED9EL, tx, ty) ^ f;
             int k = (int) ((f >>> 20) & 7);
-            if ((f & F_BOUND) != 0) return k < 5 || (h & 3) != 0 ? Tile.TREE : Tile.GRASS; // hedgerows round the parcels
-            return k < 2 ? Tile.TREE : k < 5 ? Tile.GRASS : Tile.FARM;
+            if ((f & F_BOUND) != 0) return (f & F_GATE) != 0 ? Tile.GRASS : Tile.TREE; // hedgerows, gaps at the gates
+            return k < 2 ? Tile.TREE : Tile.GRASS; // a hedge or a grass margin (a track) between fields
         }
         return ((f >>> 8) & 7) == 0 ? Tile.GRASS : Tile.FARM;
     }
 
     /** A field's crop colour (farmland is one tile kind; the street picture tints it field by field). */
     static int fieldColour(long seed, int tx, int ty, int base, int biome) {
-        long f = field(seed, tx, ty);
-        int k = (int) ((f >>> 12) & 7);
-        int[] tints = {0xFFBCA862, 0xFF8E9C56, 0xFF9A8A60, 0xFFB0A45E, 0xFF84945A, 0xFFB8AC74, 0xFFA2965C, 0xFF94925A};
-        return MapPainter.mix(base, tints[k], biome == Data.B_FROZEN ? 0.07f : 0.3f); // (under snow, hardly)
+        return fieldColourOf(field(seed, tx, ty), base, biome);
     }
+
+    /** The crop colour of field f (field()'s hash): ripe wheat, young green crops, ploughed earth, rape, stubble... */
+    static int fieldColourOf(long f, int base, int biome) {
+        int k = (int) ((f >>> 12) & 7);
+        return MapPainter.mix(base, CROPS[k], biome == Data.B_FROZEN ? 0.07f : 0.42f); // (under snow, hardly)
+    }
+
+    private static final int[] CROPS = {0xFFC8B062, 0xFF7E9A4E, 0xFF8E7656, 0xFFB8A85A, 0xFF6E8C4A, 0xFFC4B878, 0xFFA89458, 0xFF9AA052};
 
     /** Trees in clumps: likelier where the clump noise is high. */
     private boolean treeAt(int tx, int ty, float p) {
@@ -517,12 +617,13 @@ public final class ChunkGen {
         for (int p = first(ra, sec); p < ra.length && (int) (ra[p] >>> 32) == sec; p++) {
             int e = (int) ra[p];
             drawCapsule(rl.nx[rl.ea[e]], rl.ny[rl.ea[e]], rl.nx[rl.eb[e]], rl.ny[rl.eb[e]], 13, 4);
+            drawCapsule(rl.nx[rl.ea[e]], rl.ny[rl.ea[e]], rl.nx[rl.eb[e]], rl.ny[rl.eb[e]], RAIL_VERGE, 16); // its corridor
         }
         // what each tile becomes depends only on which roads cover it, never on their order
         for (int i = 0; i < AREA; i++) {
             int m = mark[i];
             if (m == 0) continue;
-            if (m == 8) { // a highway's verge: grass banks, nothing built
+            if (m == 8 || m == 16 || m == 24) { // a highway's verge or a railway's corridor: grass banks, nothing built
                 if (!wet[i]) t[i] = Tile.GRASS;
                 continue;
             }
@@ -532,6 +633,9 @@ public final class ChunkGen {
             else t[i] = Tile.RAIL;
         }
     }
+
+    /** How far (px) from a railway's middle its corridor reaches: grass banks no lot or building may take. */
+    static final float RAIL_VERGE = 44;
 
     /** The radius (px) of a cul-de-sac's turning circle. */
     static final float BULB = 50;
@@ -614,7 +718,9 @@ public final class ChunkGen {
                     else if (f.kind != Region.F_PARK) k = Tile.LOT;
                     else if (x == mx || y == my || x - x0 == y - y0 || x1 - x == y - y0) k = Tile.PLAZA;
                     else k = treeAt(X0 + x, Y0 + y, 0.2f) ? Tile.TREE : Tile.PARK;
-                    ground(x, y, k);
+                    int gi = y * S + x;
+                    if (mark[gi] == 16 && !hard(t[gi])) t[gi] = k; // a yard reaches into the railway's corridor
+                    else ground(x, y, k);
                 }
         }
     }
@@ -1527,8 +1633,16 @@ public final class ChunkGen {
     /** A farmhouse and barn round a yard at chunk tile (x, y) (13 x 9 tiles), if the ground is open. */
     private boolean farmstead(int x, int y, Rng r) {
         if (x < 1 || y < 1 || x + 13 > S - 1 || y + 9 > S - 1) return false;
-        for (int yy = y; yy < y + 9; yy++) for (int xx = x; xx < x + 13; xx++) if (!natural(t[yy * S + xx])) return false;
-        for (int yy = y; yy < y + 9; yy++) for (int xx = x; xx < x + 13; xx++) t[yy * S + xx] = r.chance(0.12f) ? Tile.LOT : Tile.YARD;
+        for (int yy = y; yy < y + 9; yy++) for (int xx = x; xx < x + 13; xx++) if (!natural(t[yy * S + xx]) || mark[yy * S + xx] != 0) return false;
+        // the yard with rounded corners, a windbreak of trees round it here and there
+        for (int yy = y - 1; yy < y + 10; yy++)
+            for (int xx = x - 1; xx < x + 14; xx++) {
+                float dx = (xx - x - 6) / 6.6f, dy = (yy - y - 4) / 4.6f;
+                float e = dx * dx * dx * dx + dy * dy * dy * dy;
+                int i = yy * S + xx;
+                if (e <= 1) t[i] = r.chance(0.12f) ? Tile.LOT : Tile.YARD;
+                else if (natural(t[i]) && mark[i] == 0 && r.chance(0.3f)) t[i] = Tile.TREE;
+            }
         // the house and the barn either way round, of their own sizes, and now and then a shed or a second barn
         boolean flip = r.chance(0.5f);
         int hw = r.range(3, 5), hh = r.range(3, 4), bw = r.range(4, 6), bh = r.range(4, 7);
@@ -1536,7 +1650,59 @@ public final class ChunkGen {
         int bx = flip ? x + 1 : x + 13 - 1 - bw;
         build(bx, y + 1, bw, Math.min(bh, 7), Region.B_BARN, 2, roof(Region.B_BARN, r));
         if (r.chance(0.45f)) build(flip ? x + 13 - 1 - 3 : x + 1, y + 9 - 3, r.range(2, 3), 2, Region.B_WAREHOUSE, 1, roof(Region.B_WAREHOUSE, r));
+        farmTrack(x, y);
         return true;
+    }
+
+    /**
+     * A gravel track from a farmyard (13 x 9 from chunk tile x, y) to the nearest road in the chunk: out of the
+     * middle of the yard's side facing it (its rim is never built on), then along one axis and the other, as tracks
+     * follow field edges; over open ground only, none if something's in the way.
+     */
+    private void farmTrack(int x, int y) {
+        int best = -1;
+        long bd = Long.MAX_VALUE;
+        for (int i = 0; i < AREA; i++) {
+            int k = t[i];
+            if (k != Tile.ROAD || (mark[i] & 2) != 0) continue;
+            long dx = i % S - x - 6, dy = i / S - y - 4, d = dx * dx + dy * dy;
+            if (d < bd) {
+                bd = d;
+                best = i;
+            }
+        }
+        if (best < 0) return;
+        int rx = best % S, ry = best / S;
+        boolean side = Math.abs(rx - x - 6) * 9 > Math.abs(ry - y - 4) * 13; // leave by a side, else the top or bottom
+        int sx = side ? (rx < x + 6 ? x : x + 12) : x + 6, sy = side ? y + 4 : (ry < y + 4 ? y : y + 8);
+        for (int pass = 0; pass < 2; pass++) {
+            boolean xFirst = side == (pass == 0);
+            int cxp = xFirst ? rx : sx, cyp = xFirst ? sy : ry; // the corner
+            if (clearRun(sx, sy, cxp, cyp) && clearRun(cxp, cyp, rx, ry)) {
+                layRun(sx, sy, cxp, cyp);
+                layRun(cxp, cyp, rx, ry);
+                return;
+            }
+        }
+    }
+
+    private boolean clearRun(int x0, int y0, int x1, int y1) {
+        int dx = Integer.signum(x1 - x0), dy = Integer.signum(y1 - y0);
+        for (int x = x0, y = y0; ; x += dx, y += dy) {
+            int i = y * S + x, k = t[i];
+            boolean ok = k == Tile.YARD || k == Tile.LOT || k == Tile.ROAD || k == Tile.GRASS || k == Tile.FARM || k == Tile.TREE || k == Tile.FOREST;
+            if (!ok || mark[i] != 0 && (mark[i] & 1) == 0) return false;
+            if (x == x1 && y == y1) return true;
+        }
+    }
+
+    private void layRun(int x0, int y0, int x1, int y1) {
+        int dx = Integer.signum(x1 - x0), dy = Integer.signum(y1 - y0);
+        for (int x = x0, y = y0; ; x += dx, y += dy) {
+            int i = y * S + x;
+            if (t[i] != Tile.ROAD && t[i] != Tile.YARD) t[i] = Tile.LOT;
+            if (x == x1 && y == y1) return;
+        }
     }
 
     // ------------------------------------------------------------------ 9. residents

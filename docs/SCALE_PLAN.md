@@ -609,6 +609,31 @@ Every phase merges with `./test.sh` green and a working APK. National maps stay 
 - **Speed**: `Sea.route` searches a box round the crossing first (the wide one only if needed) and straightens in
   linear time.
 
+**P10c. Countryside and railways at street zoom** (as built)
+- **Railways** (`MapPainter.railTracks`, national maps): drawn from the rail graph's true segments, per pixel from the
+  nearest segment in the picture's chunk bucket: a ballast bed with soft shoulders, sleepers square to the line (spaced
+  along a world-fixed coordinate, so they line up across pictures), two anti-aliased rails; where the line is on a road
+  tile, a level crossing (a panel round the rails and white stop bars 1 m each side). `RAIL` tiles paint as grass under
+  it and lose their per-tile stamps. ChunkGen marks a corridor `RAIL_VERGE` (44 px) round every line (mark bit 16):
+  grass, never a lot or a building (lots are trimmed as along highways; farmsteads keep off it); a station block's
+  ground may still take it. The rail buckets reach as far as the corridor.
+- **Fields** (`ChunkGen.field`, now `Fields.at` with per-thread one-entry memos of each hash): bands of 288 tiles split
+  in two or three at hashed heights, blocks of 70-180 tiles along each band, each block one heading, strips 22-52 deep
+  cut into fields 30-100 long; all of it under a smooth world-space warp (64-tile cells, +-8 tiles), so no repeating
+  wave and no boundary on a chunk or picture edge. Block edges are hedgerows with gaps for gates (`F_GATE`), field
+  edges a hedge or a grass margin (so crop changes are soft in the street picture). Eight crop colours mixed at 0.42;
+  furrows darker (0.82) on national maps.
+- **Land cover edges**: the jitter of the cover lookup has a second octave (29-tile noise, +-9 tiles) in ChunkGen and
+  NationPainter alike, so woods and fields meet along wandering lines. National street pictures drop the per-tile
+  mottling term (it made tile-sized squares), and draw the trees of the tiles round a picture too (no canopy cut off
+  at a picture seam).
+- **Farmsteads**: rounded yards with a windbreak of trees here and there, and a gravel track (`LOT`) from the middle of
+  the yard's side to the nearest road in the chunk, along one axis then the other, over open ground only.
+- **Country lanes** (`NationGen.lanes`, before the railways): from a point in every 4 x 4 sector block of open country
+  with no road within a sector, a lane (`STREET`, half 20 px, owner -3, level 2 only) along `gridSearch` to the nearest
+  road that isn't a highway (earlier lanes included, so they form a network), around towns, woods and water, its bends
+  jittered and smoothed; no centre line. OLD_NATION re-recorded for these.
+
 **P11 (optional). Retire `RegionGen`**: move the remaining 768/1024 tests to small `NationGen` maps.
 
 **Normal-day life (alongside P9b)**

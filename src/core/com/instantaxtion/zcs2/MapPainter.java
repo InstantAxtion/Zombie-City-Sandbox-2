@@ -384,6 +384,7 @@ public final class MapPainter {
         if (nat != null) {
             smoothDiagonals(pix, cx * CHUNK, cy * CHUNK, ppt, side);
             parkPaths(pix, cx * CHUNK, cy * CHUNK, ppt, side);
+            railTracks(pix, cx * CHUNK, cy * CHUNK, ppt, side);
         }
         img.setPixels(pix, side, side);
         if (hasLanes(cx * CHUNK, cy * CHUNK, lvl)) paintLanes(img.gfx(), cx * CHUNK, cy * CHUNK, ppt, lvl);
@@ -523,6 +524,133 @@ public final class MapPainter {
                     int in = ix >= 0 && iy >= 0 && ix < side && iy < side ? diagSrc[iy * side + ix] : self;
                     int out = ox >= 0 && oy >= 0 && ox < side && oy < side ? diagSrc[oy * side + ox] : self;
                     pix[py * side + px] = mix(out, in, cov);
+                }
+        }
+    }
+
+    private float[] rseg = new float[64];
+
+    /**
+     * National maps: railways along their true lines, not ChunkGen's whole tiles: a ballast bed with soft shoulders,
+     * sleepers square to the line, two steel rails, all anti-aliased; where the line crosses a road, a level crossing
+     * (a pale panel round the rails set in the road, white stop bars either side). Per pixel near the line, from the
+     * nearest segment of every railway edge in the picture's chunk (so joints and curves stay continuous).
+     */
+    private void railTracks(int[] pix, int X0, int Y0, int ppt, int side) {
+        long[] ra = ChunkGen.index(nat).rails;
+        int sec = (Y0 >> 6) * nat.sw + (X0 >> 6);
+        RoadGraph rl = nat.rails;
+        float pxw = Tile.SIZE / (float) ppt;
+        float wx0 = X0 * Tile.SIZE, wy0 = Y0 * Tile.SIZE, wspan = side * pxw;
+        final float BED = 11, SH = 4, GAUGE = 3.4f, RAILW = 1.1f, SLEEPER = 8, PITCH = 5.5f, SLW = 1.9f;
+        float reach = BED + SH;
+        int ns = 0;
+        for (int q = ChunkGen.first(ra, sec); q < ra.length && (int) (ra[q] >>> 32) == sec; q++) {
+            int e = (int) ra[q];
+            float ax = rl.nx[rl.ea[e]], ay = rl.ny[rl.ea[e]], bx = rl.nx[rl.eb[e]], by = rl.ny[rl.eb[e]];
+            float m = reach + 24;
+            if (Math.max(ax, bx) + m < wx0 || Math.min(ax, bx) - m > wx0 + wspan || Math.max(ay, by) + m < wy0 || Math.min(ay, by) - m > wy0 + wspan) continue;
+            if ((ns + 1) * 4 > rseg.length) rseg = java.util.Arrays.copyOf(rseg, rseg.length * 2);
+            rseg[ns * 4] = ax;
+            rseg[ns * 4 + 1] = ay;
+            rseg[ns * 4 + 2] = bx;
+            rseg[ns * 4 + 3] = by;
+            ns++;
+        }
+        if (ns == 0) return;
+        final int BALLAST = 0xFF8C8478, BALLAST_D = 0xFF6E675E, TIE = 0xFF4E4036, STEEL = 0xFFD2D4D8, STEEL_D = 0xFF55565C, PANEL = 0xFF7C7A76;
+        float aa = Math.max(pxw, 0.6f);
+        for (int s = 0; s < ns; s++) {
+            float ax = rseg[s * 4], ay = rseg[s * 4 + 1], bx = rseg[s * 4 + 2], by = rseg[s * 4 + 3];
+            int px0 = Math.max(0, (int) ((Math.min(ax, bx) - reach - wx0) / pxw)), px1 = Math.min(side - 1, (int) ((Math.max(ax, bx) + reach - wx0) / pxw));
+            int py0 = Math.max(0, (int) ((Math.min(ay, by) - reach - wy0) / pxw)), py1 = Math.min(side - 1, (int) ((Math.max(ay, by) + reach - wy0) / pxw));
+            for (int py = py0; py <= py1; py++) {
+                // the pixels of this row near the segment only (from where the row crosses the line, if it does)
+                float wyr = wy0 + (py + 0.5f) * pxw;
+                int qx0 = px0, qx1 = px1;
+                if (Math.abs(by - ay) > 1e-3f) {
+                    float u = Math.max(0, Math.min(1, (wyr - ay) / (by - ay))), xc = ax + (bx - ax) * u;
+                    float sl = Math.abs((bx - ax) / (by - ay)), spread = reach * (float) Math.sqrt(1 + sl * sl) + reach;
+                    qx0 = Math.max(px0, (int) ((xc - spread - wx0) / pxw));
+                    qx1 = Math.min(px1, (int) ((xc + spread - wx0) / pxw));
+                }
+                for (int px = qx0; px <= qx1; px++) {
+                    float wx = wx0 + (px + 0.5f) * pxw, wy = wyr;
+                    if (NationPainter.segDist2(wx, wy, ax, ay, bx, by) > reach * reach) continue;
+                    // the nearest segment of all decides (each pixel is painted once, by it)
+                    float best = Float.MAX_VALUE, along = 0;
+                    int bs = -1;
+                    for (int t = 0; t < ns; t++) {
+                        float sx = rseg[t * 4], sy = rseg[t * 4 + 1], dx = rseg[t * 4 + 2] - sx, dy = rseg[t * 4 + 3] - sy, l2 = dx * dx + dy * dy;
+                        float u = l2 <= 0 ? 0 : Math.max(0, Math.min(1, ((wx - sx) * dx + (wy - sy) * dy) / l2));
+                        float qx = sx + dx * u - wx, qy = sy + dy * u - wy, d2 = qx * qx + qy * qy;
+                        if (d2 < best) {
+                            best = d2;
+                            bs = t;
+                            // along the line from a fixed origin, so sleepers line up across pictures
+                            float l = (float) Math.sqrt(l2);
+                            along = l <= 0 ? 0 : ((wx - sx) * dx + (wy - sy) * dy) / l + (sx * dx + sy * dy) / l;
+                        }
+                    }
+                    if (bs != s) continue;
+                    float d = (float) Math.sqrt(best);
+                    int i = py * side + px;
+                    int col = pix[i];
+                    int tt = t((int) (wx / 16), (int) (wy / 16));
+                    if (Tile.roadish(tt) && tt != Tile.BRIDGE) {
+                        // a level crossing: a panel round the rails, the rails set in it
+                        float pc = Math.max(0, Math.min(1, 0.5f - (d - (GAUGE + 2.5f)) / pxw));
+                        col = mix(col, PANEL, pc);
+                    } else {
+                        // the bed, its shoulders fading into the ground, stones by a hash
+                        float bc = Math.max(0, Math.min(1, (reach - d) / SH));
+                        int bal = (Rng.hash(seed, (int) Math.floor(wx * 0.7f), (int) Math.floor(wy * 0.7f)) & 3) == 0 ? BALLAST_D : BALLAST;
+                        col = mix(col, bal, bc * bc * (3 - 2 * bc));
+                        // sleepers: across the line, every PITCH px along it
+                        float ph = along / PITCH, fr = ph - (float) Math.floor(ph);
+                        float sdist = Math.abs(fr - 0.5f) * PITCH;
+                        float sc = Math.max(0, Math.min(1, 0.5f - (sdist - SLW / 2) / pxw)) * Math.max(0, Math.min(1, 0.5f - (d - SLEEPER) / pxw));
+                        if (pxw > 1.6f) sc = 0.45f * Math.max(0, Math.min(1, 0.5f - (d - SLEEPER) / pxw)); // too fine to resolve: a hint
+                        col = mix(col, TIE, sc);
+                    }
+                    // the rails: a bright head with a dark edge outside
+                    float rc = Math.max(0, Math.min(1, 0.5f - (Math.abs(d - GAUGE) - RAILW / 2) / aa));
+                    float ec = Math.max(0, Math.min(1, 0.5f - (Math.abs(d - GAUGE - RAILW) - RAILW / 2) / aa));
+                    col = mix(col, STEEL_D, ec * 0.8f);
+                    col = mix(col, STEEL, rc);
+                    pix[i] = col;
+                }
+            }
+        }
+        // stop bars across the road either side of each crossing
+        for (int s = 0; s < ns; s++) {
+            float ax = rseg[s * 4], ay = rseg[s * 4 + 1], bx = rseg[s * 4 + 2], by = rseg[s * 4 + 3];
+            float dx = bx - ax, dy = by - ay, len = (float) Math.sqrt(dx * dx + dy * dy);
+            if (len < 1) continue;
+            float ux = dx / len, uy = dy / len;
+            boolean onRoad = false; // does the line cross a road in or near this picture at all?
+            for (float a = 0; a <= len && !onRoad; a += 8) {
+                float qx = ax + ux * a, qy = ay + uy * a;
+                if (qx < wx0 - 32 || qy < wy0 - 32 || qx > wx0 + wspan + 32 || qy > wy0 + wspan + 32) continue;
+                int ct = t((int) (qx / 16), (int) (qy / 16));
+                onRoad = Tile.roadish(ct) && ct != Tile.BRIDGE;
+            }
+            if (!onRoad) continue;
+            int px0 = Math.max(0, (int) ((Math.min(ax, bx) - 22 - wx0) / pxw)), px1 = Math.min(side - 1, (int) ((Math.max(ax, bx) + 22 - wx0) / pxw));
+            int py0 = Math.max(0, (int) ((Math.min(ay, by) - 22 - wy0) / pxw)), py1 = Math.min(side - 1, (int) ((Math.max(ay, by) + 22 - wy0) / pxw));
+            for (int py = py0; py <= py1; py++)
+                for (int px = px0; px <= px1; px++) {
+                    float wx = wx0 + (px + 0.5f) * pxw, wy = wy0 + (py + 0.5f) * pxw;
+                    float rx = wx - ax, ry = wy - ay, u = rx * ux + ry * uy;
+                    if (u < 0 || u > len) continue;
+                    float bar = Math.abs(Math.abs(-rx * uy + ry * ux) - 16);
+                    if (bar > 1.4f + pxw) continue;
+                    int tt = t((int) (wx / 16), (int) (wy / 16));
+                    if (!Tile.roadish(tt) || tt == Tile.BRIDGE) continue;
+                    int ct = t((int) ((ax + ux * u) / 16), (int) ((ay + uy * u) / 16)); // the line itself on the road there
+                    if (!Tile.roadish(ct) || ct == Tile.BRIDGE) continue;
+                    float c = Math.max(0, Math.min(1, 0.5f - (bar - 1.1f) / pxw));
+                    pix[py * side + px] = mix(pix[py * side + px], 0xFFEDEDE6, c * 0.9f);
                 }
         }
     }
@@ -741,6 +869,7 @@ public final class MapPainter {
             for (int wx = 0; wx < WIN; wx++) {
                 int tx = tx0 - M + wx, ty = ty0 - M + wy, i = wy * WIN + wx;
                 int t = t(tx, ty);
+                if (t == Tile.RAIL && nat != null) t = Tile.GRASS; // the track itself is drawn over (railTracks)
                 byte c = SOFT[t];
                 wc[i] = c;
                 if (c >= 0) present |= 1 << c;
@@ -748,7 +877,7 @@ public final class MapPainter {
                 boolean near = wx >= M - 3 && wy >= M - 3 && wx < WIN - M + 3 && wy < WIN - M + 3;
                 if (near) {
                     // a gentle mottling in broad patches, smooth from tile to tile
-                    wm[i] = realistic && (c > C_WATER || natural(t)) ? 1 + (lumpyAt(lumpA, lgx, lgy, tx, ty) - 0.5f) * 0.09f + (Rng.unit(seed, tx, ty) - 0.5f) * 0.025f : 1;
+                    wm[i] = realistic && (c > C_WATER || natural(t)) ? 1 + (lumpyAt(lumpA, lgx, lgy, tx, ty) - 0.5f) * 0.09f + (nat != null ? 0 : (Rng.unit(seed, tx, ty) - 0.5f) * 0.025f) : 1;
                 }
             }
         // where kinds meet: both tiles of each unlike pair, then spread four tiles (the blur and the look round a tile)
@@ -896,8 +1025,9 @@ public final class MapPainter {
                 boolean across;
                 int farm = CLS[C_FARM];
                 if (nat != null && (local & 1 << C_FARM) != 0) { // national: along each field's rows, each field its own crop
-                    across = furrows && (ChunkGen.field(seed, tx, ty) & ChunkGen.F_ALONG_Y) == 0;
-                    farm = ChunkGen.fieldColour(seed, tx, ty, farm, nat.biome);
+                    long fl = ChunkGen.field(seed, tx, ty);
+                    across = furrows && (fl & ChunkGen.F_ALONG_Y) == 0;
+                    farm = ChunkGen.fieldColourOf(fl, farm, nat.biome);
                 } else across = furrows && (local & 1 << C_FARM) != 0 && Rng.unit(seed, tx >> 3, ty >> 3) < 0.5f;
                 if (!mixed) {
                     fillPlain(out, base, side, p, wi, c0 == C_WATER ? (iceAt(tx, ty) ? G[Tile.WATER] : 0) : c0 == C_FARM ? farm : CLS[c0], c0 == C_FARM && furrows, across);
@@ -970,7 +1100,7 @@ public final class MapPainter {
                             col = shade(k1 == C_FARM ? farm : CLS[k1], sh);
                             if (k1 == C_FARM && furrows) {
                                 float cv = across ? fur[j] : fur[i];
-                                if (cv > 0) col = lerp(col, shade(col, 0.88f), cv);
+                                if (cv > 0) col = lerp(col, shade(col, nat != null ? 0.82f : 0.88f), cv);
                             }
                             if (k2 == C_WATER && beachy(k1)) {
                                 // a beach: wet sand at the water's edge, dry sand behind, then the land
@@ -1027,7 +1157,7 @@ public final class MapPainter {
                         for (int i = i0; i < i1; i++) out[o + i] = col;
                     }
                 } else {
-                    int dark = shade(col, 0.88f);
+                    int dark = shade(col, nat != null ? 0.82f : 0.88f);
                     for (int j = j0; j < j1; j++) {
                         int o = base + j * side;
                         for (int i = i0; i < i1; i++) {
@@ -1235,6 +1365,7 @@ public final class MapPainter {
                         for (int k = 0; k < 4; k++) rect(out, side, px + k * p / 4f, py + p * 0.3f, p / 4f, p * 0.4f, (k & 1) == 0 ? 0xFFE0B030 : 0xFF2A2A2A);
                         break;
                     case Tile.RAIL:
+                        if (nat != null) break; // drawn as smooth track (railTracks)
                         for (int k = 0; k < 3; k++) rect(out, side, px + k * p / 3f, py + p * 0.1f, lw * 1.2f, p * 0.8f, 0xFF4A4038);
                         rect(out, side, px, py + p * 0.3f, p, lw, 0xFFB0B0B0);
                         rect(out, side, px, py + p * 0.66f, p, lw, 0xFFB0B0B0);
@@ -1272,9 +1403,11 @@ public final class MapPainter {
                     }
                 }
             }
-        // trees: clustered canopies with a shadow, a body and a sunlit top
-        for (int y = 0; y < CHUNK; y++)
-            for (int x = 0; x < CHUNK; x++) {
+        // trees: clustered canopies with a shadow, a body and a sunlit top (on national maps the trees of the tiles
+        // round the picture too, so a canopy over its edge isn't cut off at the seam)
+        int tm = nat != null ? 1 : 0;
+        for (int y = -tm; y < CHUNK + tm; y++)
+            for (int x = -tm; x < CHUNK + tm; x++) {
                 int tx = tx0 + x, ty = ty0 + y;
                 int t = t(tx, ty);
                 boolean tree = t == Tile.TREE || (t == Tile.FOREST && Rng.unit(seed, tx * 7, ty) < 0.7f)
@@ -1375,7 +1508,7 @@ public final class MapPainter {
             byte kind = rg.ekind[e];
             float mw = Math.max(1, sc * 1.3f);
             if (kind == RoadGraph.STREET) {
-                if (!high) continue;
+                if (!high || nat != null && rg.nset[rg.ea[e]] < 0 && rg.nset[rg.eb[e]] < 0) continue; // (a country lane: no line)
                 g.color(0xC8E6E6E0);
                 drawLine(g, (sx - ox) * sc, (sy - oy) * sc, (ex - ox) * sc, (ey - oy) * sc, mw, 9 * sc);
             } else {

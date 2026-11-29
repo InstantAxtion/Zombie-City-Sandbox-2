@@ -1137,6 +1137,8 @@ public final class NationPainter {
         noiseGrid(ix.wob, 3.1f, 40, lx0, ly0, ls, L, wobL, 0.25f, true);
         noiseGrid(ix.jitX, 11f, 0, lx0, ly0, ls, L, jxL, 7, false);
         noiseGrid(ix.jitY, 11f, 0, lx0, ly0, ls, L, jyL, 7, false);
+        noiseGrid(ix.jitX, 29f, 70, lx0, ly0, ls, L, jxL, 9, true); // (as ChunkGen.terrain: two octaves)
+        noiseGrid(ix.jitY, 29f, 70, lx0, ly0, ls, L, jyL, 9, true);
         if (tpp <= 2) noiseGrid(ix.trees, 5f, 0, lx0, ly0, ls, L, trL, 1, false);
         int ns = Math.min(tpp, 2); // tiles sampled across a pixel, each way, for the land
         for (int py = 0; py < W; py++)

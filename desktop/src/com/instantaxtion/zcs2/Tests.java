@@ -859,8 +859,10 @@ public final class Tests {
     // (re-recorded in P10: downtown blocks of one, two and four lattice cells, towers round plazas; again for the
     // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs; and for smooth streets, then clean layouts, loops and park paths;
     // and for the map's leftovers: small towns laid out whole, smooth coasts (the coarse water blurred), power lines round
-    // towns, through stations, railways square to a town's grid with the minor streets stopping either side)
-    static final long[] OLD_NATION = {5635654818704696348L, -2892807806880571832L, 4675949585175470181L, -1083415349596562232L};
+    // towns, through stations, railways square to a town's grid with the minor streets stopping either side; and for the
+    // countryside: country lanes, field parcels under a world-space warp, wandering land-cover edges, railway corridors,
+    // rounded farmyards with tracks)
+    static final long[] OLD_NATION = {-3357680275937894718L, -8390454856183580275L, -929479701527755216L, -1822372426892964610L};
     static final int OLD_NAMES = 1579710398;
 
     static void dataMoved() throws Exception {

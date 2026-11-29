@@ -117,6 +117,7 @@ public final class NationGen {
         g.lap("exits");
         g.joinIslands();
         g.famousBridge();
+        g.lanes();
         g.lap("joinIslands");
         g.railways();
         g.crossings();
@@ -2967,7 +2968,8 @@ public final class NationGen {
         } else {
             cost = 1 + f * 0.6f + r * 30;
             cost += w > 0.45f ? (d > 0.45f ? 60 : 16) : w * 4;
-            if (roadNode[c] >= 0 && roadOwner[c] == -1) cost = Math.min(cost, 0.35f);
+            if (laneMode && roadNode[c] >= 0 && roadOwner[c] == -1) cost += 30; // a lane crosses a highway only if it must
+            else if (roadNode[c] >= 0 && roadOwner[c] == -1) cost = Math.min(cost, 0.35f);
         }
         int o = ownerOf(c);
         if (o >= 0 && o != sa && o != sb) {
@@ -3019,7 +3021,7 @@ public final class NationGen {
             }
             if (gClosed[c] == gCur) continue;
             gClosed[c] = gCur;
-            if (goal >= 0 ? c == goal : (roadNode[c] >= 0 && roadOwner[c] != sa && n.secSettlement[c] != sa && (roadOwner[c] < 0 || linked[roadOwner[c]]))) {
+            if (goal >= 0 ? c == goal : (roadNode[c] >= 0 && roadOwner[c] != sa && !(laneMode && roadOwner[c] == -1) && n.secSettlement[c] != sa && (roadOwner[c] < 0 || linked[roadOwner[c]]))) {
                 found = c;
                 break;
             }
@@ -3509,6 +3511,63 @@ public final class NationGen {
     }
 
     // ------------------------------------------------------------------ railways
+
+    private boolean laneMode; // gridSearch for a country lane: around highways, not onto them
+
+    /**
+     * Country lanes: from a point in each block of 4 x 4 sectors (about a kilometre) of open country with no road in
+     * reach, a narrow street to the nearest road that isn't a highway (an earlier lane, a road between places, a
+     * town's streets), along the cheapest way over the sectors (round woods, water and towns), its bends jittered and
+     * smoothed so it curves gently. Lanes are minor streets (level 2 only), so long routes don't search them.
+     */
+    private void lanes() {
+        RoadGraph.LongIntMap laneAt = new RoadGraph.LongIntMap(1 << 14);
+        long ls = seed ^ 0x1A4EL;
+        laneMode = true;
+        for (int by = 0; by + 4 <= SW; by += 4)
+            for (int bx = 0; bx + 4 <= SW; bx += 4) {
+                long h = Rng.hash(ls, bx, by);
+                int s = (by + 1 + (int) ((h >>> 8) & 1)) * SW + bx + 1 + (int) ((h >>> 9) & 1);
+                if (n.built(s) || n.secSettlement[s] >= 0 || roadNode[s] >= 0) continue;
+                if (cWater[s] > 2 || cRock[s] > 4 || cForest[s] > 10) continue;
+                // no road already within a sector
+                boolean near = false;
+                for (int dy = -1; dy <= 1 && !near; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int q = s + dy * SW + dx;
+                        if (q >= 0 && q < SW * SW && roadNode[q] >= 0) {
+                            near = true;
+                            break;
+                        }
+                    }
+                if (near) continue;
+                int[] path = gridSearch(s, -1, -5, -5, MODE_ROAD, 300);
+                if (path == null || path.length < 2) continue;
+                boolean wet = false;
+                for (int c : path) if (cWater[c] > 6 || cDeep[c] > 0) wet = true;
+                if (wet) continue;
+                int t = path[path.length - 1];
+                int to = roadNode[t];
+                if (to < 0) continue;
+                List<float[]> pts = new ArrayList<float[]>();
+                for (int i = 0; i < path.length; i++) {
+                    float jx = 0, jy = 0;
+                    if (i > 0 && i < path.length - 1) {
+                        long q = Rng.hash(ls, path[i], 0x2B);
+                        jx = ((q & 0xFF) / 255f - 0.5f) * 30;
+                        jy = (((q >>> 8) & 0xFF) / 255f - 0.5f) * 30;
+                    }
+                    pts.add(new float[]{secCX(path[i]) + jx, secCY(path[i]) + jy});
+                }
+                long q = Rng.hash(ls, s, 0x2C);
+                int from = roads.addNode((secCX(s) + ((q & 0xFF) / 255f - 0.5f) * 30) * 16, (secCY(s) + (((q >>> 8) & 0xFF) / 255f - 0.5f) * 30) * 16, -1);
+                layRoad(roads, pts, from, to, RoadGraph.STREET, LANE_HALF, 80, laneAt, (short) -3);
+            }
+        laneMode = false;
+    }
+
+    /** A country lane's half width (px): narrower than a town's streets. */
+    static final float LANE_HALF = 20;
 
     private void railways() {
         railNodeAt = new RoadGraph.LongIntMap(1024);
