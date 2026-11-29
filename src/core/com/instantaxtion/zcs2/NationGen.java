@@ -1568,7 +1568,7 @@ public final class NationGen {
         float half = (Nation.lineHalf(line) + 0.5f) * 16;
         float aa = ampAt(xa, ya), ab = ampAt(xb, yb);
         // in a curving suburb an avenue that isn't an arterial is as narrow as its streets
-        if (avenue && line % Nation.ARTERIAL != 0 && aa > 0.5f && ab > 0.5f) half = 1.5f * 16;
+        if (avenue && line % Nation.ARTERIAL != 0 && curvingBothSides(horiz, line, horiz ? (xa + xb) / 2 : (ya + yb) / 2)) half = 1.5f * 16;
         int len = horiz ? xb - xa : yb - ya, steps = len / 4;
         if (wet || steps < 2 || (aa == 0 && ab == 0 && ampAt((xa + xb) / 2, (ya + yb) / 2) == 0)) {
             int e = roads.addEdge(na, nb, kind, half);
@@ -1592,6 +1592,20 @@ public final class NationGen {
             prev = node;
             i = j;
         }
+    }
+
+    /** True if the built sectors either side of a lattice line (at position 'at' along it) all curve: the width of an avenue there. */
+    private boolean curvingBothSides(boolean horiz, int line, int at) {
+        int any = 0;
+        for (int k = -1; k <= 0; k++) {
+            int sx = horiz ? at / Nation.SECT : line / Nation.SECT + k, sy = horiz ? line / Nation.SECT + k : at / Nation.SECT;
+            if (sx < 0 || sy < 0 || sx >= SW || sy >= SW) continue;
+            int s = sy * SW + sx;
+            if (!n.built(s)) continue;
+            if (n.organic[s] == Nation.O_GRID) return false;
+            any++;
+        }
+        return any > 0;
     }
 
     /** True if every point between i and j lies within 0.15 of a tile of the chord from i to j. */
