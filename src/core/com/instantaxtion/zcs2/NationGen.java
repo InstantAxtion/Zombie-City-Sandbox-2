@@ -3556,16 +3556,33 @@ public final class NationGen {
             int[] th = throats.get(f);
             for (int side = 0; side < 2; side++) {
                 if (railOut(th[side], f.settlement)) continue;
-                // the nearest station that way, else the nearest other one (the line curves round to it)
+                // the nearest station that way
                 Region.Facility to = null;
                 float bd = Float.MAX_VALUE;
                 for (int j = 0; j < k; j++) {
                     Region.Facility g = stations.get(j);
-                    if (j == i) continue;
-                    float dx = g.x - f.x, dy = g.y - f.y, d = (dx * dx + dy * dy) * ((side == 0 ? g.x < f.x : g.x >= f.x) ? 1 : 3);
+                    // (that way: roughly ahead of the throat, not round behind the city)
+                    float dx = g.x - f.x, dy = g.y - f.y, d = dx * dx + dy * dy;
+                    if (j == i || (side == 0 ? -dx : dx) < Math.abs(dy) * 0.5f) continue;
                     if (d < bd) {
                         bd = d;
                         to = g;
+                    }
+                }
+                if (to == null || bd > (W * 16 * 0.25f) * (W * 16 * 0.25f)) {
+                    // else a junction with the nearest line that way
+                    RoadGraph rl = n.rails;
+                    bd = (W * 16 * 0.25f) * (W * 16 * 0.25f);
+                    for (int q = 0; q < rl.nodeCount; q++) {
+                        if (rl.nset[q] == f.settlement) continue;
+                        float dx = rl.nx[q] - f.x, dy = rl.ny[q] - f.y, d = dx * dx + dy * dy;
+                        if ((side == 0 ? -dx : dx) < Math.abs(dy) * 0.5f || d >= bd || d < 200 * 200 * 16f) continue;
+                        bd = d;
+                        to = new Region.Facility();
+                        to.settlement = -1;
+                        to.x = rl.nx[q];
+                        to.y = rl.ny[q];
+                        to.railNode = q;
                     }
                 }
                 if (to != null && bd < (W * 16 * 0.4f) * (W * 16 * 0.4f)) railRoute(f, to, th[side]);
@@ -3632,6 +3649,7 @@ public final class NationGen {
         if (path == null || fromThroat >= 0 && seaRun(path) > SEA_BRIDGE) return;
         for (int c : path) railCell[c] = true;
         int a = fromThroat >= 0 ? fromThroat : throat(fa, fb), b = throat(fb, fa);
+        if (a == b) return;
         List<float[]> pts = cellPoints(path, 0, path.length - 1);
         // leave the yard straight out of its throat, then follow the search's course
         if (pts.size() >= 2) {
@@ -3768,7 +3786,12 @@ public final class NationGen {
     private int throat(Region.Facility f, Region.Facility to) {
         int[] t = throats.get(f);
         if (t == null) return f.railNode;
-        return to.x < f.x ? t[0] : t[1];
+        float dx = to.x - f.x, dy = to.y - f.y;
+        int side = dx < 0 ? 0 : 1;
+        // (a line to the north or south may leave by either end: by the one fewer lines use, so trains run through)
+        if (Math.abs(dx) < Math.abs(dy) && t.length > 2 && t[2 + (1 - side)] < t[2 + side]) side = 1 - side;
+        if (t.length > 2) t[2 + side]++;
+        return t[side];
     }
 
     /**
@@ -3796,7 +3819,7 @@ public final class NationGen {
                 r.addEdge(f.railNode, b, RoadGraph.HIGHWAY, 16);
             } else r.addEdge(a, b, RoadGraph.HIGHWAY, 16);
         }
-        throats.put(f, new int[]{tw, te});
+        throats.put(f, new int[]{tw, te, 0, 0}); // (the throats, then how many lines leave by each)
     }
 
     // ------------------------------------------------------------------ land use, summaries, people
@@ -4132,51 +4155,52 @@ public final class NationGen {
         }
     }
 
+    private float[] pwG, pwHk;
+    private int[] pwFrom, pwHeap;
+    private boolean[] pwDone;
     private byte[] powerCost; // per coarse cell: what a power line pays to cross it (0 = not worked out yet)
 
-    /** Per coarse cell: open land 4, beside a country road or a field's edge 3, forest 6, rock 12, a town 40, water 400 (a cable). */
+    /** Per sector: open land 4, along a country road 3, forest and rock dearer, a town 40, water about 12 a cell of it (a cable). */
     private void powerCosts() {
-        powerCost = new byte[CW * CW];
-        for (int c = 0; c < CW * CW; c++) {
-            int k = n.cover[c];
-            int sec = (c / CW / 4) * SW + (c % CW) / 4;
-            powerCost[c] = (byte) (Nation.wet(k) ? 100 : n.built(sec) ? 40 : k == Nation.C_ROCK ? 12 : k == Nation.C_FOREST ? 6 : 4);
-        }
+        powerCost = new byte[SW * SW];
+        for (int c = 0; c < SW * SW; c++)
+            powerCost[c] = (byte) Math.min(250, n.built(c) ? 40 : 4 + cWater[c] * 12 + cRock[c] * 2 + cForest[c] / 4);
         RoadGraph g = roads;
+        float sp = Nation.SECT * 16;
         for (int e = 0; e < g.edgeCount; e++) {
             if (g.ekind[e] != RoadGraph.HIGHWAY && !(g.ekind[e] == RoadGraph.AVENUE && g.elen[e] > 70 * 16)) continue;
-            float ax = g.nx[g.ea[e]] / 256, ay = g.ny[g.ea[e]] / 256, bx = g.nx[g.eb[e]] / 256, by = g.ny[g.eb[e]] / 256;
-            int st = (int) Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2 + 1;
+            float ax = g.nx[g.ea[e]] / sp, ay = g.ny[g.ea[e]] / sp, bx = g.nx[g.eb[e]] / sp, by = g.ny[g.eb[e]] / sp;
+            int st = (int) (Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2) + 1;
             for (int i = 0; i <= st; i++) {
                 int x = (int) (ax + (bx - ax) * i / st), y = (int) (ay + (by - ay) * i / st);
-                if (x < 0 || y < 0 || x >= CW || y >= CW) continue;
-                // (beside the road, not on it: the cells either side are the cheap ones)
-                for (int d = 0; d < 4; d++) {
-                    int xx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), yy = y + (d == 2 ? 1 : d == 3 ? -1 : 0);
-                    if (xx >= 0 && yy >= 0 && xx < CW && yy < CW && powerCost[yy * CW + xx] == 4) powerCost[yy * CW + xx] = 3;
-                }
+                if (x >= 0 && y >= 0 && x < SW && y < SW && powerCost[y * SW + x] == 4) powerCost[y * SW + x] = 3;
             }
         }
-        // field edges: the farmland's hedges (every 4 cells) are a little cheaper too
-        for (int c = 0; c < CW * CW; c++)
-            if (powerCost[c] == 4 && n.cover[c] == Nation.C_FARM && ((c % CW) % 4 == 0 || (c / CW) % 4 == 0)) powerCost[c] = 3;
     }
 
     /** The way (tiles, {x0, y0, x1, y1...}) a power line takes from a to b: a search on coarse cells, then smoothed. */
     private float[] powerWay(float ax, float ay, float bx, float by) {
         if (powerCost == null) powerCosts();
-        int sx = clamp((int) (ax / Nation.CELL), 0, CW - 1), sy = clamp((int) (ay / Nation.CELL), 0, CW - 1);
-        int gx = clamp((int) (bx / Nation.CELL), 0, CW - 1), gy = clamp((int) (by / Nation.CELL), 0, CW - 1);
-        int m = 40 + (Math.abs(sx - gx) + Math.abs(sy - gy)) / 3;
-        int x0 = Math.max(0, Math.min(sx, gx) - m), x1 = Math.min(CW - 1, Math.max(sx, gx) + m);
-        int y0 = Math.max(0, Math.min(sy, gy) - m), y1 = Math.min(CW - 1, Math.max(sy, gy) + m);
+        int sx = clamp((int) (ax / Nation.SECT), 0, SW - 1), sy = clamp((int) (ay / Nation.SECT), 0, SW - 1);
+        int gx = clamp((int) (bx / Nation.SECT), 0, SW - 1), gy = clamp((int) (by / Nation.SECT), 0, SW - 1);
+        int m = 8 + (Math.abs(sx - gx) + Math.abs(sy - gy)) / 4;
+        int x0 = Math.max(0, Math.min(sx, gx) - m), x1 = Math.min(SW - 1, Math.max(sx, gx) + m);
+        int y0 = Math.max(0, Math.min(sy, gy) - m), y1 = Math.min(SW - 1, Math.max(sy, gy) + m);
         int bw = x1 - x0 + 1, bh = y1 - y0 + 1, nb = bw * bh;
-        float[] g = new float[nb];
-        Arrays.fill(g, Float.MAX_VALUE);
-        int[] from = new int[nb];
-        boolean[] done = new boolean[nb];
-        int[] heap = new int[nb * 2 + 8];
-        float[] hk = new float[nb * 2 + 8];
+        if (pwG == null || pwG.length < nb) {
+            pwG = new float[nb];
+            pwFrom = new int[nb];
+            pwDone = new boolean[nb];
+            pwHeap = new int[nb + 8];
+            pwHk = new float[nb + 8];
+        }
+        float[] g = pwG;
+        int[] from = pwFrom;
+        boolean[] done = pwDone;
+        int[] heap = pwHeap;
+        float[] hk = pwHk;
+        Arrays.fill(g, 0, nb, Float.MAX_VALUE);
+        Arrays.fill(done, 0, nb, false);
         int hs = 0, start = (sy - y0) * bw + sx - x0, goal = (gy - y0) * bw + gx - x0;
         g[start] = 0;
         from[start] = start;
@@ -4211,15 +4235,15 @@ public final class NationGen {
                 if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
                 int mi = ny * bw + nx;
                 if (done[mi]) continue;
-                float cost = g[c] + (dx != 0 && dy != 0 ? 1.414f : 1) * (powerCost[(ny + y0) * CW + nx + x0] & 255);
+                float cost = g[c] + (dx != 0 && dy != 0 ? 1.414f : 1) * (powerCost[(ny + y0) * SW + nx + x0] & 255);
                 if (cost >= g[mi]) continue;
                 g[mi] = cost;
                 from[mi] = c;
                 float hx = nx - (gx - x0), hy = ny - (gy - y0);
                 float key = cost + 3 * (float) Math.sqrt(hx * hx + hy * hy);
                 if (hs >= heap.length) {
-                    heap = Arrays.copyOf(heap, hs * 2);
-                    hk = Arrays.copyOf(hk, hs * 2);
+                    heap = pwHeap = Arrays.copyOf(heap, hs * 2);
+                    hk = pwHk = Arrays.copyOf(hk, hs * 2);
                 }
                 int i = hs++;
                 while (i > 0) {
@@ -4239,8 +4263,8 @@ public final class NationGen {
         float[] p = new float[len * 2];
         int q = len - 1;
         for (int c = goal; ; c = from[c]) {
-            p[q * 2] = (c % bw + x0 + 0.5f) * Nation.CELL;
-            p[q * 2 + 1] = (c / bw + y0 + 0.5f) * Nation.CELL;
+            p[q * 2] = (c % bw + x0 + 0.5f) * Nation.SECT;
+            p[q * 2 + 1] = (c / bw + y0 + 0.5f) * Nation.SECT;
             q--;
             if (c == start) break;
         }
@@ -4254,8 +4278,8 @@ public final class NationGen {
             for (int i = 1; i < len - 1; i++) {
                 float mx = (p[i * 2 - 2] + p[i * 2] * 2 + p[i * 2 + 2]) / 4, my = (p[i * 2 - 1] + p[i * 2 + 1] * 2 + p[i * 2 + 3]) / 4;
                 // (but never onto the water or into a town it went round)
-                int c = clamp((int) (my / Nation.CELL), 0, CW - 1) * CW + clamp((int) (mx / Nation.CELL), 0, CW - 1);
-                if ((powerCost[c] & 255) <= 12) {
+                int c = clamp((int) (my / Nation.SECT), 0, SW - 1) * SW + clamp((int) (mx / Nation.SECT), 0, SW - 1);
+                if ((powerCost[c] & 255) <= 16) {
                     o[i * 2] = mx;
                     o[i * 2 + 1] = my;
                 }
