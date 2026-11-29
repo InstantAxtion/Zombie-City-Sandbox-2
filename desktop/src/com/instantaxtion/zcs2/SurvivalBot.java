@@ -39,6 +39,14 @@ public final class SurvivalBot {
             Actions.joy(w, 0, 0);
             return true;
         }
+        // far off (past the streets kept in detail, where no path can be found): along the roads, a junction at a time
+        if (dx * dx + dy * dy > 500 * 500) {
+            float[] j = roadAhead(px, py, x, y);
+            if (j != null) {
+                x = j[0];
+                y = j[1];
+            }
+        }
         if (path == null || goalX != x || goalY != y || w.tick - planned > 40 || pathAt >= path.length) {
             path = w.nav.find(px, py, x, y, 30000);
             pathAt = 0;
@@ -75,6 +83,34 @@ public final class SurvivalBot {
         return false;
     }
 
+    private int[] walkRoute;
+    private int walkAt;
+    private long walkPlanned = -100000;
+    private float walkTX, walkTY;
+
+    /** The next junction on the roads from (px, py) to (x, y), a little way ahead; null if the roads don't join them. */
+    private float[] roadAhead(float px, float py, float x, float y) {
+        RoadGraph g = w.r.roads;
+        if (walkRoute == null || walkTX != x || walkTY != y || w.tick - walkPlanned > 20 * 300) {
+            int a = g.nearestNode(px, py, 800), b = g.nearestNode(x, y, 800);
+            walkRoute = a >= 0 && b >= 0 ? g.route(a, b) : null;
+            walkAt = 0;
+            walkPlanned = w.tick;
+            walkTX = x;
+            walkTY = y;
+        }
+        if (walkRoute == null) return null;
+        // on past the junctions already reached (or nearly)
+        while (walkAt < walkRoute.length - 1 && Math.hypot(g.nx[walkRoute[walkAt]] - px, g.ny[walkRoute[walkAt]] - py) < 40) walkAt++;
+        // (and any nearer the goal than this one, should the walk have cut a corner)
+        for (int k = walkRoute.length - 1; k > walkAt; k--)
+            if (Math.hypot(g.nx[walkRoute[k]] - px, g.ny[walkRoute[k]] - py) < 60) {
+                walkAt = k;
+                break;
+            }
+        return new float[]{g.nx[walkRoute[walkAt]], g.ny[walkRoute[walkAt]]};
+    }
+
     /** One step of the competent survivor (call before each w.step()). */
     public void competent() {
         if (!w.playerAlive() || w.ended) return;
@@ -103,6 +139,8 @@ public final class SurvivalBot {
             if (!s.barricaded() && danger > 0) Actions.survival(w, Survival.BARRICADE);
             if (s.rest < 0.35f && !s.resting && danger == 0) Actions.survival(w, Survival.REST, 1, 0);
             if (s.resting && s.rest < 0.95f) return;
+            // by the landing zone early: under cover until the helicopter is nearly down
+            if (heliWait()) return;
             if (danger <= 1 && (s.resting ? s.rest >= 0.95f : true)) {
                 if (s.resting) Actions.survival(w, Survival.REST, 0, 0);
                 Actions.survival(w, Survival.LEAVE);
@@ -199,8 +237,47 @@ public final class SurvivalBot {
                 return;
             }
         }
+        // there before the helicopter: into a building close by to wait (out in the open the dead gather)
+        if (heliWait() && s.safeD < 400) {
+            int b = doorNear(px, py, 300);
+            if (b >= 0) {
+                if (second && s.can(Survival.ENTER)) {
+                    Actions.survival(w, Survival.ENTER);
+                    if (w.e.loc[p] == Ents.INSIDE) Actions.survival(w, Survival.BARRICADE);
+                    return;
+                }
+                toward(w.r.doorX(b), w.r.doorY(b), 10);
+                return;
+            }
+        }
         if (s.safeD >= 0) toward(s.safeX, s.safeY, 60);
         else Actions.joy(w, 0, 0);
+    }
+
+    /** Waiting for the rescue helicopter: the nearest safe place is its landing zone and it isn't due for a while yet. */
+    private boolean heliWait() {
+        Survival s = w.surv;
+        return s.safeKind == Strategic.SAFE_HELI && s.lzFrom >= 0 && w.time < s.lzFrom - 6;
+    }
+
+    private int doorNear(float x, float y, float r) {
+        Region rg = w.r;
+        int s0 = rg.sectorOfPx(x, y), best = -1;
+        float bd = r * r;
+        int sw = rg.secW, sh = rg.secH;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                int qx = s0 % sw + dx, qy = s0 / sw + dy;
+                if (qx < 0 || qy < 0 || qx >= sw || qy >= sh) continue;
+                for (int b : w.secBuildings[qy * sw + qx]) {
+                    float ddx = rg.doorX(b) - x, ddy = rg.doorY(b) - y, d = ddx * ddx + ddy * ddy;
+                    if (d < bd) {
+                        bd = d;
+                        best = b;
+                    }
+                }
+            }
+        return best;
     }
 
     /** Getting somewhere in a car: the nearest it has been to safety and when; no car again before noCarUntil. */
@@ -342,6 +419,7 @@ public final class SurvivalBot {
         long first = args.length > 3 ? Long.parseLong(args[3]) : 1;
         for (long seed = first; seed < first + seeds; seed++)
             for (int m = 0; m < 2; m++) {
+                if (m == 0 && System.getenv("BOTCOMP") != null) continue; // (BOTCOMP: the competent survivor only)
                 float[] r = play(c, seed, size, days, m == 1);
                 reached[m] += (int) r[0];
                 alive[m] += (int) r[1];
