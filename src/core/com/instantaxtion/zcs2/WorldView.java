@@ -2264,13 +2264,14 @@ public final class WorldView {
                 col = cut ? 0xD0D04030 : 0xC0B4A0D8; // a pale violet, apart from the roads' greys
                 lw = Math.max(1f * dp, 2.5f * z);
             }
+            if (layer) { // a dark edge under the whole line first, so the spans join up
+                g.color(0xA0000000);
+                for (int k = 0; k + 3 < p.length; k += 2)
+                    g.line(cam.toScreenX(p[k]), cam.toScreenY(p[k + 1]), cam.toScreenX(p[k + 2]), cam.toScreenY(p[k + 3]), lw + 2 * dp);
+            }
             for (int k = 0; k + 3 < p.length; k += 2) {
                 float ax = cam.toScreenX(p[k]), ay = cam.toScreenY(p[k + 1]), bx = cam.toScreenX(p[k + 2]), by = cam.toScreenY(p[k + 3]);
                 boolean sea = l.wet[k / 2] != 0 && l.wet[k / 2 + 1] != 0;
-                if (layer) {
-                    g.color(0xA0000000);
-                    g.line(ax, ay, bx, by, lw + 2 * dp);
-                }
                 g.color(col);
                 if (cut || sea) { // dashed: down, or a cable under the water
                     float len = (float) Math.hypot(bx - ax, by - ay), d = Math.max(4 * dp, lw * 3);
