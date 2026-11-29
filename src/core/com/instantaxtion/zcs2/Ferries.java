@@ -431,7 +431,14 @@ public final class Ferries extends Module {
         // the President stops them once the alert is high enough (unless the player makes that call)
         if (!w.roles.decidesNation() && !allClosed() && w.gov.level >= w.rule("closeFerriesAt", 3)) setClosed(true, false);
         if (!w.roles.decidesNation() && !blockade && w.gov.level >= w.rule("blockadeAt", 4)) setBlockade(true, false);
-        for (int i = 0; i < fs.size(); i++) ferry(i, dt);
+        for (int i = 0; i < fs.size(); i++) {
+            // the queues grow at both terminals from their towns (packed once the dead are near)
+            if (phase[i] <= SAILING) {
+                queue(i, 0, dt);
+                queue(i, 1, dt);
+            }
+            ferry(i, dt);
+        }
         boats(dt);
         cutters(dt);
     }
@@ -441,8 +448,6 @@ public final class Ferries extends Module {
             case DOCKED: {
                 int e = end[i];
                 boolean evac = order[i] == O_COMMANDEER;
-                // the queue grows from the town (packed once the dead are near)
-                queue(i, e, dt);
                 if (overrunAt(i, e) || overrunAt(i, 1 - e) && !evac) {
                     t[i] = 0;
                     return;
@@ -516,9 +521,9 @@ public final class Ferries extends Module {
         int[] list = st >= 0 && st < w.sec.idx.bySettlement.length ? w.sec.idx.bySettlement[st] : new int[]{s};
         boolean flee = dirty(st) || order[i] == O_COMMANDEER && evacEnd[i] == e;
         // everyday: about half a sailing's worth comes down each dwell; fleeing: as many as can get there
-        int want = flee ? cap * 3 : cap / 2;
+        int want = flee ? cap * 3 : cap * 3 / 4;
         if (qPeople[k] + qInf[k] >= want || list.length == 0) return;
-        int n = stoch((flee ? cap * 0.08f : cap * 0.5f / Math.max(1, 2 * (crossing(i) + dwell()))) * dt, i * 13L + e);
+        int n = stoch((flee ? cap * 0.08f : cap * 0.6f / Math.max(1, 2 * (crossing(i) + dwell()))) * dt, i * 13L + e);
         for (int a = 0; a < 3 && n > 0; a++) {
             int src = list[Rng.hashInt(w.seed, w.tick + a, i * 7L + e, list.length)];
             if (!w.sec.sameLand(src, s)) continue;
@@ -531,7 +536,7 @@ public final class Ferries extends Module {
             if (b > 0) w.sec.inf[w.sec.touch(src)] -= b;
             qPeople[k] += m;
             qInf[k] += b;
-            qCars[k] = Math.min(carCapacity() * 2, qCars[k] + m / 9);
+            qCars[k] = Math.min(carCapacity() * 2, qCars[k] + stoch(m / 7f, i * 13L + e + 5));
             n -= m;
         }
     }
@@ -733,7 +738,7 @@ public final class Ferries extends Module {
                     float[] p = Sea.at(b.path, b.d);
                     if (b.d >= Sea.length(b.path)) {
                         // washed up where it was going, a few of the dead with it
-                        int s = sectorOfPx(p[0], p[1]);
+                        int s = landing(b.dest >= 0 ? b.dest : b.marina);
                         if (s >= 0 && b.dead > 0) {
                             int ashore = Math.max(1, (int) (b.dead * w.c.rule("washAshore", 0.15f)));
                             w.sec.zIn[w.sec.touch(s)] += ashore;
@@ -761,24 +766,28 @@ public final class Ferries extends Module {
     private void flee(Boat b, int k, int st) {
         Nation na = w.r.nation;
         float[] mr = na.marinas.get(b.marina);
-        int home = sectorOfPx(mr[0], mr[1]);
+        int home = townSector(st);
+        // the nearest harbours on other land, clean ones, the first the water reaches
         int best = -1;
-        float bd = Float.MAX_VALUE;
-        for (int m = 0; m < na.marinas.size(); m++) {
-            float[] o = na.marinas.get(m);
-            int s = sectorOfPx(o[0], o[1]);
-            if (m == b.marina || s < 0 || w.sec.sameLand(home, s) || dirty((int) o[2])) continue;
-            float d = (o[0] - mr[0]) * (o[0] - mr[0]) + (o[1] - mr[1]) * (o[1] - mr[1]);
-            if (d < bd) {
-                bd = d;
-                best = m;
+        float[] p = null;
+        boolean[] tried = new boolean[na.marinas.size()];
+        for (int round = 0; round < 4 && p == null; round++) {
+            best = -1;
+            float bd = Float.MAX_VALUE;
+            for (int m = 0; m < na.marinas.size(); m++) {
+                float[] o = na.marinas.get(m);
+                int s = townSector((int) o[2]);
+                if (tried[m] || m == b.marina || s < 0 || w.sec.sameLand(home, s) || dirty((int) o[2])) continue;
+                float d = (o[0] - mr[0]) * (o[0] - mr[0]) + (o[1] - mr[1]) * (o[1] - mr[1]);
+                if (d < bd) {
+                    bd = d;
+                    best = m;
+                }
             }
+            if (best < 0) break;
+            tried[best] = true;
+            p = path(b.marina, best);
         }
-        if (best < 0) {
-            b.state = B_GONE; // (nowhere to go: they stay ashore)
-            return;
-        }
-        float[] p = path(b.marina, best);
         if (p == null) {
             b.state = B_GONE;
             return;
@@ -802,10 +811,25 @@ public final class Ferries extends Module {
             w.news.headline("People are taking to the boats at " + nameOf(st) + ", making for " + nameOf((int) na.marinas.get(best)[2]) + ".", mr[0], mr[1]);
     }
 
+    /** Where people from a boat come ashore at harbour m: the land by its berths, else the middle of its town. */
+    private int landing(int m) {
+        float[] o = w.r.nation.marinas.get(m);
+        int s = sectorOfPx(o[0], o[1]);
+        int town = townSector((int) o[2]);
+        if (s >= 0 && w.sec.land[s] >= 0 && w.sec.sameLand(s, town)) return s;
+        return town;
+    }
+
+    /** The sector at the middle of settlement st (a harbour's own pier is over the water). */
+    private int townSector(int st) {
+        Region.Settlement s = w.r.settlements.get(st);
+        return sectorOfPx(s.cx * 16f, s.cy * 16f);
+    }
+
     private void landBoat(Boat b) {
         Nation na = w.r.nation;
         float[] o = b.dest == -2 ? na.marinas.get(b.marina) : na.marinas.get(b.dest);
-        int s = sectorOfPx(o[0], o[1]);
+        int s = landing(b.dest == -2 ? b.marina : b.dest);
         if (s >= 0) {
             if (b.people > 0) w.sec.idx.addPop(s, b.people);
             refugees += b.dest == -2 ? 0 : b.people + b.inf;

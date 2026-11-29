@@ -3697,7 +3697,7 @@ public final class NationGen {
             if (s.kind != Region.S_CITY && s.kind != Region.S_TOWN) continue;
             int r = Math.max(6, s.radius / Nation.CELL + 4);
             int[] c = Sea.nearestWater(n, s.cx, s.cy, Math.min(r, 40));
-            if (c == null) continue;
+            if (c == null || !Sea.ocean(n)[c[1] * CW + c[0]]) continue; // (the sea, not a lake)
             // only real sea or a big lake: open water some way out from the berth
             byte[] sh = Sea.shore(n);
             boolean open = false;
@@ -3710,7 +3710,7 @@ public final class NationGen {
                     }
                 }
             if (!open) continue;
-            int berths = s.kind == Region.S_CITY ? 10 : 5;
+            int berths = s.kind == Region.S_CITY ? 16 : 8;
             n.marinas.add(new float[]{(c[0] + 0.5f) * Nation.CELL * 16, (c[1] + 0.5f) * Nation.CELL * 16, s.id, berths});
         }
     }

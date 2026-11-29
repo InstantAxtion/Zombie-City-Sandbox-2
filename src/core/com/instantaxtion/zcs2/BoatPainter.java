@@ -108,7 +108,7 @@ public final class BoatPainter {
             boolean moving = b.state == Ferries.B_FISHING || b.state == Ferries.B_FLEEING;
             int hull = b.state == Ferries.B_ADRIFT ? 0xFF6E6A60 : b.kind == 1 ? 0xFFD8783A : 0xFFF4F4F0;
             int cabin = b.kind == 1 ? 0xFF2E4E6E : b.state == Ferries.B_FLEEING ? 0xFFC03A30 : 0xFF3E6E9E;
-            boat(g, cam, v, p[0], p[1], p[2], p[3], b.kind == 1 ? 14 : 10, hull, cabin, moving, dark, b.state == Ferries.B_ADRIFT, 3.2f);
+            boat(g, cam, v, p[0], p[1], p[2], p[3], b.kind == 1 ? 14 : 10, hull, cabin, moving, dark, b.state == Ferries.B_ADRIFT, 6f);
         }
         // the coast guard
         for (float[] c : fe.cutters) {
@@ -162,7 +162,7 @@ public final class BoatPainter {
         // the queue on the landward side: lanes of cars, people on foot beside them
         int k = i * 2 + e, nc = Math.min(60, fe.qCars[k]), np = Math.min(80, fe.qPeople[k] / 8);
         if (z < 0.06f) return;
-        float bx = px - ux * 160, by = py - uy * 160; // (the marshalling yard behind the pier root)
+        float bx = px - ux * 440, by = py - uy * 440; // (the marshalling yard behind the pier root, on the land)
         float vx = -uy, vy = ux;
         for (int c = 0; c < nc; c++) {
             int lane = c % 4, row = c / 4;
@@ -203,7 +203,7 @@ public final class BoatPainter {
             hy /= hl;
         }
         float z = cam.zoom, dp = v.dp;
-        float L = Math.max(13 * dp, 110 * M * z), B = L * 0.24f;
+        float L = Math.max(17 * dp, 110 * M * z), B = L * 0.24f;
         float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
         float px = -hy, py = hx; // (to starboard on the screen)
         if (moving && !adrift) {

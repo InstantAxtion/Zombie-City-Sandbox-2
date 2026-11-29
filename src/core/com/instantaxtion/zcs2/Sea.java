@@ -43,6 +43,38 @@ public final class Sea {
         return d;
     }
 
+    private static final java.util.WeakHashMap<Nation, boolean[]> OCEAN = new java.util.WeakHashMap<Nation, boolean[]>();
+
+    /** The sea: water cells joined to the map's edge (not a lake). */
+    static synchronized boolean[] ocean(Nation n) {
+        boolean[] o = OCEAN.get(n);
+        if (o != null) return o;
+        int cw = n.cw, nc = cw * cw;
+        o = new boolean[nc];
+        int[] q = new int[nc];
+        int h = 0, t = 0;
+        for (int i = 0; i < cw; i++)
+            for (int c : new int[]{i, (cw - 1) * cw + i, i * cw, i * cw + cw - 1})
+                if (!o[c] && Nation.wet(n.cover[c])) {
+                    o[c] = true;
+                    q[t++] = c;
+                }
+        while (h < t) {
+            int c = q[h++], x = c % cw, y = c / cw;
+            for (int k = 0; k < 4; k++) {
+                int nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0), ny = y + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                if (nx < 0 || ny < 0 || nx >= cw || ny >= cw) continue;
+                int m = ny * cw + nx;
+                if (!o[m] && Nation.wet(n.cover[m])) {
+                    o[m] = true;
+                    q[t++] = m;
+                }
+            }
+        }
+        OCEAN.put(n, o);
+        return o;
+    }
+
     /** True if coarse cell (cx, cy) is open water. */
     public static boolean water(Nation n, int cx, int cy) {
         return cx >= 0 && cy >= 0 && cx < n.cw && cy < n.cw && Nation.wet(n.cover[cy * n.cw + cx]);
@@ -73,7 +105,7 @@ public final class Sea {
         int[] a = nearestWater(n, ax / Tile.SIZE, ay / Tile.SIZE, 6), b = nearestWater(n, bx / Tile.SIZE, by / Tile.SIZE, 6);
         if (a == null || b == null) return null;
         byte[] shore = shore(n);
-        int cw = n.cw, m = 160;
+        int cw = n.cw, m = 400;
         int x0 = Math.max(0, Math.min(a[0], b[0]) - m), x1 = Math.min(cw - 1, Math.max(a[0], b[0]) + m);
         int y0 = Math.max(0, Math.min(a[1], b[1]) - m), y1 = Math.min(cw - 1, Math.max(a[1], b[1]) + m);
         int bw = x1 - x0 + 1, bh = y1 - y0 + 1, nb = bw * bh;
