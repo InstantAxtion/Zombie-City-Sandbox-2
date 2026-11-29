@@ -2134,6 +2134,38 @@ public final class Tests {
                 r.w.shutdown();
             }
         });
+        test("select: a group of squads gets one order, each its own spot, and the replay is exact", new T() {
+            public void run() throws Exception {
+                World w = Setup.newGame(content, 768, RegionGen.COAST, 79, content.scenario("lab_leak"), 2, Roles.GOD, 60000);
+                float ox = Setup.originX, oy = Setup.originY;
+                camOver(w, ox, oy);
+                steps(w, 5);
+                Squads.Squad a = Actions.squad(w, "swat", 4, ox - 150, oy);
+                steps(w, 1);
+                Squads.Squad b = Actions.squad(w, "swat", 4, ox - 150, oy);
+                Squads.Squad c = Actions.squad(w, "swat", 4, ox - 150, oy);
+                check(a != null && b != null && c != null, "couldn't place the squads");
+                java.util.List<Squads.Squad> g = Actions.groupNear(w, a, 1600);
+                check(g.size() >= 3 && g.get(0) == a && g.contains(b) && g.contains(c), "the group is " + g.size());
+                int before = w.director.events.size();
+                int n = Actions.orderAll(w, g, ox + 200, oy);
+                check(n == g.size(), "ordered " + n + " of " + g.size());
+                check(w.director.events.size() == before + n, "each squad's order should be recorded");
+                java.util.HashSet<String> spots = new java.util.HashSet<String>();
+                for (int k = before; k < w.director.events.size(); k++) {
+                    Director.Event e = w.director.events.get(k);
+                    check(e.kind == Actions.ORDER, "not an order");
+                    spots.add(e.f[0] + "," + e.f[1]);
+                }
+                check(spots.size() >= 2, "they were all sent to one point");
+                steps(w, 20);
+                Replay r = Replay.of(content, w, 2);
+                r.runTo(w.tick);
+                check(Audit.hash(r.w) == Audit.hash(w), "the replay of a group order came out different");
+                w.shutdown();
+                r.w.shutdown();
+            }
+        });
         test("bookmarks: kept for their map between sessions, with the outbreak and the capital", new T() {
             public void run() throws Exception {
                 java.io.File dir = new java.io.File("build/test-bookmarks");
@@ -2857,6 +2889,12 @@ public final class Tests {
                 boolean back1x = false;
                 for (int k = 0; k < 8; k++) {
                     check(tapId(g, "speed"), "no speed button");
+                    frames(g, 2);
+                    // the speed dropdown lists only the speeds a person allows
+                    check(g.pickOpts != null && g.pickOpts.length == g.maxSpeedIdx() + 1, "the speed dropdown offers the wrong speeds");
+                    int want = (k + 1) % g.pickOpts.length;
+                    check(tapId(g, "pk:" + want), "no speed choice " + want);
+                    check(g.speedIdx == want, "the speed picked didn't take: " + g.speedIdx + " want " + want + " opts " + g.maxSpeedIdx());
                     frames(g, 2);
                     check(!w.strategic && g.speedIdx <= g.maxSpeedIdx(), "an officer got fast-forward: " + g.speedIdx);
                     if (g.speedIdx == 0) back1x = true;

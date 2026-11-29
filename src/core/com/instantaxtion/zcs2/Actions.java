@@ -446,6 +446,43 @@ public final class Actions {
         exec(w, ORDER, new float[]{x, y}, new int[]{s.id}, null);
     }
 
+    /** The living squads of s's side within r px of it (s first): a group to order together. */
+    public static java.util.List<Squads.Squad> groupNear(World w, Squads.Squad s, float r) {
+        java.util.List<Squads.Squad> out = new java.util.ArrayList<Squads.Squad>();
+        if (s == null || !s.alive || s.n == 0) return out;
+        out.add(s);
+        float sx = w.e.x[s.mem[0]], sy = w.e.y[s.mem[0]];
+        for (int k = 0; k < w.sq.list.size(); k++) {
+            Squads.Squad o = w.sq.get(k);
+            if (o == s || !o.alive || o.n == 0 || o.faction != s.faction) continue;
+            float dx = w.e.x[o.mem[0]] - sx, dy = w.e.y[o.mem[0]] - sy;
+            if (dx * dx + dy * dy <= r * r) out.add(o);
+        }
+        return out;
+    }
+
+    /**
+     * One Move order to many squads: each gets its own spot on a small grid round (x, y) (the nearest open ground),
+     * so they don't all stand on one point. Each is an ordinary recorded ORDER, so a replay does the same.
+     */
+    public static int orderAll(World w, java.util.List<Squads.Squad> squads, float x, float y) {
+        int n = 0, alive = 0;
+        for (Squads.Squad s : squads) if (s.alive) alive++;
+        int cols = Math.max(1, (int) Math.ceil(Math.sqrt(alive)));
+        for (Squads.Squad s : squads) {
+            if (!s.alive) continue;
+            float ox = (n % cols - (cols - 1) / 2f) * 48, oy = (n / cols - (cols - 1) / 2f) * 48;
+            float px = x + ox, py = y + oy;
+            if (!w.r.walkablePx(px, py)) {
+                px = x;
+                py = y;
+            }
+            order(w, s, px, py);
+            n++;
+        }
+        return n;
+    }
+
     public static void release(World w, Squads.Squad s) {
         if (s != null) exec(w, RELEASE, null, new int[]{s.id}, null);
     }

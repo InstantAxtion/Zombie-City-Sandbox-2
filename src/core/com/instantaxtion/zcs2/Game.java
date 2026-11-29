@@ -257,6 +257,16 @@ public final class Game {
     /** National maps: a building (Region's id or a chunk's encoded one) or a district (8x8 sectors) tapped, or -1. */
     int inspBuilding = -1, inspDistrict = -1;
     Squads.Squad inspSquad;
+    /** Squads selected together (Select group): a Move order goes to all of them. */
+    final java.util.ArrayList<Squads.Squad> group = new java.util.ArrayList<Squads.Squad>();
+
+    /** How many squads are selected with this one (1: just it). */
+    int groupOf(Squads.Squad s) {
+        if (!group.contains(s)) return 1;
+        int n = 0;
+        for (Squads.Squad g : group) if (g.alive) n++;
+        return Math.max(1, n);
+    }
     Forces.Formation inspFormation;
     private float msgT;
     private String msg;
@@ -2425,6 +2435,7 @@ public final class Game {
                 : w.weather.temperature() < 3 ? "the cold slows zombies" : w.weather.temperature() > 28 ? "the heat makes zombies rot" : "no effect";
         String[][] rows = {
                 {"clock", w.clock(), "One hour passes every minute at 1x"},
+                {"play", paused ? "Paused" : skipping ? "Skipping ahead" : speedName(speedIdx), "1x is one game minute every real second. Tap the speed button to change it"},
                 {Icons.weather(w.weather.state), wn + " " + Math.round(w.weather.temperature()) + "°", "Weather: " + weff},
                 {"alert", "Alert: " + ALERT_PLAIN[lvl], "How worried the government is (" + (lvl + 1) + " of " + Gov.LEVELS.length + ")"},
                 {"people", WorldView.people(nums[0]), "People alive"},
@@ -2910,7 +2921,8 @@ public final class Game {
                             car ? (sq.stayMounted ? "o:dismount" : "o:mount") : "x:mount", sq.stayMounted ? "Dismount" : "Mount up"};
                     String[] rest = orderMode.equals("route") && routePts.size() >= 2
                             ? new String[]{"o:go", "Go (" + routePts.size() / 2 + " points)", "o:undo", "Undo", "o:release", "Let go", "o:home", "Send home"}
-                            : new String[]{"o:release", "Let go", "o:home", "Send home"};
+                            : new String[]{"o:release", "Let go", "o:home", "Send home",
+                            "o:group", groupOf(sq) > 1 ? "All " + groupOf(sq) + " selected" : "Select group"};
                     return new String[][]{modes, stance, rest};
                 }
                 if (generalToggle()) return new String[][]{{"o:general", "Let the general lead"}};
@@ -5595,7 +5607,25 @@ public final class Game {
             case "o:fdone": inspFormation = null; fpMode = 0; return;
             case "pc:cordon": Actions.precinctCordon(w, !w.roles.cordon); return;
             case "pc:evac": Actions.precinctEvac(w, !w.roles.districtEvac); return;
-            case "o:home": Actions.home(w, inspSquad); return;
+            case "o:home":
+                if (inspSquad != null && groupOf(inspSquad) > 1) {
+                    for (Squads.Squad g : group) if (g.alive) Actions.home(w, g);
+                    toast(groupOf(inspSquad) + " squads sent home");
+                } else Actions.home(w, inspSquad);
+                return;
+            case "o:group": {
+                if (inspSquad == null) return;
+                if (groupOf(inspSquad) > 1) {
+                    group.clear();
+                    toast("Just " + Names.readable(inspSquad.name) + " now");
+                    return;
+                }
+                group.clear();
+                group.addAll(Actions.groupNear(w, inspSquad, 1600));
+                for (int k = group.size() - 1; k >= 0; k--) if (!w.roles.canOrder(group.get(k))) group.remove(k);
+                toast(group.size() > 1 ? group.size() + " squads selected: tap the map to move them all" : "No other squads of yours nearby");
+                return;
+            }
             case "o:mount":
                 if (inspSquad != null && !Actions.mount(w, inspSquad, true)) toast("No vehicle to mount up in");
                 return;
@@ -6159,7 +6189,7 @@ public final class Game {
                 if (gestV != null && gestV.down(y, tNow)) gestCaught = true;
                 if (gestH != null && gestH.down(x, tNow)) gestCaught = true;
                 if (gestCaught) ui.pressed = null;
-                if (screen == S_PLAY && w != null && stickOn() && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
+                if (screen == S_PLAY && w != null && stickOn() && pickOpts == null && askQ == null && drawer == 0 && dist(x, y, joyCX, joyCY) < ui.dp(80)) {
                     joyPtr = id;
                     toUi = true;
                     ui.pressed = null;
@@ -6387,9 +6417,9 @@ public final class Game {
     /** A speed's name in its dropdown: "4x", or game time a second for the fast ones. */
     static String speedName(int k) {
         int v = SPEEDS[k];
-        if (v < 60) return v + "x" + (v == 1 ? " (normal)" : "");
-        if (v >= 1440) return "1 day a second";
-        return v / 60 + (v == 60 ? " hour" : " hours") + " a second";
+        if (v < 60) return v + "x \u00B7 " + v + (v == 1 ? " game minute" : " game minutes") + " a second";
+        if (v >= 1440) return "Fast-forward \u00B7 1 game day a second";
+        return "Fast-forward \u00B7 " + v / 60 + (v == 60 ? " game hour" : " game hours") + " a second";
     }
 
     String speedLabel() {
@@ -6771,7 +6801,10 @@ public final class Game {
                         toast("They can't go there");
                         return;
                     }
-                    Actions.order(w, inspSquad, x, y);
+                    if (groupOf(inspSquad) > 1) {
+                        int n = Actions.orderAll(w, group, x, y);
+                        toast(n + " squads moving");
+                    } else Actions.order(w, inspSquad, x, y);
                     ping(x, y);
                     return;
                 }
