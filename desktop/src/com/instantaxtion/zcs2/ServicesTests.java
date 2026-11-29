@@ -472,7 +472,14 @@ final class ServicesTests {
         }
         check(w.fires.heat(b) < peak, "the hoses did nothing: " + w.fires.heat(b) + " vs " + peak);
         check(Audit.ledger(w) == 0, "ledger " + Audit.ledger(w));
-        // the dead come: they run back to the engine and it pulls out
+        // the dead come: they run back to the engine and it pulls out. The engine at the fire now, not on its way home
+        // (so going home afterwards is the dead's doing, not a job finished or a station round the corner)
+        int engine = -1;
+        for (int v = 0; v < w.veh.top; v++)
+            if (w.veh.usable(v) && w.veh.type(v).id.equals("fire_engine") && Math.hypot(w.veh.x[v] - bx, w.veh.y[v] - by) < 900
+                    && !w.veh.returning[v] && w.veh.state[v] != Vehicles.V_PARKED && !(w.veh.destX[v] == w.veh.homeX[v] && w.veh.destY[v] == w.veh.homeY[v])) engine = v;
+        check(engine >= 0, "no fire engine standing at the fire before the dead came");
+        int engineUid = w.veh.uid[engine];
         float[] zq = w.r.openGroundNear(bx + 120, by + 60, false); // (open ground: the spot may be a house's)
         Tools.paintZombies(w, zq[0], zq[1], 25, 40, -1);
         int working = 1;
@@ -485,11 +492,10 @@ final class ServicesTests {
                     if (w.e.loc[i] == Ents.FREE && w.e.kind[i] == Ents.CIV && (w.e.flags[i] & Ents.F_CREW) != 0 && w.e.state[i] == Services.CREW_SPRAY) working++;
                 check(working == 1, (working - 1) + " firefighters still at the hoses with the dead on them");
             }
-            // the engine pulls out (and heads home)
-            for (int v = 0; v < w.veh.top; v++)
-                // (heading home, or home already: a station round the corner from the fire is reached in moments)
-                if (w.veh.usable(v) && w.veh.type(v).id.equals("fire_engine") && w.veh.destX[v] == w.veh.homeX[v] && w.veh.destY[v] == w.veh.homeY[v]
-                        && Math.hypot(w.veh.x[v] - bx, w.veh.y[v] - by) < 900) pulledOut = true;
+            // that engine pulls out: sent home (or already parked there, or back in its garage) after the dead came
+            boolean gone = w.veh.uid[engine] != engineUid || w.veh.state[engine] == Vehicles.V_NONE;
+            if (gone || w.veh.returning[engine] || w.veh.state[engine] == Vehicles.V_PARKED
+                    || w.veh.destX[engine] == w.veh.homeX[engine] && w.veh.destY[engine] == w.veh.homeY[engine]) pulledOut = true;
         }
         check(pulledOut, "the engine never pulled out");
         check(Audit.check(w).isEmpty(), Audit.check(w));

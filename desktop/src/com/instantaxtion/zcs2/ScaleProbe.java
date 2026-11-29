@@ -1035,8 +1035,9 @@ public final class ScaleProbe {
         Rng r = new Rng(5);
         double sum = 0, worst = 0;
         long t1 = 0, t2 = 0, s1 = 0, s2 = 0;
+        int unreachable = 0;
         int k = 0;
-        while (k < 30) {
+        while (k < Integer.getInteger("zcs.pairs", 30)) {
             int x = r.nextInt(g.nodeCount), y = r.nextInt(g.nodeCount);
             float dx = g.nx[x] - g.nx[y], dy = g.ny[x] - g.ny[y];
             if (dx * dx + dy * dy < g.shortTrip * g.shortTrip) continue;
@@ -1049,6 +1050,7 @@ public final class ScaleProbe {
             t2 += a2 - a1;
             s1 += q1 - q0;
             s2 += g.searched - q1;
+            if (p1 == null) { unreachable++; k++; continue; }
             double ratio = g.routeCost(p2) / g.routeCost(p1);
             sum += ratio;
             worst = Math.max(worst, ratio);
@@ -1056,6 +1058,8 @@ public final class ScaleProbe {
         }
         System.out.printf("    routes over 3 km: two-level cost %.4f of plain A* on average, %.4f at worst; plain %.1f ms (%d junctions), two-level %.1f ms (%d)%n",
                 sum / k, worst, t1 / 1e6 / k, s1 / k, t2 / 1e6 / k, s2 / k);
+        System.out.printf("    level 1: %d streets added to join its pieces%n", g.l1Bridges);
+        System.out.printf("    two-level searches that fell back to plain A*: %d of %d (%d with no level-1 road found near an end; %d pairs not joined by road at all)%n", g.fallbacks, k, g.fallGather, unreachable);
     }
 
     /** An outbreak (2,000 dead painted round the origin) 40 s in, an air strike on it, 20 s more: the save's size before and after compression. */

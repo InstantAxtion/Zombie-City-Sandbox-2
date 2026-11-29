@@ -45,7 +45,7 @@ public final class RoadGraph {
     /** Long routes answered from the cache, for probes. */
     public long routeHits;
     /** Long trips planned (route2), their total and longest time in ns (for probes). */
-    public long route2Calls, route2Ns, route2Worst;
+    public long route2Calls, route2Ns, route2Worst, fallbacks, fallGather;
 
     public int addNode(float x, float y, int settlement) {
         version++;
@@ -549,12 +549,15 @@ public final class RoadGraph {
 
     /** Builds the level-1 adjacency. Call after finish(). */
     public void buildLevels() {
+        boolean[] on = new boolean[edgeCount];
+        for (int e = 0; e < edgeCount; e++) on[e] = level1(ekind[e]);
+        bridgeLevels(on);
         l1Of = new int[nodeCount];
         Arrays.fill(l1Of, -1);
         l1Count = 0;
         int[] deg = new int[nodeCount];
         for (int e = 0; e < edgeCount; e++)
-            if (level1(ekind[e])) {
+            if (on[e]) {
                 deg[ea[e]]++;
                 deg[eb[e]]++;
             }
@@ -570,16 +573,132 @@ public final class RoadGraph {
         l1AdjEdge = new int[l1AdjStart[l1Count]];
         int[] fill = Arrays.copyOf(l1AdjStart, l1Count);
         for (int e = 0; e < edgeCount; e++)
-            if (level1(ekind[e])) {
+            if (on[e]) {
                 l1AdjEdge[fill[l1Of[ea[e]]]++] = e;
                 l1AdjEdge[fill[l1Of[eb[e]]]++] = e;
             }
     }
 
+    /** Streets added to level 1 to join its pieces (for probes). */
+    public int l1Bridges;
+
+    /**
+     * Joins the pieces of level 1 (avenues and highways) wherever only streets join them: a town's curving
+     * suburbs and old streets leave its avenues in pieces, and a search on level 1 that couldn't get from one piece
+     * to another fell back to plain A* over every road (three in ten long trips, two to three times as slow). Grows
+     * every piece out along the streets at once (Dijkstra by length); where two meet, the streets between them are a
+     * candidate link, and the shortest links that join different pieces (Kruskal) go into level 1.
+     */
+    private void bridgeLevels(boolean[] on) {
+        // the pieces of level 1 as it stands
+        int[] comp = new int[nodeCount];
+        Arrays.fill(comp, -1);
+        int[] q = new int[nodeCount];
+        int pieces = 0;
+        for (int s = 0; s < nodeCount; s++) {
+            if (comp[s] >= 0) continue;
+            boolean l1 = false;
+            for (int i = adjStart[s]; i < adjStart[s + 1] && !l1; i++) l1 = on[adjEdge[i]];
+            if (!l1) continue;
+            int h = 0, t = 0;
+            q[t++] = s;
+            comp[s] = pieces;
+            while (h < t) {
+                int x = q[h++];
+                for (int i = adjStart[x]; i < adjStart[x + 1]; i++) {
+                    int e = adjEdge[i];
+                    if (!on[e]) continue;
+                    int y = other(e, x);
+                    if (comp[y] < 0) {
+                        comp[y] = pieces;
+                        q[t++] = y;
+                    }
+                }
+            }
+            pieces++;
+        }
+        if (pieces < 2) return;
+        // every piece grown out along the other roads at once
+        float[] dist = new float[nodeCount];
+        int[] src = new int[nodeCount], via = new int[nodeCount];
+        Arrays.fill(dist, Float.MAX_VALUE);
+        Arrays.fill(via, -1);
+        hn = 0;
+        for (int n = 0; n < nodeCount; n++)
+            if (comp[n] >= 0) {
+                dist[n] = 0;
+                src[n] = comp[n];
+                push(n, 0);
+            }
+        boolean[] done = new boolean[nodeCount];
+        while (hn > 0) {
+            int x = pop();
+            if (done[x]) continue;
+            done[x] = true;
+            for (int i = adjStart[x]; i < adjStart[x + 1]; i++) {
+                int e = adjEdge[i];
+                if (on[e]) continue;
+                int y = other(e, x);
+                float d = dist[x] + elen[e];
+                if (d < dist[y]) {
+                    dist[y] = d;
+                    src[y] = src[x];
+                    via[y] = e;
+                    push(y, d);
+                }
+            }
+        }
+        // where two pieces meet: the shortest link between each pair
+        java.util.HashMap<Long, Integer> bestEdge = new java.util.HashMap<Long, Integer>();
+        java.util.HashMap<Long, Float> bestCost = new java.util.HashMap<Long, Float>();
+        for (int e = 0; e < edgeCount; e++) {
+            if (on[e]) continue;
+            int a = ea[e], b = eb[e];
+            if (dist[a] == Float.MAX_VALUE || dist[b] == Float.MAX_VALUE || src[a] == src[b]) continue;
+            int p = Math.min(src[a], src[b]), r = Math.max(src[a], src[b]);
+            long key = (long) p << 32 | r;
+            float c = dist[a] + dist[b] + elen[e];
+            Float old = bestCost.get(key);
+            if (old == null || c < old || c == old && e < bestEdge.get(key)) {
+                bestCost.put(key, c);
+                bestEdge.put(key, e);
+            }
+        }
+        Long[] keys = bestEdge.keySet().toArray(new Long[0]);
+        final java.util.HashMap<Long, Float> costs = bestCost;
+        Arrays.sort(keys, new java.util.Comparator<Long>() {
+            public int compare(Long x, Long y) {
+                int c = Float.compare(costs.get(x), costs.get(y));
+                return c != 0 ? c : Long.compare(x, y);
+            }
+        });
+        int[] set = new int[pieces];
+        for (int i = 0; i < pieces; i++) set[i] = i;
+        for (Long key : keys) {
+            int p = (int) (key >> 32), r = (int) (long) key;
+            int sp = find(set, p), sr = find(set, r);
+            if (sp == sr) continue;
+            set[sp] = sr;
+            int e = bestEdge.get(key);
+            on[e] = true;
+            // and the streets back from each end to its piece
+            for (int end : new int[]{ea[e], eb[e]})
+                for (int n = end; via[n] >= 0; n = other(via[n], n)) on[via[n]] = true;
+            l1Bridges++;
+        }
+    }
+
+    private static int find(int[] set, int i) {
+        while (set[i] != i) {
+            set[i] = set[set[i]];
+            i = set[i];
+        }
+        return i;
+    }
     /** Trips shorter than this (px, straight line) are searched with plain A*: 3 km. */
     public float shortTrip = 12000f;
     /** Level-1 junctions gathered round each end, and the most junctions each gathering search may settle. */
-    public int entryPoints = 8, entryBudget = 6000;
+    public int entryPoints = Integer.getInteger("zcs.entry", 8), entryBudget = Integer.getInteger("zcs.budget", 6000);
     private float[] bg, l1g, l1tc;
     private int[] bprev, bstamp, bclosed, l1prev, l1stamp, l1closed, l1tgt, seenAt, seenStamp;
     private int bcur, l1cur, seenCur;
@@ -622,7 +741,10 @@ public final class RoadGraph {
         }
         int[] bwd = new int[entryPoints];
         int nb = gather(b, -1, bwd, bg, bprev, bstamp, bclosed, bcur);
-        if (nf == 0 || nb <= 0) return astar(a, b);
+        if (nf == 0 || nb <= 0) {
+            fallbacks++; fallGather++;
+            return astar(a, b);
+        }
         if (++l1cur == Integer.MAX_VALUE) {
             Arrays.fill(l1stamp, 0);
             Arrays.fill(l1closed, 0);
@@ -669,7 +791,10 @@ public final class RoadGraph {
                 }
             }
         }
-        if (bestT < 0) return astar(a, b);
+        if (bestT < 0) {
+            fallbacks++;
+            return astar(a, b);
+        }
         // stitch: a .. s (forward tree), s .. t (level 1), t .. b (backward tree)
         int len1 = 0;
         for (int i = bestT; i >= 0; i = l1prev[i]) len1++;
