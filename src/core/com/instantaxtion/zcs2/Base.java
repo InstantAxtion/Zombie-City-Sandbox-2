@@ -44,10 +44,10 @@ public final class Base extends Module {
     public static final String[] SITE_IDS = {"town", "compound", "farm", "police", "mall", "prison", "island"};
     public static final String[] SITE_NAMES = {"Town square", "Compound", "Farm", "Police station", "Mall", "Prison", "Island"};
     static final int[] SITE_R = {170, 150, 150, 140, 180, 190, 160};
-    static final int[] SITE_SUPPLIES = {280, 240, 320, 230, 280, 250, 250};
+    static final int[] SITE_SUPPLIES = {280, 240, 320, 190, 280, 290, 250};
     static final int[] SITE_PEOPLE = {6, 3, 5, 4, 6, 2, 4};
     /** Who holds it at the start: unit*count, by squad. */
-    static final String[][] SITE_FORCE = {{"guard*3", "patrol*2"}, {"rifleman*3", "gunner*1"}, {"guard*4"}, {"patrol*3", "marksman*1"},
+    static final String[][] SITE_FORCE = {{"guard*3", "patrol*2"}, {"rifleman*3", "gunner*1"}, {"guard*4"}, {"patrol*4"},
             {"guard*2", "patrol*2"}, {"guard*4", "patrol*1"}, {"guard*3", "rifleman*1"}};
     static final String[] SITE_WHO = {"survivors and police", "soldiers", "armed survivors", "police officers", "survivors and police",
             "guards", "survivors and a soldier"};
@@ -157,7 +157,7 @@ public final class Base extends Module {
     /** The scenarios of the mode: the preset starts and the pick-anywhere one. Added to content in code. */
     static void addScenarios(Content c) {
         String[][] p = {
-                {"base_police", "Police station", "base:police", "Hold the town's police station with its officers and a marksman. Brick walls round the yard, a good start for walls and sandbags."},
+                {"base_police", "Police station", "base:police", "Hold the town's police station with four of its officers. Brick walls round the yard, a good start for walls and sandbags."},
                 {"base_farm", "Farm", "base:farm", "A farm in open fields with a few armed survivors and plenty of supplies. Nothing stops them but what you build."},
                 {"base_mall", "Mall", "base:mall", "The mall on the edge of town: room for many people, survivors and two officers to hold it, and a lot of doors."},
                 {"base_prison", "Prison", "base:prison", "A prison and its guards. The fence is already up, supplies are short, and the dead come from every side sooner."},
