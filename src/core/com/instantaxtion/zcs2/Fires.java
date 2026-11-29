@@ -848,17 +848,17 @@ public final class Fires extends Module {
         int s = atlas.find(key);
         float ratio = 1.8f + q * 0.32f;
         if (s < 0) {
-            s = atlas.add(key, (int) Math.ceil(2 * FLAME_R * (ratio + 1.1f) + 4));
+            // only the flame's own box (its base's round end back to its tip), not a square round it
+            s = atlas.add(key, (int) Math.ceil(FLAME_R * (ratio + 1) + 4), (int) Math.ceil(FLAME_R * 2 + 4), FLAME_R + 2, FLAME_R + 2);
             if (s < 0) return false;
             Gfx sg = atlas.begin(s);
             flame(sg, 0, 0, FLAME_R, FLAME_R * ratio, 1, 0);
             atlas.end(sg);
         }
-        float k = fr / FLAME_R, d = atlas.side(s) * k;
         g.save();
         g.translate(fx, fy);
         g.rotate((float) Math.atan2(ty, tx));
-        atlas.drawScaled(g, s, 0, 0, d);
+        atlas.drawScaled(g, s, 0, 0, fr / FLAME_R);
         g.restore();
         return true;
     }

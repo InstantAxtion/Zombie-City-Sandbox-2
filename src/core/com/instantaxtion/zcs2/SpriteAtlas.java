@@ -21,12 +21,16 @@ final class SpriteAtlas {
     private int pageCount, clock;
     // the sprites: key, page, x, y, side; an open-addressed table from key to sprite
     private long[] key = new long[1024];
-    private int[] page = new int[1024], sx = new int[1024], sy = new int[1024], side = new int[1024];
+    private int[] page = new int[1024], sx = new int[1024], sy = new int[1024], sw = new int[1024], sh = new int[1024];
+    /** Each sprite's anchor (the point drawn at the given place), from its top left. */
+    private float[] ax = new float[1024], ay = new float[1024];
     private int n;
     private int[] table = new int[4096];
     private int[] zeros = new int[0];
     /** Counters for the benches: copies and sprites drawn since made. */
     int hits, misses, evictions;
+    /** Sprites drawn by what they are (the key's low bits: people, vehicles, bodies, flames, blood). */
+    final int[] drawnBy = new int[5];
 
     SpriteAtlas(Platform pf, int maxPages) {
         this.pf = pf;
@@ -71,15 +75,20 @@ final class SpriteAtlas {
     }
 
     /**
-     * Makes room for a new sprite of this side (at most MAX) under this key and returns it, its cell cleared; -1 if
-     * it can't be had (too big).
+     * Makes room for a new square sprite of this side (at most MAX) under this key, anchored at its middle, and
+     * returns it, its cell clear; -1 if it can't be had (too big, or every page is in use this frame).
      */
     int add(long k, int size) {
-        if (size > MAX || size < 1) return -1;
-        int cell = size + PAD * 2;
+        return add(k, size, size, size / 2f, size / 2f);
+    }
+
+    /** A sprite w x h (each at most MAX) anchored at (anchorX, anchorY) from its top left, as add(k, size). */
+    int add(long k, int w, int h, float anchorX, float anchorY) {
+        if (w > MAX || h > MAX || w < 1 || h < 1) return -1;
+        int cw = w + PAD * 2, ch = h + PAD * 2;
         int p = -1;
         // a page with room on its current shelf or below it
-        for (int q = 0; q < pageCount && p < 0; q++) if (fits(q, cell)) p = q;
+        for (int q = 0; q < pageCount && p < 0; q++) if (fits(q, cw, ch)) p = q;
         if (p < 0 && pageCount < pages.length) {
             p = pageCount++;
             pages[p] = pf.newImage(PAGE, PAGE);
@@ -93,40 +102,45 @@ final class SpriteAtlas {
             if (pageUsed[p] == clock) return -1;
             empty(p);
         }
-        if (shelfX[p] + cell > PAGE) {
+        if (shelfX[p] + cw > PAGE || shelfY[p] + ch > PAGE) {
             shelfY[p] += shelfH[p];
             shelfX[p] = 0;
             shelfH[p] = 0;
         }
         int x = shelfX[p], y = shelfY[p];
-        shelfX[p] += cell;
-        shelfH[p] = Math.max(shelfH[p], cell);
+        shelfX[p] += cw;
+        shelfH[p] = Math.max(shelfH[p], ch);
         pageUsed[p] = clock;
-        if (zeros.length < cell * cell) zeros = new int[cell * cell];
-        pages[p].updatePixels(zeros, 0, cell, x, y, cell, cell);
         if (n == key.length) {
             int m = n * 2;
             key = java.util.Arrays.copyOf(key, m);
             page = java.util.Arrays.copyOf(page, m);
             sx = java.util.Arrays.copyOf(sx, m);
             sy = java.util.Arrays.copyOf(sy, m);
-            side = java.util.Arrays.copyOf(side, m);
+            sw = java.util.Arrays.copyOf(sw, m);
+            sh = java.util.Arrays.copyOf(sh, m);
+            ax = java.util.Arrays.copyOf(ax, m);
+            ay = java.util.Arrays.copyOf(ay, m);
         }
         int s = n++;
         key[s] = k;
         page[s] = p;
         sx[s] = x + PAD;
         sy[s] = y + PAD;
-        side[s] = size;
+        sw[s] = w;
+        sh[s] = h;
+        ax[s] = anchorX;
+        ay[s] = anchorY;
         if (n * 2 > table.length) rehash(table.length * 2);
         else put(s);
         misses++;
+        drawnBy[(k & 1) != 0 ? 0 : (k & 6) != 0 ? (int) (k >> 1 & 3) : 4]++;
         return s;
     }
 
-    private boolean fits(int p, int cell) {
-        if (shelfX[p] + cell <= PAGE && shelfY[p] + cell <= PAGE) return true;
-        return shelfY[p] + shelfH[p] + cell <= PAGE;
+    private boolean fits(int p, int cw, int ch) {
+        if (shelfX[p] + cw <= PAGE && shelfY[p] + ch <= PAGE) return true;
+        return shelfY[p] + shelfH[p] + ch <= PAGE;
     }
 
     private void put(int s) {
@@ -151,12 +165,18 @@ final class SpriteAtlas {
             page[m] = page[s];
             sx[m] = sx[s];
             sy[m] = sy[s];
-            side[m] = side[s];
+            sw[m] = sw[s];
+            sh[m] = sh[s];
+            ax[m] = ax[s];
+            ay[m] = ay[s];
             m++;
         }
         n = m;
         rehash(table.length);
         shelfX[p] = shelfY[p] = shelfH[p] = 0;
+        // cleared once, all of it: a new cell is then clear without clearing it (a new page is clear to begin with)
+        if (zeros.length < PAGE * PAGE) zeros = new int[PAGE * PAGE];
+        pages[p].setPixels(zeros, PAGE, PAGE);
         evictions++;
     }
 
@@ -169,12 +189,12 @@ final class SpriteAtlas {
         java.util.Arrays.fill(table, -1);
     }
 
-    /** A Gfx to draw sprite s with: the origin at its cell's middle, clipped to the cell. Call end() after. */
+    /** A Gfx to draw sprite s with: the origin at its anchor, clipped to its cell. Call end() after. */
     Gfx begin(int s) {
         Gfx g = pages[page[s]].gfx();
         g.save();
-        g.clip(sx[s], sy[s], side[s], side[s]);
-        g.translate(sx[s] + side[s] / 2f, sy[s] + side[s] / 2f);
+        g.clip(sx[s], sy[s], sw[s], sh[s]);
+        g.translate(sx[s] + ax[s], sy[s] + ay[s]);
         return g;
     }
 
@@ -182,20 +202,15 @@ final class SpriteAtlas {
         g.restore();
     }
 
-    int side(int s) {
-        return side[s];
-    }
-
-    /** Copies sprite s centred on (x, y), on whole pixels. */
+    /** Copies sprite s with its anchor at (x, y), on whole pixels. */
     void draw(Gfx g, int s, float x, float y) {
-        int d = side[s];
-        float x0 = Math.round(x - d / 2f), y0 = Math.round(y - d / 2f);
-        g.imageRegion(pages[page[s]], sx[s], sy[s], d, d, x0, y0, d, d);
+        float x0 = Math.round(x - ax[s]), y0 = Math.round(y - ay[s]);
+        g.imageRegion(pages[page[s]], sx[s], sy[s], sw[s], sh[s], x0, y0, sw[s], sh[s]);
     }
 
-    /** Copies sprite s centred on (x, y) at size d (a little bigger or smaller than it was drawn), faded. */
-    void drawScaled(Gfx g, int s, float x, float y, float d) {
-        g.imageRegion(pages[page[s]], sx[s], sy[s], side[s], side[s], x - d / 2, y - d / 2, d, d);
+    /** Copies sprite s with its anchor at (x, y), scaled by k (through whatever turn the Gfx has). */
+    void drawScaled(Gfx g, int s, float x, float y, float k) {
+        g.imageRegion(pages[page[s]], sx[s], sy[s], sw[s], sh[s], x - ax[s] * k, y - ay[s] * k, sw[s] * k, sh[s] * k);
     }
 
     int pages() {

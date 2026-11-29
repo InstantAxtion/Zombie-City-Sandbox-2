@@ -37,7 +37,43 @@ public final class WorldView {
     /** Buildings that have burned (drawn charred): what the view has seen, not saved. */
     private boolean[] scorched;
     /** National maps: buildings seen burning, by id (Region's or a chunk's encoded ids). */
-    private final java.util.HashSet<Integer> scorchedIds = new java.util.HashSet<Integer>();
+    private final IntSet scorchedIds = new IntSet();
+
+    /** A set of ints with no boxing: asked about every building in view each frame. */
+    static final class IntSet {
+        private int[] keys = new int[64];
+        private boolean[] used = new boolean[64];
+        private int n;
+
+        boolean isEmpty() {
+            return n == 0;
+        }
+
+        private int slot(int k) {
+            int mask = keys.length - 1, h = (k * 0x9E3779B1) >>> 7 & mask;
+            while (used[h] && keys[h] != k) h = (h + 1) & mask;
+            return h;
+        }
+
+        boolean contains(int k) {
+            return n > 0 && used[slot(k)];
+        }
+
+        void add(int k) {
+            int h = slot(k);
+            if (used[h]) return;
+            used[h] = true;
+            keys[h] = k;
+            if (++n * 2 > keys.length) {
+                int[] ok = keys;
+                boolean[] ou = used;
+                keys = new int[ok.length * 2];
+                used = new boolean[ok.length * 2];
+                n = 0;
+                for (int i = 0; i < ok.length; i++) if (ou[i]) add(ok[i]);
+            }
+        }
+    }
 
     // soft sprites, made once: glows, smoke, shadow, the vignette
     GImage glowWarm, glowRed, glowBlue, glowWhite, glowFire, smoke, shadow, vignette;
@@ -215,10 +251,19 @@ public final class WorldView {
     /** A sprite drawn centred, size in screen px, faded. */
     void glow(Gfx g, GImage img, float x, float y, float size, float alpha) {
         float h = size / 2;
+        int W = g.width(), H = g.height();
         // (off the screen: nothing to draw, and a big one would still cost its whole area on some canvases)
-        if (alpha <= 0.004f || x + h < 0 || y + h < 0 || x - h > g.width() || y - h > g.height()) return;
-        g.image(img, x - size / 2, y - size / 2, size, size, alpha);
+        if (alpha <= 0.004f || x + h < 0 || y + h < 0 || x - h > W || y - h > H) return;
+        // the area of soft pictures blended this frame, in screens: past the cap smoke is left out (a street of
+        // burning blocks seen close is otherwise dozens of screens of smoke over each other, on any phone's GPU)
+        float area = (Math.min(W, x + h) - Math.max(0, x - h)) * (Math.min(H, y + h) - Math.max(0, y - h)) / ((float) W * H);
+        if (img == smoke && softArea + area > (effects == 0 ? 3 : effects == 2 ? 10 : 6)) return;
+        softArea += area;
+        g.image(img, x - h, y - h, size, size, alpha);
     }
+
+    /** Screens' worth of glow and smoke drawn so far this frame. */
+    private float softArea;
 
     /**
      * A label over the map: dp size, an outline so it reads over anything. It takes its place among this frame's
@@ -320,6 +365,7 @@ public final class WorldView {
         dp = cam.dp;
         map.refresh();
         float z = cam.zoom;
+        softArea = 0;
         if (useSprites) {
             if (sprites == null) sprites = new SpriteAtlas(pf, SpriteAtlas.pagesFor(pf));
             if (spritesDp != dp) {
@@ -328,7 +374,7 @@ public final class WorldView {
             }
             sprites.frame();
         } else trimSprites();
-        if (prof != null) profT = System.nanoTime();
+        if (prof != null) profT = profClock != null ? profClock.ns() : System.nanoTime();
         g.color(MapPainter.GROUND[Tile.DEEP]);
         g.fillRect(0, 0, g.width(), g.height());
         ground(g, cam);
@@ -380,10 +426,16 @@ public final class WorldView {
     public long[] prof;
     public static final String[] PROF_NAMES = {"ground", "lines", "decals", "bodies", "buildings", "night", "vehicles", "people", "effects", "overlays", "modules", "labels", "vignette"};
     private long profT;
+    /** The clock the phases are timed by (a bench sets the thread's CPU time; null for the wall clock). */
+    public ProfClock profClock;
+
+    public interface ProfClock {
+        long ns();
+    }
 
     private void prof(int phase) {
         if (prof == null) return;
-        long t = System.nanoTime();
+        long t = profClock != null ? profClock.ns() : System.nanoTime();
         prof[phase] += t - profT;
         profT = t;
     }
@@ -1194,12 +1246,28 @@ public final class WorldView {
             g.color(warm);
             int nx = Math.min(12, Math.max(1, (int) (sw / Math.max(3, 11 * z)))), ny = Math.min(12, Math.max(1, (int) (sh / Math.max(3, 11 * z))));
             float s = Math.max(1.2f, 2.6f * z);
+            // every lit window of the frame in one batch of points (one call to the canvas, not one each)
+            if (s != winS && winN > 0) flushWindows(g);
+            winS = s;
             for (int j = 0; j < ny; j++)
                 for (int i = 0; i < nx; i++) {
                     if (Rng.unit(w.r.seed, b * 31 + i, j) < 0.6f) continue;
-                    g.fillRect(sx + (i + 0.35f) * sw / nx, sy + (j + 0.35f) * sh / ny, s, s);
+                    if (winN * 2 + 2 > winXY.length) winXY = java.util.Arrays.copyOf(winXY, winXY.length * 2);
+                    winXY[winN * 2] = sx + (i + 0.35f) * sw / nx + s / 2;
+                    winXY[winN * 2 + 1] = sy + (j + 0.35f) * sh / ny + s / 2;
+                    winN++;
                 }
         }
+        flushWindows(g);
+    }
+
+    private float[] winXY = new float[2048];
+    private int winN;
+    private float winS;
+
+    private void flushWindows(Gfx g) {
+        if (winN > 0) g.points(winXY, winN, winS);
+        winN = 0;
     }
 
     /** Lit windows in powered places at night (drawn after the dark). */
@@ -1539,7 +1607,13 @@ public final class WorldView {
 
     /** For the benches: how the sprite cache is doing. */
     public String spriteStats() {
-        return sprites == null ? "sprites off" : "sprites: " + sprites.pages() + " pages, " + sprites.hits + " copies, " + sprites.misses + " drawn, " + sprites.evictions + " pages emptied";
+        if (sprites == null) return "sprites off";
+        String r = "sprites: " + sprites.pages() + " pages, " + sprites.hits + " copies, " + sprites.misses + " drawn (people " + sprites.drawnBy[0]
+                + ", vehicles " + sprites.drawnBy[1] + ", bodies " + sprites.drawnBy[2] + ", flames " + sprites.drawnBy[3] + ", blood " + sprites.drawnBy[4]
+                + "), " + sprites.evictions + " pages emptied";
+        sprites.hits = sprites.misses = sprites.evictions = 0;
+        java.util.Arrays.fill(sprites.drawnBy, 0);
+        return r;
     }
 
     private static final int ANGLES = 32;
@@ -1774,7 +1848,8 @@ public final class WorldView {
             int poseQ = !fineQ ? 0 : dead ? (bite > r * 0.25f ? 1 : 0) : armed ? (kick < -r * 0.12f ? 1 : 0) : 0;
             boolean civBody = kind == Ents.CIV && !dead && w.unitOf(i).weapon == null && !colourBlind;
             int typeIdx = dead ? w.ztypeOf(i).index : w.unitOf(i).index;
-            int side = (int) Math.ceil(rs * 5.2f + 2 * Math.max(1, 0.8f * dp) + 4);
+            // (the reach of what is drawn: a gun held out, the arms of the dead, else the shadow and a swing)
+            int side = (int) Math.ceil(rs * (armed ? 6f : dead ? 5.3f : 3.9f) + 2 * Math.max(1, 0.8f * dp) + 4);
             int sprite = -1;
             if (side <= SpriteAtlas.MAX && typeIdx < 256 && rq > -64 && rq < 190) {
                 long key = 1L | (long) (rq + 64) << 1 | (long) ab << 9 | (long) phQ << 15 | (long) strideQ << 18

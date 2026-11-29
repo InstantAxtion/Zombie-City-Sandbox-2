@@ -42,7 +42,10 @@ public final class StreetBench {
         int z = 0;
         for (int i = 0; i < 6000 && z < 2600; i++) {
             float x = ox + (rnd.nextFloat() - 0.5f) * 1400, y = oy + (rnd.nextFloat() - 0.5f) * 2000;
-            if (w.r.walkablePx(x, y) && w.spawnZombie(x, y, c.ztypes.get(i % c.ztypes.size())) >= 0) z++;
+            // mostly walkers, then runners, a few of each of the rest
+            int m = i % 20;
+            Content.ZType t = c.ztypes.get(m < 14 ? 0 : m < 17 ? 1 : Math.min(c.ztypes.size() - 1, 2 + i % (c.ztypes.size() - 2)));
+            if (w.r.walkablePx(x, y) && w.spawnZombie(x, y, t) >= 0) z++;
         }
         String[] cops = {"patrol", "swat", "patrol", "rifleman", "rifleman", "rifleman"};
         for (int i = 0; i < 18; i++) {
@@ -62,7 +65,10 @@ public final class StreetBench {
         BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
         DesktopGfx g = new DesktopGfx(img.createGraphics(), W, H);
         java.lang.management.ThreadMXBean mx = java.lang.management.ManagementFactory.getThreadMXBean();
-        float[] zooms = {0.6f, 1.0f, 2.0f};
+        String zs = System.getProperty("zcs2.zooms", "0.6,1.0,2.0");
+        String[] zp = zs.split(",");
+        float[] zooms = new float[zp.length];
+        for (int k = 0; k < zp.length; k++) zooms[k] = Float.parseFloat(zp[k]);
         float allMed = 0;
         for (float zoom : zooms) {
             cam.zoom = zoom;
@@ -72,8 +78,15 @@ public final class StreetBench {
             for (int k = 0; k < 3; k++) view.draw(g, cam, 0.016f); // pictures painted
             view.offline = false;
             for (int k = 0; k < 40; k++) { w.step(); view.draw(g, cam, 0.016f); }
+            view.spriteStats(); // (counted from here)
             long[] prof = new long[WorldView.PROF_NAMES.length];
             view.prof = prof;
+            final java.lang.management.ThreadMXBean tmx = mx;
+            view.profClock = new WorldView.ProfClock() {
+                public long ns() {
+                    return tmx.getCurrentThreadCpuTime();
+                }
+            };
             float[] times = new float[frames];
             for (int k = 0; k < frames; k++) {
                 w.weather.state = Weather.RAIN;
