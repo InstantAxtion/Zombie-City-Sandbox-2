@@ -382,11 +382,10 @@ public final class NationGen {
                 rad = (i < 3 ? r.range(0.065f, 0.085f) : r.range(0.026f, 0.042f)) * CW;
                 float along, out;
                 for (int t = 0; ; t++) {
-                    // (inside the map: headlands and the shore's warp reach about 1.3 radii and 0.035 of the map out)
-                    float reach = rad / CW * 1.3f + 0.035f;
-                    float lo = reach, hi = Math.max(lo, 0.25f - rad / CW * 1.15f);
+                    // (an island that would reach past the map's edge sinks there: islandHeight)
+                    float lo = rad / CW + 0.03f, hi = Math.max(lo, 0.25f - rad / CW * 1.15f);
                     out = r.range(lo, hi);
-                    along = r.range(reach, 1 - reach);
+                    along = r.range(0.12f, 0.88f);
                     float[] p = coastPoint(along, out);
                     x = p[0];
                     y = p[1];
@@ -456,7 +455,7 @@ public final class NationGen {
         if (!archipelago && h > -1) {
             // an island off a coast stays inside the map: it sinks towards the edge (the Archipelago's one off the edge is meant)
             float e = Math.min(Math.min(cx, cy), Math.min(CW - cx, CW - cy));
-            h = Math.min(h, (e - 4) / (0.025f * CW) * 0.5f - 0.02f);
+            h = Math.min(h, (e - 4) / (0.06f * CW) * 0.6f - 0.02f);
         }
         return h;
     }
