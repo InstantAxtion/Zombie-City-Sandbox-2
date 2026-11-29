@@ -412,6 +412,29 @@ public final class Vehicles implements ActiveSet.Paged {
         }
     }
 
+    /**
+     * An army truck put down at its formation's yard: into the vehicle park, a place at the kerb in a column along the
+     * streets near the yard (never the middle of the junction it was put down on); that place is its home, where it
+     * comes back to after dropping its squad.
+     */
+    public void stage(int v) {
+        if (!onRoad(v)) return;
+        int n = w.r.roads.nearestNode(x[v], y[v], 300);
+        if (n < 0) return;
+        if (findSlot(v, n, x[v], y[v], 400) || findSlot(v, n, x[v], y[v], 1500, 8)) {
+            x[v] = homeX[v] = slotX[v];
+            y[v] = homeY[v] = slotY[v];
+            head[v] = slotH[v];
+        }
+    }
+
+    /** Is v a soft-skinned army truck (no gun of its own), the kind that drops its squad and goes back to the park? */
+    public boolean parkTruck(int v) {
+        if (!usable(v)) return false;
+        Content.VType t = type(v);
+        return !t.flies && !t.tracked && t.weapon == null && t.seats > 0 && "army".equals(t.faction) && onRoad(v);
+    }
+
     public void goHome(int v) {
         returning[v] = true;
         siren[v] = false;

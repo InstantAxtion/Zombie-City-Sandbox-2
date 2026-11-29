@@ -186,6 +186,8 @@ public final class Forces extends Module {
                 vy = w.r.roads.ny[n];
             }
             int v = w.veh.add(t.vehicle, vx, vy, 0, f.id);
+            // (a national map: a formation's trucks stand in its vehicle park, in a column at the kerb)
+            if (faction == Ents.SOLDIER && w.rule("armyPark", 0) > 0) w.veh.stage(v);
             s.vehicle = v;
             w.veh.squad[v] = s.id;
         }

@@ -190,7 +190,32 @@ public final class ScaleProbe {
             w.camDetail = true;
             Tools.paintZombies(w, x, y, 4000, 600, -1);
             w.gov.raiseTo(4);
-            long seen = 0, offRoad = 0, onBuilding = 0, overlap = 0;
+            boolean train = a.length > 4 && a[4].equals("train");
+            int trains0 = w.stats.troopTrains;
+            if (train) {
+                // the farthest formation that can go by troop train is ordered to the city at once (the general keeps the rest)
+                Forces.Formation best = null;
+                float bd = 0;
+                for (Forces.Formation f : w.forces.formations) {
+                    float d = (float) Math.hypot(f.hq.x - x, f.hq.y - y);
+                    if (f.alive && f.faction == Ents.SOLDIER && f.t.guns <= 0 && d > bd) { bd = d; best = f; }
+                }
+                System.out.println("formations " + w.forces.formations.size());
+                if (best != null) {
+                    best.player = true;
+                    // to a station on the railway 5-10 km out first (as if it had come from there), so the order goes by train
+                    RoadGraph rg = w.r.rails;
+                    int b = rg.nearestNode(x, y, 8000), pick = -1;
+                    for (int q = 0; q < rg.nodeCount && b >= 0; q++) {
+                        float d = (float) Math.hypot(rg.nx[q] - x, rg.ny[q] - y);
+                        if (d > 125000 && d < 160000 && rg.route(q, b) != null) { pick = q; break; }
+                    }
+                    if (pick >= 0) { best.hq.x = rg.nx[pick]; best.hq.y = rg.ny[pick]; bd = (float) Math.hypot(best.hq.x - x, best.hq.y - y); }
+                    w.forces.order(best, x, y);
+                    System.out.printf("ordered %s %.1f km: %s%n", best.name, bd / 4000, Forces.STATES[best.state]);
+                }
+            }
+            long stopped = 0, away = 0, seen = 0, offRoad = 0, onBuilding = 0, overlap = 0, solSeen = 0, solCrowd = 0, solNN = 0;
             long[] offBy = new long[16];
             Vehicles v = w.veh;
             for (int k = 0; k < minutes * 60 * 20; k++) {
@@ -201,6 +226,10 @@ public final class ScaleProbe {
                     if (v.state[i] == Vehicles.V_NONE || v.flying(i) || !v.type(i).faction.equals("army") || !w.act.activePx(v.x[i], v.y[i])) continue;
                     if (Math.abs(v.x[i] - x) > 2500 || Math.abs(v.y[i] - y) > 3500) continue;
                     n++;
+                    if (v.state[i] != Vehicles.V_DRIVE && v.state[i] != Vehicles.V_PARKING && v.state[i] != Vehicles.V_PULLIN && v.crewN[i] == 0) {
+                        stopped++;
+                        if (Math.hypot(v.x[i] - v.homeX[i], v.y[i] - v.homeY[i]) > 300) away++;
+                    }
                     int t = w.r.tileAtPx(v.x[i], v.y[i]);
                     if (!Tile.roadish(t) && t != Tile.PAVEMENT) {
                         offRoad++;
@@ -211,7 +240,29 @@ public final class ScaleProbe {
                         if (v.state[j] != Vehicles.V_NONE && !v.flying(j) && v.type(j).faction.equals("army") && Math.abs(v.x[j] - v.x[i]) < 60 && Math.abs(v.y[j] - v.y[i]) < 60 && v.overlaps(i, j, -1)) overlap++;
                 }
                 seen += n;
+                // soldiers on foot holding (not moving): neighbours within 10 px, and the nearest one
+                Ents e = w.e;
+                for (int i = 0; i < e.top; i++) {
+                    if (e.loc[i] != Ents.FREE || e.kind[i] != Ents.SOLDIER || Math.abs(e.x[i] - x) > 2500 || Math.abs(e.y[i] - y) > 3500) continue;
+                    if (e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i] > 16) continue;
+                    int nb = 0;
+                    float nn = 999;
+                    for (int j = 0; j < e.top; j++) {
+                        if (j == i || e.loc[j] != Ents.FREE || e.kind[j] != Ents.SOLDIER) continue;
+                        float dx = e.x[j] - e.x[i], dy = e.y[j] - e.y[i];
+                        if (Math.abs(dx) > 30 || Math.abs(dy) > 30) continue;
+                        float d = (float) Math.sqrt(dx * dx + dy * dy);
+                        nn = Math.min(nn, d);
+                        if (d < 10) nb++;
+                    }
+                    solSeen++;
+                    if (nb >= 2) solCrowd++;
+                    if (nn < 6) solNN++;
+                }
             }
+            System.out.printf("empty army vehicles standing: %d samples, %.1f%% of them over 300 px from their park place%n", stopped, 100.0 * away / Math.max(1, stopped));
+            System.out.printf("troop trains %d; soldiers standing %d samples: with 2+ others within 10 px %.1f%%, nearest under 6 px %.1f%%%n", w.stats.troopTrains - trains0, solSeen,
+                    100.0 * solCrowd / Math.max(1, solSeen), 100.0 * solNN / Math.max(1, solSeen));
             System.out.printf("army vehicle-samples %d: off the road %.1f%%, on buildings %.1f%%, overlapping pairs %.2f per sample%n", seen, 100.0 * offRoad / Math.max(1, seen),
                     100.0 * onBuilding / Math.max(1, seen), overlap / (double) Math.max(1, seen / Math.max(1, minutes * 6)));
             StringBuilder sb = new StringBuilder("    off the road by state:");
