@@ -2927,7 +2927,9 @@ public final class Game {
                 }
                 if (e.kind[i] == Ents.CIV && i != w.playerEnt) {
                     String[] st = {"Out and about", "Fleeing", "Heading for shelter", "Evacuating", "Going home", ""};
-                    body.append(st[Math.min(5, e.state[i])]).append(". ");
+                    // (no line at all for a state with no words, rather than a lone full stop)
+                    String what = st[Math.min(5, e.state[i])];
+                    if (what.length() > 0) body.append(what).append(". ");
                 }
             }
             boolean squadable = e.squad[i] >= 0 && w.mode != World.MODE_SURVIVOR;
