@@ -159,6 +159,8 @@ public final class Game {
 
     // inspector
     int inspEnt = -1, inspVeh = -1, inspFac = -1, inspSettle = -1;
+    /** A ferry tapped (its sheet: Ferries.sheet), or -1. */
+    int inspFerry = -1;
     /** National maps: a building (Region's id or a chunk's encoded one) or a district (8x8 sectors) tapped, or -1. */
     int inspBuilding = -1, inspDistrict = -1;
     Squads.Squad inspSquad;
@@ -2875,11 +2877,11 @@ public final class Game {
     }
 
     boolean inspectorOpen() {
-        return inspEnt >= 0 || inspVeh >= 0 || inspFac >= 0 || inspSettle >= 0 || inspBuilding >= 0 || inspDistrict >= 0 || ((inspSquad != null || inspFormation != null) && !tool.equals("orders"));
+        return inspEnt >= 0 || inspFerry >= 0 || inspVeh >= 0 || inspFac >= 0 || inspSettle >= 0 || inspBuilding >= 0 || inspDistrict >= 0 || ((inspSquad != null || inspFormation != null) && !tool.equals("orders"));
     }
 
     void closeInspector() {
-        inspEnt = inspVeh = inspFac = inspSettle = inspBuilding = inspDistrict = -1;
+        inspEnt = inspVeh = inspFac = inspSettle = inspBuilding = inspDistrict = inspFerry = -1;
         if (!tool.equals("orders")) {
             inspSquad = null;
             inspFormation = null;
@@ -3092,6 +3094,21 @@ public final class Game {
             if (c[2] > 0) body.append(WorldView.people(c[2])).append(" bitten and not yet turned. ");
             if (c[4] > 0) body.append(c[4]).append(c[4] == 1 ? " fire burning. " : " fires burning. ");
             actions = new String[]{"i:close", "Close"};
+        } else if (inspFerry >= 0 && w.ferries != null) {
+            String[] ls = w.ferries.sheet(inspFerry);
+            title = ls[0];
+            sub = ls[1];
+            inspIcon = "look";
+            int fi = inspFerry;
+            bar("Passengers", (w.ferries.people[fi] + w.ferries.inf[fi] + w.ferries.dead[fi]) / (float) w.ferries.capacity(), WorldView.C_CIV,
+                    (w.ferries.people[fi] + w.ferries.inf[fi]) + " of " + w.ferries.capacity());
+            bar("Cars", w.ferries.cars[fi] / (float) w.ferries.carCapacity(), 0xFFB0B8C0, w.ferries.cars[fi] + " of " + w.ferries.carCapacity());
+            for (int k = 2; k < ls.length; k++) body.append(ls[k]).append(". ");
+            boolean decide = replay == null && (w.mode == World.MODE_SANDBOX || w.roles.decidesNation());
+            actions = !decide ? new String[]{"i:close", "Close"}
+                    : new String[]{w.ferries.closed[fi] ? "fy:run" : "fy:stop", w.ferries.closed[fi] ? "Run" : "Stop", w.ferries.order[fi] == Ferries.O_COMMANDEER ? "fy:run" : "fy:cmd",
+                    w.ferries.order[fi] == Ferries.O_COMMANDEER ? "Timetable" : "Evacuate island", "fy:route", w.ferries.reroute[fi] >= 0 ? "Usual route" : "Reroute",
+                    "fy:block", w.ferries.blockade ? "Lift blockade" : "Blockade", "i:close", "Close"};
         } else if (inspFormation != null) {
             Forces.Formation f = inspFormation;
             if (!f.alive) {
@@ -4955,6 +4972,17 @@ public final class Game {
             case "i:quar": Actions.quarantine(w, inspSettle, !w.roles.quarantined(inspSettle)); return;
             case "i:army": Actions.requestArmy(w, inspSettle); return;
             case "i:close": closeInspector(); inspFormation = null; return;
+            case "fy:stop": case "fy:run": case "fy:cmd": case "fy:route": case "fy:block": {
+                Ferries fe = w.ferries;
+                int fi = inspFerry;
+                if (fe == null || fi < 0) return;
+                if (id.equals("fy:stop")) Actions.ferry(w, fi, Actions.FERRY_STOP, 0);
+                else if (id.equals("fy:run")) Actions.ferry(w, fi, Actions.FERRY_RUN, 0);
+                else if (id.equals("fy:cmd")) Actions.ferry(w, fi, Actions.FERRY_COMMANDEER, fe.islandEnd(fi));
+                else if (id.equals("fy:block")) Actions.ferry(w, fi, Actions.FERRY_BLOCKADE, fe.blockade ? 0 : 1);
+                else toast(Boolean.TRUE.equals(Actions.ferry(w, fi, Actions.FERRY_REROUTE, fe.reroute[fi] >= 0 ? -1 : fe.rerouteChoice(fi))) ? "Rerouted" : "No way over the water there");
+                return;
+            }
             case "i:fcommand": tool = "orders"; return;
             case "i:follow":
                 cam.follow = cam.follow == inspEnt ? -1 : inspEnt;
@@ -5980,6 +6008,14 @@ public final class Game {
         if (cv != null) {
             toast(w.logistics.describe(cv));
             return;
+        }
+        // a ferry, at any zoom: its sheet
+        if (w.ferries != null) {
+            int fi = w.ferries.nearest(x, y, ui.dp(18) / cam.zoom);
+            if (fi >= 0) {
+                inspFerry = fi;
+                return;
+            }
         }
         // a formation's symbol, at any zoom (before the base it may stand on)
         Forces.Formation fm = w.forces.formationAt(x, y, ui.dp(18) / cam.zoom);

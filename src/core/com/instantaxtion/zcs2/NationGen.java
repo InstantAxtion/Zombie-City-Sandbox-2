@@ -3654,7 +3654,8 @@ public final class NationGen {
      * every road), and a pier out over the water towards the other side.
      */
     private void ferryTerminals() {
-        for (int[] f : n.ferries)
+        for (int[] f : n.ferries) {
+            float[] tips = new float[4];
             for (int k = 0; k < 2; k++) {
                 int a = f[k], b = f[1 - k];
                 float ax = roads.nx[a] / 16, ay = roads.ny[a] / 16, bx = roads.nx[b] / 16, by = roads.ny[b] / 16;
@@ -3665,6 +3666,8 @@ public final class NationGen {
                 // the pier: a jetty three tiles wide, out along the crossing's heading over water only
                 int pl = 14;
                 float ex = ax + ux * pl, ey = ay + uy * pl;
+                tips[k * 2] = ex * 16 + 8;
+                tips[k * 2 + 1] = ey * 16 + 8;
                 if (Math.abs(ux) >= Math.abs(uy)) n.op(set, Nation.OP_WATER, (int) Math.min(ax, ex), (int) ay - 1, (int) Math.max(ax, ex), (int) ay + 1, Tile.BRIDGE, Tile.BRIDGE);
                 else n.op(set, Nation.OP_WATER, (int) ax - 1, (int) Math.min(ay, ey), (int) ax + 1, (int) Math.max(ay, ey), Tile.BRIDGE, Tile.BRIDGE);
                 // the building: inland of the landing, to one side of the road, on dry ground clear of every road
@@ -3678,6 +3681,38 @@ public final class NationGen {
                     break;
                 }
             }
+            // its way over the water, round the headlands
+            float[] rt = Sea.route(n, tips[0], tips[1], tips[2], tips[3]);
+            n.ferryRoutes.add(rt != null ? rt : tips);
+        }
+        marinas();
+    }
+
+    /**
+     * Marinas and fishing harbours: a berth line on the water by each town or city that has a shore near its middle
+     * (and by every ferry terminal's town), where small boats tie up.
+     */
+    private void marinas() {
+        for (Region.Settlement s : n.settlements) {
+            if (s.kind != Region.S_CITY && s.kind != Region.S_TOWN) continue;
+            int r = Math.max(6, s.radius / Nation.CELL + 4);
+            int[] c = Sea.nearestWater(n, s.cx, s.cy, Math.min(r, 40));
+            if (c == null) continue;
+            // only real sea or a big lake: open water some way out from the berth
+            byte[] sh = Sea.shore(n);
+            boolean open = false;
+            for (int dy = -8; dy <= 8 && !open; dy++)
+                for (int dx = -8; dx <= 8; dx++) {
+                    int x = c[0] + dx, y = c[1] + dy;
+                    if (x >= 0 && y >= 0 && x < CW && y < CW && sh[y * CW + x] >= 5) {
+                        open = true;
+                        break;
+                    }
+                }
+            if (!open) continue;
+            int berths = s.kind == Region.S_CITY ? 10 : 5;
+            n.marinas.add(new float[]{(c[0] + 0.5f) * Nation.CELL * 16, (c[1] + 0.5f) * Nation.CELL * 16, s.id, berths});
+        }
     }
 
     /** True if tiles (x0, y0, w, h) and a tile round them are dry and no road's surface comes within them. */
