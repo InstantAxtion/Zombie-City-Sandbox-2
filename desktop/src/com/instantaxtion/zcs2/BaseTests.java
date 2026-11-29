@@ -109,7 +109,7 @@ final class BaseTests {
             for (int k = 0; k < b.squads.size(); k++) if (b.squad(k) != null && b.squad(k).id == s) mine = true;
             if (!mine) others++;
         }
-        return " [mg " + mg + " wire " + wire + " squads " + sq + " other armed near " + others + "]";
+        return " [sides " + w.stats.killsBySide[0] + "/" + w.stats.killsBySide[1] + "/" + w.stats.killsBySide[2] + " mg " + mg + " wire " + wire + " squads " + sq + " other armed near " + others + "]";
     }
 
     static float angleTo(double a, double b) {

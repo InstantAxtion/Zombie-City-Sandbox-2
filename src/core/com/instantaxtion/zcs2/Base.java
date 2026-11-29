@@ -44,8 +44,8 @@ public final class Base extends Module {
     public static final String[] SITE_IDS = {"town", "compound", "farm", "police", "mall", "prison", "island"};
     public static final String[] SITE_NAMES = {"Town square", "Compound", "Farm", "Police station", "Mall", "Prison", "Island"};
     static final int[] SITE_R = {170, 150, 150, 140, 180, 190, 160};
-    static final int[] SITE_SUPPLIES = {280, 240, 320, 260, 300, 230, 250};
-    static final int[] SITE_PEOPLE = {6, 3, 5, 4, 8, 2, 4};
+    static final int[] SITE_SUPPLIES = {280, 240, 320, 230, 280, 250, 250};
+    static final int[] SITE_PEOPLE = {6, 3, 5, 4, 6, 2, 4};
     /** Who holds it at the start: unit*count, by squad. */
     static final String[][] SITE_FORCE = {{"guard*3", "patrol*2"}, {"rifleman*3", "gunner*1"}, {"guard*4"}, {"patrol*4", "marksman*1"},
             {"guard*3", "patrol*2"}, {"guard*4", "patrol*1"}, {"guard*3", "rifleman*1"}};
@@ -352,9 +352,9 @@ public final class Base extends Module {
 
     /** How many come in wave n (by day): grows faster than linearly. */
     public static int waveSizeFor(int n, int difficulty, boolean night) {
-        float s = 10 + 5 * n + 1.1f * n * n + 0.06f * n * n * n;
+        float s = 10 + 5 * n + 1.1f * n * n + 0.09f * n * n * n;
         s *= difficulty == 0 ? 0.7f : difficulty == 2 ? 1.35f : 1;
-        if (night) s *= 1.3f;
+        if (night) s *= 1.45f;
         return Math.max(4, Math.round(s));
     }
 
