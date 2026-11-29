@@ -97,6 +97,23 @@ public final class Balance {
             for (Strategic.Horde h : w.strat.hordes) if (h.alive) { hz += h.count; hn++; }
             System.out.printf("seed %d left %d: in awake sectors %d, in all sectors %d (%d nests, %d over 400), %d hordes of %d, walking %d, infected %d%n",
                     seed, r.left, awake, all, nests, big, hn, hz, w.sp.zCount, inf);
+            // where: the towns with the most of them (and the country), and what the army is doing
+            long[] bySt = new long[w.r.settlements.size() + 1];
+            for (int s = 0; s < sec.n; s++) bySt[sec.settlement[s] + 1] += sec.zIn[s];
+            StringBuilder sb = new StringBuilder("    most dead:");
+            for (int q = 0; q < 5; q++) {
+                int bi = 0;
+                for (int i = 1; i < bySt.length; i++) if (bySt[i] > bySt[bi]) bi = i;
+                if (bySt[bi] <= 0) break;
+                sb.append(String.format(" %s %d (%d people);", bi == 0 ? "the country" : w.r.settlements.get(bi - 1).name + (w.r.settlements.get(bi - 1).capital ? " (capital)" : ""),
+                        bySt[bi], bi == 0 ? 0 : w.stats.popBySettlement[bi - 1]));
+                bySt[bi] = -1;
+            }
+            System.out.println(sb);
+            StringBuilder fb = new StringBuilder("    formations:");
+            for (Forces.Formation f : w.forces.formations)
+                if (f.alive) fb.append(String.format(" %s/%s job %d task %d str %d ammo %.0f;", f.name.replace(" Battalion", "").replace(" Brigade", ""), Forces.STATES[f.state], f.job, f.task, f.strength(), f.hq.ammo));
+            System.out.println(fb);
         }
         w.shutdown();
         return r;

@@ -99,6 +99,10 @@ public final class Recovery extends Module {
         // a day came down to it)
         float focus = w.rule("sweepFocus", 0);
         if (focus > 0 && total < focus) rate *= Math.min(6, focus / Math.max(1f, total));
+        // (a national map: and every nest and pack, whatever its size: the last big nest held out against the plain
+        // sweep, and whether a 250,000 war was over by day 30 came down to which seed left one)
+        boolean all = focus > 0 && total < focus && w.rule("sweepFocusAll", 0) > 0;
+        int nestMax = all ? Integer.MAX_VALUE : 400, packMax = all ? Integer.MAX_VALUE : 150;
         Sectors sec = w.sec;
         int killed = 0, nests = 0;
         float bx = -1, by = -1;
@@ -106,7 +110,7 @@ public final class Recovery extends Module {
         // (only awake sectors hold any of the dead)
         for (int s = sec.idx.first(); s >= 0; s = sec.idx.next(s)) {
             int z = sec.zIn[s];
-            if (z <= 0 || z > 400 || sec.hot[s] > 0 && !w.strategic) continue;
+            if (z <= 0 || z > nestMax || sec.hot[s] > 0 && !w.strategic) continue;
             float share = (sec.settlement[s] >= 0 ? 0.35f : 0.2f) * rate;
             int k = Math.min(z, Math.max(Rng.unit(w.seed, w.tick, s * 31L + 5) < share ? 1 : 0, (int) (z * share)));
             if (k <= 0) continue;
@@ -122,7 +126,7 @@ public final class Recovery extends Module {
         }
         // straggling packs on the roads too
         for (Strategic.Horde h : w.strat.hordes) {
-            if (!h.alive || h.count > 150) continue;
+            if (!h.alive || h.count > packMax) continue;
             int k = Math.max(1, (int) (h.count * 0.3f * rate));
             h.count -= k;
             killed += k;
