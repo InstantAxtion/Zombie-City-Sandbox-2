@@ -107,7 +107,7 @@ public final class Ui3Shot {
         game.applyCode("ZC2-1536-0-5-lab_leak");
         game.ngMode = 0;
         game.ngRole = Roles.PRESIDENT;
-        game.ngStakes = 2;
+        game.ngStakesPick = 2;
         frames(2);
         Ui3Steps.start();
         UiShot.waitPlay();

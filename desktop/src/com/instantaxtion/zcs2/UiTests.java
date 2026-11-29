@@ -259,8 +259,8 @@ final class UiTests {
                 check(Tests.tapId(g, "stakes") && g.pickOpts != null && g.pickOpts.length == Game.STAKES_CHOICES.length, "the difficulty isn't a dropdown");
                 Tests.frames(g, 1);
                 check(Tests.tapId(g, "pk:3"), "no Hard");
-                check(g.ngStakes == 3, "Hard didn't take");
-                g.ngStakes = 2;
+                check(g.ngStakes() == 3, "Hard didn't take");
+                g.ngStakesPick = -1;
                 g.reveal("start");
                 Tests.frames(g, 1);
                 check(g.ngStep == 4 && Tests.findId(g, "start") != null, "no Start on the last step");

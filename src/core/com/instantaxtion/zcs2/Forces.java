@@ -1189,6 +1189,11 @@ public final class Forces extends Module {
 
     private final float[] head = new float[6];
 
+    /** This frame's symbols on the screen, and how many formations are stacked into each (drawing only). */
+    private final float[] stackXY = new float[256];
+    private final int[] stackCount = new int[128];
+    private int stackN;
+
     @Override
     public void draw(Gfx g, Camera cam, WorldView view) {
         if (cam.zoom > 0.6f) return;
@@ -1209,6 +1214,7 @@ public final class Forces extends Module {
                 WorldView.dashedLine(g, ax, ay, bx, by, 2.6f * dp, 7 * dp);
             }
         }
+        stackN = 0;
         for (Formation f : formations) {
             if (!f.alive) continue;
             float x = cam.toScreenX(f.hq.x), y = cam.toScreenY(f.hq.y);
@@ -1259,6 +1265,19 @@ public final class Forces extends Module {
             int col = f.faction == Ents.COP ? 0xFF3B6FD8 : 0xFF8A8250;
             if (f.state == BROKEN) col = 0xFF8A5040;
             float hw = s * 1.3f, hh = s * 0.85f;
+            // one on top of another (a city's garrison): a single symbol, with how many are under it
+            int on = -1;
+            for (int q = 0; q < stackN; q++)
+                if (Math.abs(stackXY[q * 2] - x) < hw * 2.2f && Math.abs(stackXY[q * 2 + 1] - y) < hh * 2.6f) on = q;
+            if (on >= 0 && f != view.selectedFormation) {
+                stackCount[on]++;
+                continue;
+            }
+            if (stackN < stackCount.length) {
+                stackXY[stackN * 2] = x;
+                stackXY[stackN * 2 + 1] = y;
+                stackCount[stackN++] = 1;
+            }
             g.color(0xF0101010);
             g.fillRect(x - hw - 1.5f * dp, y - hh - 1.5f * dp, hw * 2 + 3 * dp, hh * 2 + 3 * dp);
             g.color(col);
@@ -1296,6 +1315,9 @@ public final class Forces extends Module {
                     view.label(g, lab, x, ly, 10, 0xFFF0F0F0, Gfx.ALIGN_CENTER, false);
             }
         }
+        float cs = (cam.zoom < 0.08f ? 6.5f : 7.5f) * dp;
+        for (int q = 0; q < stackN; q++)
+            if (stackCount[q] > 1) view.labelAlways(g, "\u00D7" + stackCount[q], stackXY[q * 2] + cs * 1.3f + 4 * dp, stackXY[q * 2 + 1] - cs * 0.4f, 10, 0xFFFFFFFF, Gfx.ALIGN_LEFT, true);
     }
 
     static String shortName(Formation f) {

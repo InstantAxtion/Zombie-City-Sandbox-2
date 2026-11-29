@@ -54,11 +54,20 @@ public final class Names {
      * A text as the player reads it: the police callsigns ("Unit 12-A", which read like placeholders) said the way
      * a dispatcher would ("Adam 12"). Display only: the names kept in the game don't change.
      */
+    private static final java.util.regex.Pattern OF_DEAD = java.util.regex.Pattern.compile(
+            "\\b(masse?s?|thousands|hundreds|dozens|numbers?|pack|full|clear|free|short|street|middle|nest|count|sums|share|strain|kind|arms|horde|crowd|wave|swarm|lot) of the dead");
+
     public static String readable(String s) {
         if (s == null) return s;
         if (s.indexOf("dead") >= 0) {
             // one word for them everywhere the player reads: zombies
-            s = s.replace("one of the dead", "a zombie").replace("of the dead", "zombies").replace("The dead", "Zombies").replace("the dead", "zombies");
+            // (a word that needs its "of": "a mass of zombies", "clear of zombies"; "none"/"each" read differently)
+            if (s.indexOf(" of the dead") >= 0) {
+                s = OF_DEAD.matcher(s).replaceAll("$1 of zombies");
+                s = s.replace("None of the dead", "No zombies").replace("none of the dead", "no zombies")
+                        .replace("Each of the dead", "Each zombie").replace("each of the dead", "each zombie").replace("One of the dead", "A zombie");
+            }
+            s = s.replace("one of the dead", "a zombie").replace("of the dead", "zombies").replace("The dead", "Zombies").replace("the dead", "zombies").replace("zombies round ", "zombies around ");
         }
         if (s.indexOf("Unit ") < 0) return s;
         StringBuilder b = new StringBuilder(s.length());

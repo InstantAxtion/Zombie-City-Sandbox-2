@@ -58,20 +58,20 @@ public final class Actions {
         int[] i = e.i;
         switch (e.kind) {
             case RULE: return new Undo("rule changed", null, new int[]{U_RULE, i[0], w.rules.v[i[0]]});
-            case CURFEW: return new Undo("curfew", null, new int[]{U_CURFEW, w.gov.curfew ? 1 : 0});
+            case CURFEW: return new Undo(w.gov.curfew ? "curfew lifted" : "curfew", null, new int[]{U_CURFEW, w.gov.curfew ? 1 : 0});
             case EVAC:
                 if (i[0] < 0 || i[0] >= w.gov.evac.length) return null;
-                return new Undo("evacuation", null, new int[]{U_EVAC, i[0], w.gov.evac[i[0]] ? 1 : 0});
+                return new Undo(w.gov.evac[i[0]] ? "evacuation stopped" : "evacuation", null, new int[]{U_EVAC, i[0], w.gov.evac[i[0]] ? 1 : 0});
             case QUARANTINE:
                 if (i[0] < 0 || i[0] >= w.roles.quarantine.length) return null;
-                return new Undo("quarantine", null, new int[]{U_QUAR, i[0], w.roles.quarantine[i[0]] ? 1 : 0});
+                return new Undo(w.roles.quarantine[i[0]] ? "quarantine lifted" : "quarantine", null, new int[]{U_QUAR, i[0], w.roles.quarantine[i[0]] ? 1 : 0});
             case ORDER: case HOME: case SQ_ORDER: {
                 Squads.Squad s = squad(w, i[0]);
                 if (s == null || s.n == 0) return null;
                 int m = s.mem[0];
-                return new Undo("order", new float[]{w.e.x[m], w.e.y[m]}, new int[]{U_MOVE, s.id});
+                return new Undo("squad order", new float[]{w.e.x[m], w.e.y[m]}, new int[]{U_MOVE, s.id});
             }
-            case HORDE: return new Undo("horde", null, new int[]{U_HORDE, w.strat.hordes.size()});
+            case HORDE: return new Undo("horde placed", null, new int[]{U_HORDE, w.strat.hordes.size()});
             default: return null;
         }
     }
@@ -80,8 +80,18 @@ public final class Actions {
     private static Undo spawned(World w, Director.Event e, Object r, int e0, int v0) {
         String what;
         switch (e.kind) {
-            case PAINT: what = "zombies painted"; break;
-            case SQUAD: case TEMPLATE: what = "placed"; break;
+            case PAINT: {
+                int n = r instanceof Integer ? (Integer) r : e.i.length > 0 ? e.i[0] : 0;
+                what = n == 1 ? "1 zombie painted" : n + " zombies painted";
+                break;
+            }
+            case SQUAD: {
+                Content.Unit u = w.c.unit(e.s);
+                what = u == null ? "squad placed" : u.kind == Content.CIV ? "people placed" : u.kind == Content.COP ? "police squad placed"
+                        : u.kind == Content.SOLDIER ? "army squad placed" : "squad placed";
+                break;
+            }
+            case TEMPLATE: what = "formation placed"; break;
             case VEHICLE: what = "vehicle placed"; break;
             default: return null;
         }
