@@ -209,7 +209,7 @@ public final class Actions {
             case VEHICLE: return Tools.placeVehicle(w, e.s, f[0], f[1]);
             case ERASE: return Tools.erase(w, f[0], f[1], f[2]);
             case STRIKE: return w.mil.callStrike(f[0], f[1], true);
-            case BRIDGE: return w.strat.blowBridge(i[0], true);
+            case BRIDGE: return i.length > 1 && i[1] == 1 ? w.strat.blowRailBridge(i[0], true) : w.strat.blowBridge(i[0], true);
             case ORDER: {
                 Squads.Squad s = squad(w, i[0]);
                 if (s != null) {
@@ -459,6 +459,11 @@ public final class Actions {
 
     public static boolean bridge(World w, int edge) {
         return (Boolean) exec(w, BRIDGE, null, new int[]{edge}, null);
+    }
+
+    /** Blows a railway bridge (an edge of the rail graph). */
+    public static boolean railBridge(World w, int edge) {
+        return (Boolean) exec(w, BRIDGE, null, new int[]{edge, 1}, null);
     }
 
     public static void order(World w, Squads.Squad s, float x, float y) {

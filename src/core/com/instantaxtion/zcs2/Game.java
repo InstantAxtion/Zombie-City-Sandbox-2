@@ -2861,8 +2861,7 @@ public final class Game {
                 if (ordVeh >= 0 && w.veh.usable(ordVeh)) {
                     String vn = w.veh.type(ordVeh).name;
                     if (w.orders.drives(ordVeh)) return vn + ": drive it with the stick";
-                    return vn + ": tap where to " + (vehMode == Orders.VO_ORBIT ? "orbit" : vehMode == Orders.VO_ATTACK ? "attack"
-                            : vehMode == Orders.VO_ASSAULT ? "fly a squad in" : vehMode == Orders.VO_EVAC ? "pick up whoever is there" : "go");
+                    return vn + ": tap where to " + vehVerb(vehMode);
                 }
                 if (inspFormation != null && inspFormation.alive)
                     return Forces.shortName(inspFormation) + " (" + inspFormation.strength() + "): " + (underGeneral(inspFormation) ? "the general has it; tap where to send it to take it back"
@@ -2937,6 +2936,16 @@ public final class Game {
             case "orders":
                 if (ordVeh >= 0 && w.veh.usable(ordVeh)) {
                     boolean flies = w.veh.type(ordVeh).flies, driving = w.orders.drives(ordVeh);
+                    int[] own = Fleet.ordersFor(w.veh.type(ordVeh));
+                    if (own != null) {
+                        // a boat's, train's, gun's, dozer's, engineer's or attack jet's own orders
+                        java.util.List<String> row = new java.util.ArrayList<String>();
+                        for (int o : own) {
+                            row.add("vo:" + o);
+                            row.add(Orders.VO_BUTTONS[o]);
+                        }
+                        return new String[][]{row.toArray(new String[0]), {"vo:drive", driving ? "Stop driving" : "Drive it", "vo:done", "Done"}};
+                    }
                     if (w.services.transport(ordVeh))
                         return new String[][]{{"vo:5", "Air assault", "vo:6", "Lift out", "vo:1", "Go here", "vo:4", "Return"},
                                 {"vo:drive", driving ? "Stop driving" : "Drive it", "vo:done", "Done"}};
@@ -2965,6 +2974,27 @@ public final class Game {
                         {"cl:wrecks", "Wrecks", "cl:blood", "Blood", "cl:barricades", "Barricades", "cl:everyone", "Everyone"}};
             default:
                 return null;
+        }
+    }
+
+    /** What a tap does for the vehicle order picked, in a few words. */
+    static String vehVerb(int mode) {
+        switch (mode) {
+            case Orders.VO_ORBIT: return "orbit";
+            case Orders.VO_ATTACK: return "attack";
+            case Orders.VO_ASSAULT: return "fly a squad in";
+            case Orders.VO_EVAC: return "pick up whoever is there";
+            case Orders.VO_PATROL: return "patrol to and back";
+            case Orders.VO_LAND: return "land the troops";
+            case Orders.VO_RESCUE: return "take people off the shore";
+            case Orders.VO_BLOCK: return "block the ferry crossing";
+            case Orders.VO_FIRE: return "shell";
+            case Orders.VO_CLEAR: return "clear wrecks and rubble";
+            case Orders.VO_BARRICADE: return "build a barricade";
+            case Orders.VO_STRAFE: return "strafe (it runs in from where it is)";
+            case Orders.VO_EVACTRAIN: return "evacuate (tap a station)";
+            case Orders.VO_WALL: return "build a wall";
+            default: return "go";
         }
     }
 
@@ -3157,7 +3187,7 @@ public final class Game {
         if (id.startsWith("om:")) return id.substring(3).equals(orderMode);
         if (id.startsWith("st:")) return inspSquad != null && inspSquad.stance == Integer.parseInt(id.substring(3));
         if (id.startsWith("fp:")) return Integer.parseInt(id.substring(3)) == fpMode;
-        if (id.startsWith("vo:") && id.length() == 4) return ordVeh >= 0 && Integer.parseInt(id.substring(3)) == vehMode;
+        if (id.startsWith("vo:") && id.length() <= 5 && Character.isDigit(id.charAt(id.length() - 1))) return ordVeh >= 0 && Integer.parseInt(id.substring(3)) == vehMode;
         if (id.equals("vo:drive")) return ordVeh >= 0 && w.orders.drives(ordVeh);
         if (id.startsWith("s:")) return id.substring(2).equals(strikeMode);
         if (id.startsWith("tm:")) return id.substring(3).equals(townMode);
@@ -3610,6 +3640,7 @@ public final class Game {
             if (w.roles.role == Roles.GOD && replay == null && vs.usable(v)) {
                 Orders.VOrder vo = w.orders.vorder(v);
                 if (vo != null) body.append(Orders.VO_NAMES[vo.kind]).append(" as ordered. ");
+                body.append(w.fleet.describe(v));
                 actions = new String[]{"i:followv", cam.followVehicle == v ? "Stop following" : "Follow", "i:vorders", "Orders", "i:drive", w.orders.drives(v) ? "Driving" : "Drive", "i:close", "Close"};
             } else actions = new String[]{"i:followv", cam.followVehicle == v ? "Stop following" : "Follow", "i:close", "Close"};
         } else if (inspFac >= 0) {
@@ -7024,8 +7055,8 @@ public final class Game {
             }
             case "strike": {
                 // aim first: a reticle shows where it lands, and the player confirms
-                if (strikeMode.equals("bridge") && Tools.bridgeAt(w, x, y) < 0) {
-                    toast("Tap a bridge on a road");
+                if (strikeMode.equals("bridge") && Tools.bridgeAt(w, x, y) < 0 && Tools.railBridgeAt(w, x, y) < 0) {
+                    toast("Tap a bridge on a road or a railway");
                     return;
                 }
                 view.aimX = x;
@@ -7245,8 +7276,10 @@ public final class Game {
         view.aimX = -1;
         if (strikeMode.equals("bridge")) {
             int e = Tools.bridgeAt(w, x, y);
-            if (e < 0) toast("Tap a bridge on a road");
-            else Actions.bridge(w, e);
+            int re = e < 0 ? Tools.railBridgeAt(w, x, y) : -1;
+            if (e >= 0) Actions.bridge(w, e);
+            else if (re >= 0) Actions.railBridge(w, re);
+            else toast("Tap a bridge on a road or a railway");
         } else if (strikeMode.equals("art")) {
             if (!Actions.artillery(w, x, y)) toast("No guns in range (they need a battery holding within reach)");
         } else if (!Actions.strike(w, x, y)) toast(w.mil.strikeWhyNot != null ? w.mil.strikeWhyNot : "No air strikes left");

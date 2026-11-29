@@ -2123,7 +2123,23 @@ public final class WorldView {
                 g.restore();
             }
             boolean lit = night && !wreck && !inAir;
-            if (lit && v.state[i] == Vehicles.V_DRIVE) {
+            boolean moving = v.state[i] == Vehicles.V_DRIVE || v.state[i] == Vehicles.V_SPECIAL && !t.flies && v.spd[i] > 5
+                    || w.orders.drives(i) && Math.abs(v.spd[i]) > 5 && !t.flies;
+            if (t.boat && !wreck && Math.abs(v.spd[i]) > 15) {
+                // the wake: a white V spreading behind, and the churned water at the stern
+                float wl = L * (0.5f + Math.min(0.7f, Math.abs(v.spd[i]) / 250f)), sxs = sx - hx * L * 0.45f, sys = sy - hy * L * 0.45f;
+                g.color(0x50FFFFFF);
+                g.line(sxs, sys, sxs - hx * wl - hy * wl * 0.35f, sys - hy * wl + hx * wl * 0.35f, Math.max(1, W * 0.18f));
+                g.line(sxs, sys, sxs - hx * wl + hy * wl * 0.35f, sys - hy * wl - hx * wl * 0.35f, Math.max(1, W * 0.18f));
+                g.color(0x50FFFFFF);
+                g.fillCircle(sxs - hx * W * 0.4f, sys - hy * W * 0.4f, W * 0.45f);
+            }
+            if (lit && t.boat) {
+                // a boat's navigation lights: red to port, green to starboard
+                glow(g, glowRed, sx + hx * L * 0.2f + hy * W * 0.5f, sy + hy * L * 0.2f - hx * W * 0.5f, Math.max(W * 1.2f, 6 * dp), 0.6f);
+                glow(g, glowWhite, sx - hx * L * 0.45f, sy - hy * L * 0.45f, Math.max(W * 1.2f, 6 * dp), 0.5f);
+            }
+            if (lit && moving) {
                 // headlights on the road ahead
                 glow(g, glowWarm, sx + hx * L * 1.3f, sy + hy * L * 1.3f, L * 1.9f, 0.55f);
                 glow(g, glowWhite, sx + hx * L * 0.75f, sy + hy * L * 0.75f, W * 1.6f, 0.45f);
@@ -2140,7 +2156,7 @@ public final class WorldView {
                 art.draw(g, style, variant, col, t.stripe, L, W, wreck, v.siren[i] && !wreck, vdTur[i], vdTread[i] * k, detail);
                 g.restore();
             }
-            if (lit && v.state[i] == Vehicles.V_DRIVE) {
+            if (lit && moving) {
                 // tail lights, brighter as it stands at a junction (the brakes)
                 float r = v.spd[i] > 5 ? 0.3f : 0.5f;
                 glow(g, glowRed, sx - hx * L * 0.5f, sy - hy * L * 0.5f, W * 0.9f, r);

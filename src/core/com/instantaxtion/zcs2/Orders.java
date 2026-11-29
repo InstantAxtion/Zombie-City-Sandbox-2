@@ -17,7 +17,15 @@ public final class Orders extends Module {
     public static final int SO_NONE = 0, SO_ROUTE = 1, SO_FALLBACK = 2, SO_CORDON = 3, SO_CLEAR = 4, SO_ESCORT = 5;
     public static final String[] SO_NAMES = {"", "Following a route", "Falling back", "On a cordon line", "Clearing an area", "Escorting"};
     public static final int VO_GO = 1, VO_ORBIT = 2, VO_ATTACK = 3, VO_RETURN = 4, VO_ASSAULT = 5, VO_EVAC = 6;
-    public static final String[] VO_NAMES = {"", "Going", "Orbiting", "Attacking", "Returning", "Air assault", "Lifting out"};
+    /** The orders of boats, trains, guns, dozers, engineers and attack jets (Fleet carries them on). */
+    public static final int VO_PATROL = 7, VO_LAND = 8, VO_RESCUE = 9, VO_BLOCK = 10, VO_FIRE = 11, VO_CLEAR = 12, VO_BARRICADE = 13,
+            VO_STRAFE = 14, VO_EVACTRAIN = 15, VO_WALL = 16;
+    public static final String[] VO_NAMES = {"", "Going", "Orbiting", "Attacking", "Returning", "Air assault", "Lifting out",
+            "Patrolling", "Landing troops", "Rescuing", "Blocking the ferry", "Firing", "Clearing", "Building a barricade", "Strafing run",
+            "Evacuating", "Building a wall"};
+    /** The buttons' words for each order. */
+    public static final String[] VO_BUTTONS = {"", "Go here", "Orbit", "Attack area", "Return", "Air assault", "Lift out",
+            "Patrol to", "Land troops", "Rescue", "Block ferry", "Fire at", "Clear wrecks", "Barricade", "Strafe", "Evacuate station", "Build wall"};
     public static final int FP_NONE = 0, FP_ATTACK = 1, FP_DEFEND = 2, FP_WITHDRAW = 3, FP_SCREEN = 4, FP_DIGIN = 5;
     public static final String[] FP_NAMES = {"", "Attack", "Defend", "Withdraw", "Screen", "Dig in"};
     private static final float[] FP_KILL = {1, 1.5f, 1f, 0.3f, 0.6f, 1.15f};
@@ -184,6 +192,18 @@ public final class Orders extends Module {
         for (int k = vehicle.size() - 1; k >= 0; k--) if (vehicle.get(k).v == v) vehicle.remove(k);
         // a transport helicopter's air assault or lift out (Services carries it on)
         if (kind == VO_ASSAULT || kind == VO_EVAC) return w.services.orderAir(v, kind, x, y);
+        Content.VType ft = vh.type(v);
+        // boats, trains, guns, dozers, engineers and attack jets: their own way and their own work (Fleet)
+        if (Fleet.special(ft)) {
+            w.fleet.drop(v);
+            if (kind == VO_RETURN && !ft.boat && !ft.rail) {
+                vh.goHome(v);
+                return true;
+            }
+            boolean own = ft.boat || ft.rail || kind >= VO_PATROL;
+            if (own) return w.fleet.order(v, kind, x, y);
+            if (kind == VO_FIRE) return false;
+        } else if (kind >= VO_PATROL) return false;
         Services.AirTask air = w.services.airTask(v);
         if (air != null && vh.crewN[v] == 0) w.services.air.remove(air);
         else if (air != null && kind != VO_RETURN) return w.services.orderAir(v, VO_GO, x, y);
@@ -270,6 +290,14 @@ public final class Orders extends Module {
         }
         vh.state[v] = Vehicles.V_ARRIVED;
         vh.timer[v] = 0;
+        if (t.boat) {
+            w.fleet.wheelBoat(v, dt, jx, jy, len);
+            return;
+        }
+        if (t.rail) {
+            w.fleet.wheelTrain(v, dt, jx, jy, len);
+            return;
+        }
         // turn towards the stick, then drive on (a car can't turn on the spot)
         float want = t.speed * len;
         // (the survivor's car: an empty tank goes nowhere)
@@ -303,6 +331,12 @@ public final class Orders extends Module {
                     vh.kills[v]++;
                 }
                 if (!t.tracked) vh.spd[v] *= 0.85f;
+                // a motorbike comes off worse: each of the dead it hits is a fall waiting to happen
+                if (t.kind.equals("bike")) {
+                    vh.hp[v] -= 22;
+                    vh.spd[v] *= 0.6f;
+                    if (vh.hp[v] <= 0) vh.crash(v);
+                }
             }
         }
     }

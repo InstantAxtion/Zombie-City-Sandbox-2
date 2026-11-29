@@ -118,7 +118,10 @@ final class AudioDirector {
     private boolean captionsOn;
 
     // vehicle classes, per vehicle type of this world
-    private static final byte VC_NONE = 0, VC_CAR = 1, VC_TRUCK = 2, VC_TANK = 3, VC_HELI = 4, VC_PLANE = 5;
+    private static final byte VC_NONE = 0, VC_CAR = 1, VC_TRUCK = 2, VC_TANK = 3, VC_HELI = 4, VC_PLANE = 5,
+            // 1.4: a boat's outboard (the truck's loop, low and slow), a train (the tracks' loop, deep), a motorbike (the
+            // car's engine, high and revving)
+            VC_BOAT = 6, VC_TRAIN = 7, VC_BIKE = 8;
     private byte[] vClass = new byte[0];
     private boolean[] vFire = new boolean[0], vAmb = new boolean[0];
     /** Content has ambulances (Services): their sirens are real vehicles', not the one passing a few streets away. */
@@ -448,6 +451,9 @@ final class AudioDirector {
             String id = t.id == null ? "" : t.id;
             byte c;
             if (id.equals("destroyer")) c = VC_NONE;
+            else if (t.boat) c = VC_BOAT;
+            else if (t.rail) c = VC_TRAIN;
+            else if (t.kind.equals("bike")) c = VC_BIKE;
             else if (t.flies) c = id.contains("heli") || id.equals("gunship") ? VC_HELI : VC_PLANE;
             else if (t.tracked) c = VC_TANK;
             else if ("army".equals(t.faction) || t.seats >= 7 || t.supply || id.equals("fire_engine") || id.equals("bus")) c = VC_TRUCK;
@@ -465,6 +471,9 @@ final class AudioDirector {
         return t >= 0 && t < vClass.length ? vClass[t] : VC_NONE;
     }
 
+    /** A boat, a train, a motorbike among the loudest engines this frame (for the captions). */
+    private boolean boatNear, trainNear, bikeNear;
+
     private void vehicles(World w, boolean fast) {
         for (int k = SL_POLICE; k <= SL_AIR; k++) {
             if (k != SL_AMB || realAmb) slotVol[k] = 0;
@@ -474,6 +483,7 @@ final class AudioDirector {
         Vehicles v = w.veh;
         float polBest = 0, fireBest = 0;
         float[] best = slotVol;
+        boatNear = trainNear = bikeNear = false;
         for (int i = 0; i < v.top; i++) {
             byte st = v.state[i];
             if (st == Vehicles.V_NONE || st == Vehicles.V_WRECK) continue;
@@ -511,7 +521,11 @@ final class AudioDirector {
             if (!air && (st == Vehicles.V_PARKED || v.spd[i] < 3)) continue;
             int slot;
             float reach;
+            float pm = 1;
             switch (c) {
+                case VC_BIKE: slot = SL_ENGINE; reach = 700; pm = 1.55f; break;
+                case VC_BOAT: slot = SL_TRUCK; reach = 1400; pm = 0.7f; break;
+                case VC_TRAIN: slot = SL_TRACKS; reach = 2400; pm = 0.62f; break;
                 case VC_CAR: slot = SL_ENGINE; reach = 550; break;
                 case VC_TRUCK: slot = SL_TRUCK; reach = 900; break;
                 case VC_TANK: slot = SL_TRACKS; reach = 1800; break;
@@ -522,7 +536,10 @@ final class AudioDirector {
             if (g <= 0.01f) continue;
             if (g > best[slot]) {
                 slotPan[slot] = panOut;
-                slotPitch[slot] = air ? doppler(v, i) : 0.85f + 0.35f * Math.min(1, v.spd[i] / vMax[t]);
+                slotPitch[slot] = air ? doppler(v, i) : pm * (0.85f + 0.35f * Math.min(1, Math.abs(v.spd[i]) / vMax[t]));
+                if (c == VC_BOAT) boatNear = true;
+                if (c == VC_TRAIN) trainNear = true;
+                if (c == VC_BIKE) bikeNear = true;
             }
             best[slot] = Math.max(best[slot], g) + Math.min(g, best[slot]) * 0.15f;
         }
@@ -540,7 +557,9 @@ final class AudioDirector {
         if (polBest > 0.15f) caption("Police siren", slotPan[SL_POLICE]);
         if (fireBest > 0.15f) caption("Fire engine siren", slotPan[SL_FIRE]);
         if (slotVol[SL_ROTOR] > 0.12f) caption("Helicopter", slotPan[SL_ROTOR]);
-        if (slotVol[SL_TRACKS] > 0.15f) caption("Tank tracks", slotPan[SL_TRACKS]);
+        if (slotVol[SL_TRACKS] > 0.15f) caption(trainNear ? "Train" : "Tank tracks", slotPan[SL_TRACKS]);
+        if (boatNear && slotVol[SL_TRUCK] > 0.12f) caption("Boat engine", slotPan[SL_TRUCK]);
+        if (bikeNear && slotVol[SL_ENGINE] > 0.12f) caption("Motorbike", slotPan[SL_ENGINE]);
         if (fireBest > 0.3f && hornT <= 0) {
             hornT = rng.range(14, 30);
             mx.play(Synth.HORN, VOL[Synth.HORN] * fireBest, slotPan[SL_FIRE], 1, PRIO[Synth.HORN], 1);

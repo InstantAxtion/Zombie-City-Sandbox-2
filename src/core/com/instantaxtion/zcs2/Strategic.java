@@ -1166,6 +1166,51 @@ public final class Strategic {
     }
 
     /** Engineers bring a bridge down: the road is cut, the river becomes a line the dead can't cross. */
+    /** Blows a railway bridge (its whole span): trains stop short of it and go round where the lines allow. */
+    public boolean blowRailBridge(int edge, boolean byPlayer) {
+        RoadGraph g = w.r.rails;
+        if (g == null || edge < 0 || edge >= g.edgeCount || !g.ebridge[edge] || !g.ealive[edge]) return false;
+        List<Integer> span = new ArrayList<Integer>();
+        span.add(edge);
+        for (int k = 0; k < span.size(); k++) {
+            int e = span.get(k);
+            for (int end : new int[]{g.ea[e], g.eb[e]})
+                for (int i = g.adjStart[end]; i < g.adjStart[end + 1]; i++) {
+                    int o = g.adjEdge[i];
+                    if (g.ebridge[o] && g.ealive[o] && !span.contains(o)) span.add(o);
+                }
+        }
+        int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = 0, y1 = 0;
+        for (int e : span) {
+            g.ealive[e] = false;
+            float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
+            int steps = (int) (dist(ax, ay, bx, by) / 8) + 1;
+            for (int sidx = 0; sidx <= steps; sidx++) {
+                int tx = (int) ((ax + (bx - ax) * sidx / steps) / 16), ty = (int) ((ay + (by - ay) * sidx / steps) / 16);
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        if (w.r.t(tx + dx, ty + dy) == Tile.BRIDGE) {
+                            w.r.set(tx + dx, ty + dy, Tile.WATER);
+                            x0 = Math.min(x0, tx + dx);
+                            y0 = Math.min(y0, ty + dy);
+                            x1 = Math.max(x1, tx + dx);
+                            y1 = Math.max(y1, ty + dy);
+                        }
+            }
+            w.combat.blast((ax + bx) / 2, (ay + by) / 2, 60, 200, -1, Ents.SOLDIER);
+        }
+        g.changed();
+        if (x0 <= x1) {
+            w.r.rebuildNav(x0 - 2, y0 - 2, x1 + 2, y1 + 2);
+            w.sec.connectivity(x0 - 2, y0 - 2, x1 + 2, y1 + 2);
+        }
+        w.stats.bridgesBlown++;
+        float mx = (g.nx[g.ea[edge]] + g.nx[g.eb[edge]]) / 2, my = (g.ny[g.ea[edge]] + g.ny[g.eb[edge]]) / 2;
+        w.news.headline((byPlayer ? "On your order, e" : "E") + "ngineers blow a railway bridge", mx, my);
+        w.stats.rec.callout("Rail bridge blown", mx, my, Records.C_BLAST);
+        return true;
+    }
+
     public boolean blowBridge(int edge, boolean byPlayer) {
         RoadGraph g = w.r.roads;
         if (edge < 0 || !g.ebridge[edge] || !g.ealive[edge]) return false;

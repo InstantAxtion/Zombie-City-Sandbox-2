@@ -8,7 +8,10 @@ package com.instantaxtion.zcs2;
 final class VehicleArt {
     static final int GENERIC = 0, SEDAN = 1, HATCH = 2, SUV = 3, PICKUP = 4, VAN = 5, PATROL = 6, SWAT = 7, RIOT = 8,
             AMBULANCE = 9, FIRE = 10, TRUCK = 11, SUPPLY = 12, HUMVEE = 13, APC = 14, TANK = 15, BUS = 16, HELI = 17,
-            GUNSHIP = 18, CHOPPER = 19, JET = 20, PLANE = 21;
+            GUNSHIP = 18, CHOPPER = 19, JET = 20, PLANE = 21,
+            // 1.4
+            BIKE = 22, POLICE_BIKE = 23, TAXI = 24, DELIVERY = 25, LORRY = 26, TRACTOR = 27, PBOAT = 28, GUNBOAT = 29, LANDING = 30,
+            FASTBOAT = 31, LOCO = 32, EVACLOCO = 33, SPGUN = 34, DOZER = 35, ENGINEER = 36, ATTACKJET = 37;
     /** Livery variants of a patrol car. */
     static final int V_PLAIN = 0, V_K9 = 1, V_TRAFFIC = 2;
 
@@ -36,6 +39,22 @@ final class VehicleArt {
         if (id.equals("transport_heli")) return CHOPPER;
         if (id.equals("jet")) return JET;
         if (id.equals("transport_plane")) return PLANE;
+        if (id.equals("motorbike")) return BIKE;
+        if (id.equals("police_bike")) return POLICE_BIKE;
+        if (id.equals("taxi")) return TAXI;
+        if (id.equals("delivery_van")) return DELIVERY;
+        if (id.equals("lorry")) return LORRY;
+        if (id.equals("tractor")) return TRACTOR;
+        if (id.equals("police_boat")) return PBOAT;
+        if (id.equals("gunboat")) return GUNBOAT;
+        if (id.equals("landing_craft")) return LANDING;
+        if (id.equals("fast_boat")) return FASTBOAT;
+        if (id.equals("armoured_train")) return LOCO;
+        if (id.equals("evac_train")) return EVACLOCO;
+        if (id.equals("sp_artillery")) return SPGUN;
+        if (id.equals("armoured_dozer")) return DOZER;
+        if (id.equals("engineer_vehicle")) return ENGINEER;
+        if (id.equals("attack_jet")) return ATTACKJET;
         return GENERIC;
     }
 
@@ -55,7 +74,11 @@ final class VehicleArt {
     }
 
     static boolean aircraft(int style) {
-        return style >= HELI;
+        return style >= HELI && style <= PLANE || style == ATTACKJET;
+    }
+
+    static boolean boat(int style) {
+        return style >= PBOAT && style <= FASTBOAT;
     }
 
     /**
@@ -99,7 +122,7 @@ final class VehicleArt {
     void shadow(Gfx g, GImage soft, int style, float L, float W) {
         if (aircraft(style)) {
             g.color(0x38000000);
-            if (style == JET) {
+            if (style == JET || style == ATTACKJET) {
                 jetShape(g, L, W);
             } else if (style == PLANE) {
                 rr(g, -L / 2, -W * 0.07f, L / 2, W * 0.07f, W * 0.06f);
@@ -115,6 +138,11 @@ final class VehicleArt {
                     g.fillCircle(-L * 0.3f, 0, rad);
                 } else g.fillCircle(L * 0.05f, 0, rad);
             }
+            return;
+        }
+        if (boat(style)) {
+            // on the water: a darker patch, no hard edge
+            g.image(soft, -L * 0.62f, -W * 0.78f, L * 1.24f, W * 1.56f, 0.35f);
             return;
         }
         g.image(soft, -L * 0.62f, -W * 0.78f, L * 1.24f, W * 1.56f, 0.55f);
@@ -155,6 +183,17 @@ final class VehicleArt {
             case CHOPPER: chopper(g, col, L, W, wreck); break;
             case JET: jet(g, col, L, W, wreck); break;
             case PLANE: plane(g, col, L, W, wreck); break;
+            case BIKE: case POLICE_BIKE: bike(g, style, col, stripe, L, W, wreck, lights); break;
+            case TAXI: taxi(g, col, L, W, wreck); break;
+            case DELIVERY: delivery(g, col, stripe, L, W, wreck); break;
+            case LORRY: lorry(g, col, L, W, wreck); break;
+            case TRACTOR: tractor(g, col, L, W, wreck); break;
+            case PBOAT: case GUNBOAT: case LANDING: case FASTBOAT: boat(g, style, col, stripe, L, W, wreck, lights, turret); break;
+            case LOCO: case EVACLOCO: loco(g, style, col, stripe, L, W, wreck, turret); break;
+            case SPGUN: spGun(g, col, L, W, wreck, turret, tread); break;
+            case DOZER: dozer(g, col, L, W, wreck, tread); break;
+            case ENGINEER: engineerVeh(g, col, L, W, wreck, turret, tread); break;
+            case ATTACKJET: attackJet(g, col, L, W, wreck); break;
             default: generic(g, col, stripe, L, W, wreck);
         }
         if (wreck) scorch(g, L, W);
@@ -162,9 +201,26 @@ final class VehicleArt {
 
     /** Far enough out that details would be noise: a body, its glass, its colours. */
     private void simple(Gfx g, int style, int col, int stripe, float L, float W, boolean wreck, boolean lights) {
-        if (style == JET) {
+        if (style == JET || style == ATTACKJET) {
             g.color(col);
             jetShape(g, L, W);
+            return;
+        }
+        if (boat(style)) {
+            g.color(0xFF0E0F11);
+            hull(g, L, W, 1, 0.25f);
+            g.color(col);
+            hull(g, L, W, 0, 0.25f);
+            g.color(lighten(col, 0.15f));
+            rect(g, -L * 0.2f, -W * 0.25f, L * 0.1f, W * 0.25f);
+            navLights(g, L, W, wreck);
+            return;
+        }
+        if (style == BIKE || style == POLICE_BIKE) {
+            g.color(0xFF111214);
+            rr(g, -L / 2 - 1, -W / 2 - 1, L / 2 + 1, W / 2 + 1, W * 0.4f);
+            g.color(col);
+            rr(g, -L / 2, -W / 2, L / 2, W / 2, W * 0.4f);
             return;
         }
         if (style == PLANE) {
@@ -876,6 +932,339 @@ final class VehicleArt {
             rect(g, -L / 2, -W * 0.1f, L * 0.16f, W * 0.1f);
         }
         lamps(g, -L / 2, L / 2, W, wreck);
+    }
+
+
+    // ------------------------------------------------------------------ 1.4: bikes, the city's vans and lorries, boats, trains, engineers
+
+    private void bike(Gfx g, int style, int col, int stripe, float L, float W, boolean wreck, boolean lights) {
+        // two wheels in line, the frame and tank between, the rider's helmet and shoulders over it
+        g.color(0xFF111111);
+        rr(g, L * 0.22f, -W * 0.14f, L / 2, W * 0.14f, W * 0.12f);
+        rr(g, -L / 2, -W * 0.16f, -L * 0.2f, W * 0.16f, W * 0.12f);
+        g.color(0xFF0E0F11);
+        rr(g, -L * 0.3f, -W * 0.3f, L * 0.32f, W * 0.3f, W * 0.2f);
+        g.color(col);
+        rr(g, -L * 0.26f, -W * 0.24f, L * 0.28f, W * 0.24f, W * 0.18f);
+        if (stripe != 0 && !wreck) {
+            g.color(stripe);
+            rect(g, -L * 0.2f, -W * 0.08f, L * 0.24f, W * 0.08f);
+        }
+        // handlebars
+        g.color(0xFF2A2A2A);
+        g.line(L * 0.3f, -W * 0.5f, L * 0.3f, W * 0.5f, Math.max(0.6f, W * 0.1f));
+        if (!wreck) {
+            // the rider
+            g.color(0xFF2A2C30);
+            rr(g, -L * 0.16f, -W * 0.42f, L * 0.08f, W * 0.42f, W * 0.2f);
+            g.color(style == POLICE_BIKE ? 0xFFF2F2F2 : 0xFF1A1A1A);
+            g.fillCircle(L * 0.02f, 0, W * 0.24f);
+            g.color(0x60FFFFFF);
+            g.fillCircle(L * 0.06f, -W * 0.06f, W * 0.08f);
+            g.color(night ? 0xFFFFFBE8 : 0xFFF2EBC8);
+            g.fillCircle(L * 0.48f, 0, W * 0.1f);
+            g.color(night ? 0xFFFF3A30 : 0xFFA81C1C);
+            g.fillCircle(-L * 0.48f, 0, W * 0.08f);
+            if (style == POLICE_BIKE && lights) {
+                boolean on = ((int) (time * 6) & 1) == 0;
+                g.color(on ? 0xFFFF4A3C : 0xFF4C86FF);
+                g.fillCircle(-L * 0.34f, on ? -W * 0.2f : W * 0.2f, W * 0.12f);
+            }
+        }
+    }
+
+    private void taxi(Gfx g, int col, float L, float W, boolean wreck) {
+        car(g, col, L, W, 0.2f, -0.28f, false, wreck);
+        if (wreck) return;
+        // the roof sign, chequered sills
+        g.color(0xFF1A1A1A);
+        rr(g, -L * 0.1f, -W * 0.16f, L * 0.0f, W * 0.16f, W * 0.04f);
+        g.color(night ? 0xFFFFF4B0 : 0xFFF8F0D0);
+        rr(g, -L * 0.09f, -W * 0.14f, -L * 0.01f, W * 0.14f, W * 0.03f);
+        g.color(0xFF1A1A1A);
+        for (int k = 0; k < 6; k++) {
+            float x = -L * 0.3f + k * L * 0.1f;
+            rect(g, x, -W * 0.5f, x + L * 0.05f, -W * 0.44f);
+            rect(g, x + L * 0.05f, W * 0.5f, x + L * 0.1f, W * 0.44f);
+        }
+    }
+
+    private void delivery(Gfx g, int col, int stripe, float L, float W, boolean wreck) {
+        tyres(g, L, W, L * 0.3f, L * 0.13f, W * 0.17f);
+        tyres(g, L, W, -L * 0.3f, L * 0.13f, W * 0.17f);
+        // a cab and a tall box body
+        shell(g, col, -L / 2, L * 0.24f, W, W * 0.08f);
+        shell(g, MapPainter.shade(col, 0.95f), L * 0.2f, L / 2, W * 0.92f, W * 0.2f);
+        glass(g, wreck);
+        quad(g, L * 0.45f, -W * 0.4f, L * 0.45f, W * 0.4f, L * 0.36f, W * 0.38f, L * 0.36f, -W * 0.38f);
+        g.color(lighten(col, 0.1f));
+        rr(g, -L * 0.46f, -W * 0.4f, L * 0.2f, W * 0.4f, W * 0.04f);
+        if (stripe != 0 && !wreck) {
+            g.color(stripe);
+            rect(g, -L * 0.46f, -W * 0.48f, L * 0.2f, -W * 0.36f);
+            rect(g, -L * 0.46f, W * 0.48f, L * 0.2f, W * 0.36f);
+            g.fillCircle(-L * 0.12f, 0, W * 0.16f);
+        }
+        mirrors(g, col, L * 0.38f, W);
+        lamps(g, -L / 2, L / 2, W, wreck);
+    }
+
+    private void lorry(Gfx g, int col, float L, float W, boolean wreck) {
+        float tw = W * 0.2f;
+        tyres(g, L, W, L * 0.36f, L * 0.08f, tw);
+        tyres(g, L, W, L * 0.18f, L * 0.08f, tw);
+        tyres(g, L, W, -L * 0.24f, L * 0.08f, tw);
+        tyres(g, L, W, -L * 0.36f, L * 0.08f, tw);
+        // the tractor unit and a long box trailer, grey with the haulier's colour on the cab
+        shell(g, col, L * 0.26f, L / 2, W, W * 0.14f);
+        glass(g, wreck);
+        quad(g, L * 0.46f, -W * 0.42f, L * 0.46f, W * 0.42f, L * 0.4f, W * 0.4f, L * 0.4f, -W * 0.4f);
+        g.color(lighten(col, 0.08f));
+        rr(g, L * 0.28f, -W * 0.38f, L * 0.39f, W * 0.38f, W * 0.05f);
+        int box = wreck ? col : 0xFFDADCDE;
+        shell(g, box, -L / 2, L * 0.24f, W, W * 0.05f);
+        g.color(MapPainter.shade(box, 0.86f));
+        for (int k = 0; k < 9; k++) rect(g, -L * 0.46f + k * L * 0.08f, -W * 0.44f, -L * 0.455f + k * L * 0.08f, W * 0.44f);
+        mirrors(g, col, L * 0.42f, W);
+        lamps(g, -L / 2, L / 2, W, wreck);
+    }
+
+    private void tractor(Gfx g, int col, float L, float W, boolean wreck) {
+        // big rear wheels, small front ones, the bonnet and an open cab
+        g.color(0xFF111111);
+        rr(g, -L * 0.42f, -W * 0.62f, -L * 0.02f, -W * 0.3f, W * 0.1f);
+        rr(g, -L * 0.42f, W * 0.62f, -L * 0.02f, W * 0.3f, W * 0.1f);
+        rr(g, L * 0.24f, -W * 0.5f, L * 0.44f, -W * 0.3f, W * 0.08f);
+        rr(g, L * 0.24f, W * 0.5f, L * 0.44f, W * 0.3f, W * 0.08f);
+        g.color(0xFF2A2A2A);
+        for (int k = 0; k < 4; k++) {
+            float x = -L * 0.38f + k * L * 0.1f;
+            rect(g, x, -W * 0.62f, x + L * 0.03f, -W * 0.56f);
+            rect(g, x, W * 0.62f, x + L * 0.03f, W * 0.56f);
+        }
+        shell(g, col, L * 0.0f, L / 2, W * 0.5f, W * 0.1f);
+        shell(g, col, -L / 2, L * 0.04f, W * 0.62f, W * 0.08f);
+        g.color(0xFF2A2C2E);
+        g.fillCircle(L * 0.3f, -W * 0.12f, W * 0.06f);
+        glass(g, wreck);
+        rr(g, -L * 0.34f, -W * 0.26f, -L * 0.04f, W * 0.26f, W * 0.04f);
+        g.color(lighten(col, 0.15f));
+        rr(g, -L * 0.3f, -W * 0.22f, -L * 0.08f, W * 0.22f, W * 0.04f);
+        if (!wreck) {
+            g.color(night ? 0xFFFFE070 : 0xFFE8A030);
+            g.fillCircle(-L * 0.19f, 0, W * 0.07f);
+        }
+    }
+
+    /** A boat's hull: a pointed bow, a square stern; o is the outline's growth. */
+    private void hull(Gfx g, float L, float W, float o, float bow) {
+        p[0] = L / 2 + o; p[1] = 0;
+        p[2] = L * bow; p[3] = -W / 2 - o;
+        p[4] = -L / 2 - o; p[5] = -W * 0.44f - o;
+        p[6] = -L / 2 - o; p[7] = W * 0.44f + o;
+        p[8] = L * bow; p[9] = W / 2 + o;
+        g.fillPoly(p, 5);
+    }
+
+    private void navLights(Gfx g, float L, float W, boolean wreck) {
+        if (wreck) return;
+        float r = Math.max(0.9f, W * (night ? 0.1f : 0.06f));
+        g.color(night ? 0xFFFF3030 : 0xFFA02020);
+        g.fillCircle(L * 0.2f, -W * 0.46f, r);
+        g.color(night ? 0xFF30FF60 : 0xFF208040);
+        g.fillCircle(L * 0.2f, W * 0.46f, r);
+        g.color(night ? 0xFFFFFFF0 : 0xFFD0D0C8);
+        g.fillCircle(-L * 0.46f, 0, r);
+    }
+
+    private void boat(Gfx g, int style, int col, int stripe, float L, float W, boolean wreck, boolean lights, float turret) {
+        g.color(0xFF0E0F11);
+        hull(g, L, W, Math.max(0.8f, W * 0.06f), style == FASTBOAT ? 0.18f : style == LANDING ? 0.38f : 0.25f);
+        g.color(MapPainter.shade(col, 0.72f));
+        hull(g, L, W, 0, style == FASTBOAT ? 0.18f : style == LANDING ? 0.38f : 0.25f);
+        g.color(col);
+        hull(g, L * 0.9f, W * 0.8f, 0, style == FASTBOAT ? 0.18f : style == LANDING ? 0.38f : 0.25f);
+        if (style == LANDING) {
+            // the well deck and the bow ramp
+            g.color(MapPainter.shade(col, 0.6f));
+            rect(g, -L * 0.2f, -W * 0.3f, L * 0.36f, W * 0.3f);
+            g.color(MapPainter.shade(col, 0.85f));
+            rect(g, L * 0.36f, -W * 0.3f, L * 0.44f, W * 0.3f);
+            g.color(MapPainter.shade(col, 0.5f));
+            for (int k = 0; k < 5; k++) rect(g, -L * 0.18f + k * L * 0.11f, -W * 0.28f, -L * 0.17f + k * L * 0.11f, W * 0.28f);
+            // the wheelhouse aft
+            g.color(MapPainter.shade(col, 0.9f));
+            rr(g, -L * 0.44f, -W * 0.3f, -L * 0.24f, W * 0.3f, W * 0.05f);
+            glass(g, wreck);
+            rect(g, -L * 0.27f, -W * 0.24f, -L * 0.24f, W * 0.24f);
+            if (!wreck) gun(g, -L * 0.34f, turret, L * 0.2f, Math.max(0.7f, W * 0.05f), 0xFF2A2A28);
+        } else {
+            // the cabin and its windscreen
+            float c0 = style == FASTBOAT ? -L * 0.1f : -L * 0.2f, c1 = style == FASTBOAT ? L * 0.14f : L * 0.1f;
+            g.color(style == PBOAT ? 0xFFF8F8F8 : lighten(col, 0.1f));
+            rr(g, c0, -W * 0.28f, c1, W * 0.28f, W * 0.06f);
+            glass(g, wreck);
+            rect(g, c1 - L * 0.05f, -W * 0.24f, c1, W * 0.24f);
+            if (stripe != 0 && !wreck) {
+                g.color(stripe);
+                rect(g, -L * 0.4f, -W * 0.42f, L * 0.2f, -W * 0.34f);
+                rect(g, -L * 0.4f, W * 0.42f, L * 0.2f, W * 0.34f);
+            }
+            if (style == PBOAT) lightBar(g, (c0 + c1) / 2, W * 0.6f, L * 0.06f, lights, wreck);
+            if (!wreck && style == GUNBOAT) {
+                // a cannon forward, a machine gun aft
+                g.color(MapPainter.shade(col, 0.6f));
+                g.fillCircle(L * 0.28f, 0, W * 0.2f);
+                gun(g, L * 0.28f, turret, L * 0.26f, Math.max(0.9f, W * 0.08f), 0xFF2A2C28);
+                gun(g, -L * 0.32f, turret, L * 0.14f, Math.max(0.6f, W * 0.05f), 0xFF2A2C28);
+            }
+            if (!wreck && style == FASTBOAT) {
+                gun(g, L * 0.26f, turret, L * 0.18f, Math.max(0.7f, W * 0.06f), 0xFF2A2C28);
+                g.color(0xFF22262A);
+                rect(g, -L * 0.5f, -W * 0.3f, -L * 0.44f, -W * 0.1f);
+                rect(g, -L * 0.5f, W * 0.3f, -L * 0.44f, W * 0.1f);
+            }
+            if (!wreck && style == PBOAT) gun(g, L * 0.28f, turret, L * 0.12f, Math.max(0.6f, W * 0.05f), 0xFF2A2A28);
+        }
+        navLights(g, L, W, wreck);
+    }
+
+    private void loco(Gfx g, int style, int col, int stripe, float L, float W, boolean wreck, float turret) {
+        boolean armoured = style == LOCO;
+        g.color(0xFF0E0F11);
+        rr(g, -L / 2 - 0.8f, -W / 2 - 0.8f, L / 2 + 0.8f, W / 2 + 0.8f, W * 0.2f);
+        g.color(MapPainter.shade(col, 0.75f));
+        rr(g, -L / 2, -W / 2, L / 2, W / 2, W * 0.18f);
+        g.color(col);
+        rr(g, -L * 0.46f, -W * 0.4f, L * 0.42f, W * 0.4f, W * 0.15f);
+        if (armoured) {
+            // plates, a sloped nose, the cab's slits and a gun on the roof
+            g.color(MapPainter.shade(col, 0.68f));
+            for (int k = 0; k < 5; k++) rect(g, -L * 0.4f + k * L * 0.16f, -W * 0.4f, -L * 0.39f + k * L * 0.16f, W * 0.4f);
+            quad(g, L * 0.42f, -W * 0.4f, L / 2, -W * 0.2f, L / 2, W * 0.2f, L * 0.42f, W * 0.4f);
+            glass(g, wreck);
+            rect(g, L * 0.3f, -W * 0.3f, L * 0.33f, W * 0.3f);
+            if (!wreck) {
+                g.color(MapPainter.shade(col, 0.85f));
+                g.fillCircle(-L * 0.05f, 0, W * 0.3f);
+                gun(g, -L * 0.05f, turret, L * 0.32f, Math.max(0.9f, W * 0.09f), 0xFF22221A);
+                g.color(lighten(col, 0.1f));
+                g.fillCircle(-L * 0.05f, 0, W * 0.12f);
+            }
+        } else {
+            // a streamlined cab, the roof's fans, the company's band
+            g.color(stripe != 0 ? stripe : 0xFFF2F2F2);
+            rect(g, -L * 0.46f, -W * 0.1f, L * 0.42f, W * 0.1f);
+            quad(g, L * 0.42f, -W * 0.4f, L / 2, -W * 0.15f, L / 2, W * 0.15f, L * 0.42f, W * 0.4f);
+            glass(g, wreck);
+            rect(g, L * 0.36f, -W * 0.34f, L * 0.42f, W * 0.34f);
+            g.color(MapPainter.shade(col, 0.6f));
+            for (int k = 0; k < 3; k++) g.fillCircle(-L * 0.3f + k * L * 0.16f, 0, W * 0.14f);
+        }
+        if (!wreck) {
+            g.color(night ? 0xFFFFFBE0 : 0xFFF0E8C0);
+            g.fillCircle(L * 0.48f, -W * 0.24f, W * 0.08f);
+            g.fillCircle(L * 0.48f, W * 0.24f, W * 0.08f);
+        }
+    }
+
+    private void tracks(Gfx g, float L, float W, float tw, float tread) {
+        g.color(0xFF141412);
+        rr(g, -L / 2, -W / 2, L / 2, -W / 2 + tw, tw * 0.4f);
+        rr(g, -L / 2, W / 2, L / 2, W / 2 - tw, tw * 0.4f);
+        g.color(0xFF3A3A34);
+        float step = Math.max(2f, L * 0.06f), ph = ((tread % step) + step) % step;
+        for (float x = -L / 2 + ph; x < L / 2; x += step) {
+            float lw = Math.max(0.7f, step * 0.3f);
+            rect(g, x, -W / 2 + tw * 0.1f, x + lw, -W / 2 + tw * 0.9f);
+            rect(g, x, W / 2 - tw * 0.1f, x + lw, W / 2 - tw * 0.9f);
+        }
+    }
+
+    private void spGun(Gfx g, int col, float L, float W, boolean wreck, float turret, float tread) {
+        tracks(g, L, W, W * 0.24f, tread);
+        shell(g, col, -L * 0.47f, L * 0.47f, W * 0.62f, W * 0.06f);
+        // a big boxy turret at the back and its long barrel
+        float tx = -L * 0.14f;
+        g.color(0xFF0E0F11);
+        rr(g, tx - L * 0.22f, -W * 0.34f, tx + L * 0.16f, W * 0.34f, W * 0.05f);
+        g.color(MapPainter.shade(col, 0.9f));
+        rr(g, tx - L * 0.2f, -W * 0.31f, tx + L * 0.14f, W * 0.31f, W * 0.04f);
+        if (!wreck) {
+            float bl = L * 0.78f, bt = Math.max(1.3f, W * 0.1f);
+            gun(g, tx + L * 0.1f, turret, bl, bt, MapPainter.shade(col, 0.75f));
+            float c = (float) Math.cos(turret), s = (float) Math.sin(turret);
+            g.color(0xFF1A1A18);
+            rr(g, tx + L * 0.1f + c * bl - bt, s * bl - bt * 1.2f, tx + L * 0.1f + c * bl + bt, s * bl + bt * 1.2f, bt * 0.5f);
+            g.color(lighten(col, 0.08f));
+            rr(g, tx - L * 0.14f, -W * 0.2f, tx + L * 0.04f, W * 0.2f, W * 0.04f);
+        }
+        lamps(g, -L * 0.47f, L * 0.47f, W * 0.62f, wreck);
+    }
+
+    private void dozer(Gfx g, int col, float L, float W, boolean wreck, float tread) {
+        tracks(g, L * 0.8f, W * 0.86f, W * 0.22f, tread);
+        // the blade across the front on its arms
+        g.color(0xFF0E0F11);
+        rr(g, L * 0.38f, -W / 2 - 1, L * 0.5f + 1, W / 2 + 1, W * 0.04f);
+        g.color(wreck ? col : 0xFF8A8478);
+        rr(g, L * 0.39f, -W / 2, L / 2, W / 2, W * 0.03f);
+        g.color(0xFF4A4840);
+        rect(g, L * 0.3f, -W * 0.28f, L * 0.39f, -W * 0.2f);
+        rect(g, L * 0.3f, W * 0.28f, L * 0.39f, W * 0.2f);
+        // the armoured cab and engine
+        shell(g, col, -L * 0.42f, L * 0.32f, W * 0.56f, W * 0.06f);
+        g.color(MapPainter.shade(col, 0.7f));
+        for (int k = 0; k < 4; k++) rect(g, -L * 0.38f + k * L * 0.05f, -W * 0.2f, -L * 0.37f + k * L * 0.05f, W * 0.2f);
+        g.color(MapPainter.shade(col, 0.82f));
+        rr(g, -L * 0.06f, -W * 0.24f, L * 0.22f, W * 0.24f, W * 0.04f);
+        glass(g, wreck);
+        rect(g, L * 0.18f, -W * 0.18f, L * 0.21f, W * 0.18f);
+        if (!wreck) {
+            // hazard stripes on the blade
+            g.color(0xFF1A1A1A);
+            for (int k = 0; k < 5; k++) quad(g, L * 0.4f, -W / 2 + k * W * 0.22f, L * 0.49f, -W / 2 + k * W * 0.22f + W * 0.06f, L * 0.49f, -W / 2 + k * W * 0.22f + W * 0.12f, L * 0.4f, -W / 2 + k * W * 0.22f + W * 0.06f);
+            g.color(night ? 0xFFFFB020 : 0xFFE89020);
+            g.fillCircle(L * 0.04f, 0, W * 0.07f);
+        }
+    }
+
+    private void engineerVeh(Gfx g, int col, float L, float W, boolean wreck, float turret, float tread) {
+        tracks(g, L, W, W * 0.22f, tread);
+        shell(g, col, -L * 0.47f, L * 0.4f, W * 0.62f, W * 0.06f);
+        // a mine plough of tines in front, a crane jib over the deck
+        g.color(0xFF2A2822);
+        rect(g, L * 0.4f, -W * 0.48f, L * 0.44f, W * 0.48f);
+        for (int k = 0; k < 7; k++) {
+            float y = -W * 0.45f + k * W * 0.15f;
+            quad(g, L * 0.44f, y - W * 0.03f, L / 2, y, L * 0.44f, y + W * 0.03f, L * 0.43f, y);
+        }
+        g.color(MapPainter.shade(col, 0.85f));
+        rr(g, -L * 0.3f, -W * 0.26f, L * 0.12f, W * 0.26f, W * 0.04f);
+        if (!wreck) {
+            g.color(0xFF22221C);
+            g.line(-L * 0.2f, W * 0.1f, L * 0.2f, -W * 0.3f, Math.max(0.8f, W * 0.07f));
+            g.color(0xFFE8B020);
+            g.line(-L * 0.18f, W * 0.08f, L * 0.18f, -W * 0.28f, Math.max(0.5f, W * 0.04f));
+            g.color(night ? 0xFFFFB020 : 0xFFE89020);
+            g.fillCircle(-L * 0.1f, -W * 0.15f, W * 0.06f);
+        }
+        lamps(g, -L * 0.47f, L * 0.4f, W * 0.62f, wreck);
+    }
+
+    private void attackJet(Gfx g, int col, float L, float W, boolean wreck) {
+        jet(g, col, L, W, wreck);
+        if (wreck) return;
+        // pylons with pods under the wings and the gun's muzzle in the nose
+        g.color(0xFF3A3E42);
+        for (int k = -1; k <= 1; k += 2) {
+            rr(g, -L * 0.22f, k * W * 0.3f - W * 0.035f, -L * 0.04f, k * W * 0.3f + W * 0.035f, W * 0.03f);
+            rr(g, -L * 0.2f, k * W * 0.18f - W * 0.03f, -L * 0.06f, k * W * 0.18f + W * 0.03f, W * 0.03f);
+        }
+        g.color(0xFF18191A);
+        g.fillCircle(L * 0.46f, W * 0.02f, W * 0.025f);
+        g.color(0xFFC04030);
+        rect(g, -L * 0.48f, -W * 0.02f, -L * 0.42f, W * 0.02f);
     }
 
     /** Burnt out: soot, blistered paint, rust and a dent or two. */

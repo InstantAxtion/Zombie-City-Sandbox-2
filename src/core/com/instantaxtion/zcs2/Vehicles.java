@@ -10,8 +10,10 @@ import java.util.Arrays;
 public final class Vehicles implements ActiveSet.Paged {
     public static final byte V_NONE = 0, V_PARKED = 1, V_DRIVE = 2, V_ARRIVED = 3, V_WRECK = 4, V_FLY = 5, V_ORBIT = 6,
             V_RTB = 7, V_STRIKE = 8, V_PARKING = 9, V_PULLIN = 10;
+    /** A boat or train under way, or an attack jet on its run: Fleet moves it. */
+    public static final byte V_SPECIAL = 11;
     public static final String[] STATE_NAMES = {"", "Parked", "Driving", "On scene", "Wrecked", "Flying", "Over the fight",
-            "Returning", "Strike run", "Parking", "Pulling in"};
+            "Returning", "Strike run", "Parking", "Pulling in", "Under way"};
     public static final byte R_SQUAD = 0, R_PATROL = 1, R_SUPPLY = 2, R_AIR = 3, R_STRIKE = 4, R_TRANSPORT = 5;
     /** The city's own traffic, parked cars and buses (Life): drawn from the counts near the camera, folded back away from it. */
     public static final byte R_LIFE = 6;
@@ -271,7 +273,7 @@ public final class Vehicles implements ActiveSet.Paged {
     }
 
     public boolean flying(int v) {
-        return state[v] == V_FLY || state[v] == V_ORBIT || state[v] == V_RTB || state[v] == V_STRIKE;
+        return state[v] == V_FLY || state[v] == V_ORBIT || state[v] == V_RTB || state[v] == V_STRIKE || state[v] == V_SPECIAL && type(v).flies;
     }
 
     /** The nearest vehicle within rad (read-only; safe in the parallel phase). */
@@ -332,7 +334,9 @@ public final class Vehicles implements ActiveSet.Paged {
     }
 
     private float[] outSpot(int v, int k) {
-        for (int a = 0; a < 10; a++) {
+        // (off a boat or a train: the shore or platform may be a little further off)
+        int tries = type(v).boat || type(v).rail ? 40 : 10;
+        for (int a = 0; a < tries; a++) {
             float ang = head[v] + 1.57f + (a + k) * 0.9f;
             float rad = 14 + (k % 4) * 4 + a * 3;
             float px = x[v] + (float) Math.cos(ang) * rad, py = y[v] + (float) Math.sin(ang) * rad;
@@ -392,7 +396,7 @@ public final class Vehicles implements ActiveSet.Paged {
     private boolean abandoned(int v) {
         if (crewN[v] > 0 || role[v] != R_SQUAD) return false;
         Content.VType t = type(v);
-        if (t.flies || t.tracked || t.seats == 0 || !"police".equals(t.faction) && !"army".equals(t.faction)) return false;
+        if (t.flies || t.tracked || t.seats == 0 || t.boat || t.rail || !"police".equals(t.faction) && !"army".equals(t.faction)) return false;
         if (squad[v] < 0 || squad[v] >= w.sq.list.size()) return true;
         Squads.Squad s = w.sq.get(squad[v]);
         return !s.alive || s.vehicle != v;
@@ -465,6 +469,8 @@ public final class Vehicles implements ActiveSet.Paged {
             timer[v] = 0;
             return true;
         }
+        // a boat goes by water and a train by rail (Fleet)
+        if (t.boat || t.rail) return w.fleet.goTo(v, tx, ty);
         if (fuel[v] <= 0.02f) return false;
         RoadGraph g = w.r.roads;
         int a = g.nearestNode(x[v], y[v], 1200);
@@ -554,6 +560,11 @@ public final class Vehicles implements ActiveSet.Paged {
         }
     }
 
+    /** Wrecked outright (a motorbike down, a train blown up). */
+    void crash(int v) {
+        if (state[v] != V_WRECK && state[v] != V_NONE) wreck(v);
+    }
+
     private void wreck(int v) {
         if (crewN[v] > 0) alightAll(v);
         state[v] = V_WRECK;
@@ -596,6 +607,7 @@ public final class Vehicles implements ActiveSet.Paged {
                     else drive(v, dt);
                     break;
                 case V_PARKING: park(v, dt); break;
+                case V_SPECIAL: w.fleet.move(v, dt); break;
                 case V_PULLIN: pullIn(v, dt); break;
                 case V_FLY:
                 case V_RTB:
@@ -1917,7 +1929,7 @@ public final class Vehicles implements ActiveSet.Paged {
         if (t.weapon == null || state[v] == V_STRIKE) return;
         if (state[v] == V_PARKED && !t.flies && squad[v] < 0 && t.seats > 0) return;
         if (t.flies && state[v] != V_ORBIT && state[v] != V_FLY) return;
-        if (t.seats > 0 && crewN[v] == 0 && !t.flies) return;
+        if (t.seats > 0 && crewN[v] == 0 && !t.flies && !t.boat && !t.rail) return;
         wpnT[v] -= dt;
         wpn2T[v] -= dt;
         if (wpnT[v] <= 0 && ammo[v] > 0) fire(v, t.weapon, true);
@@ -2024,7 +2036,7 @@ public final class Vehicles implements ActiveSet.Paged {
     private boolean onRoad(int v) {
         if (state[v] == V_NONE || flying(v)) return false;
         Content.VType t = type(v);
-        return !t.flies && t.length < 80;
+        return !t.flies && !t.boat && !t.rail && t.length < 80;
     }
 
     /** Do the footprints of two road vehicles (rectangles length x width round their centres) overlap, with a margin? */

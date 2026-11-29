@@ -232,6 +232,8 @@ public final class Ferries extends Module {
     public boolean stopped(int i) {
         if (phase[i] >= DRIFTING) return true;
         if (closed[i] && phase[i] == DOCKED) return true;
+        // a patrol boat holding station across the crossing: she stays tied up
+        if (phase[i] == DOCKED && w.fleet.blocking(i)) return true;
         return phase[i] == DOCKED && (overrunAt(i, 0) || overrunAt(i, 1));
     }
 

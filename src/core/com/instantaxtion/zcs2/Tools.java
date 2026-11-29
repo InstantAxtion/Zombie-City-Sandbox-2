@@ -64,6 +64,7 @@ public final class Tools {
         Content.VType t = w.c.vtype(vehicleId);
         if (t == null) return -1;
         float px = x, py = y;
+        if (t.boat || t.rail) return placeFleet(w, t, x, y);
         if (!t.flies) {
             int n = w.r.roads.nearestNode(x, y, 600);
             if (n < 0) return -1;
@@ -86,6 +87,64 @@ public final class Tools {
                 w.veh.squad[v] = s.id;
             }
         } else w.veh.state[v] = Vehicles.V_ARRIVED;
+        return v;
+    }
+
+    /** A boat on the nearest water, a train on the nearest railway; with its squad aboard if it carries one. */
+    static int placeFleet(World w, Content.VType t, float x, float y) {
+        float px, py, h = 0;
+        if (t.boat) {
+            float[] p = w.fleet.nearestWater(x, y, 900);
+            if (p == null) return -1;
+            px = p[0];
+            py = p[1];
+            // bow along the water
+            for (int a = 0; a < 16; a++) {
+                float an = a * 0.3927f;
+                if (w.fleet.hullWet(px, py, an, t.length)) {
+                    h = an;
+                    break;
+                }
+            }
+        } else {
+            RoadGraph g = w.r.rails;
+            if (g == null || g.nodeCount < 2 || g.adjStart == null) return -1;
+            int n = g.nearestNode(x, y, 1500);
+            if (n < 0 || g.adjStart[n + 1] == g.adjStart[n]) return -1;
+            px = g.nx[n];
+            py = g.ny[n];
+            int o = g.other(g.adjEdge[g.adjStart[n]], n);
+            h = (float) Math.atan2(g.ny[o] - py, g.nx[o] - px);
+        }
+        int faction = t.faction.equals("police") ? Ents.COP : Ents.SOLDIER;
+        w.act.touchPx(px, py);
+        int v = w.veh.add(t, px, py, h, nearestFacility(w, px, py, faction));
+        w.veh.timer[v] = 99;
+        w.veh.state[v] = Vehicles.V_ARRIVED;
+        if (t.seats > 0 && !t.faction.equals("civil")) {
+            // the squad comes aboard at once (a boat: from the nearest shore)
+            float lx = px, ly = py;
+            if (!w.r.walkablePx(lx, ly)) {
+                float[] l = null;
+                for (int ring = 1; ring <= 40 && l == null; ring++)
+                    for (int a = 0; a < 16 && l == null; a++) {
+                        float qx = px + (float) Math.cos(a * 0.3927f) * ring * 16, qy = py + (float) Math.sin(a * 0.3927f) * ring * 16;
+                        if (w.r.walkablePx(qx, qy)) l = new float[]{qx, qy};
+                    }
+                if (l == null) return v;
+                lx = l[0];
+                ly = l[1];
+            }
+            String unit = faction == Ents.COP ? "patrol" : "rifleman";
+            Squads.Squad s = placeSquad(w, unit, Math.min(t.seats, faction == Ents.COP ? 4 : 6), lx, ly);
+            if (s != null) {
+                for (int k = 0; k < s.n; k++) w.veh.board(v, s.mem[k]);
+                s.vehicle = v;
+                s.stayMounted = true;
+                s.mode = Squads.M_RIDE;
+                w.veh.squad[v] = s.id;
+            }
+        }
         return v;
     }
 
@@ -137,6 +196,26 @@ public final class Tools {
     /** The bridge road nearest (x, y) within 200 px, or -1. */
     public static int bridgeAt(World w, float x, float y) {
         RoadGraph g = w.r.roads;
+        int best = -1;
+        float bd = 200 * 200;
+        for (int e = 0; e < g.edgeCount; e++) {
+            if (!g.ebridge[e] || !g.ealive[e]) continue;
+            float ax = g.nx[g.ea[e]], ay = g.ny[g.ea[e]], bx = g.nx[g.eb[e]], by = g.ny[g.eb[e]];
+            float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy + 0.01f;
+            float t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+            float px = ax + dx * t - x, py = ay + dy * t - y, d = px * px + py * py;
+            if (d < bd) {
+                bd = d;
+                best = e;
+            }
+        }
+        return best;
+    }
+
+    /** The railway bridge nearest (x, y) within 200 px, or -1. */
+    public static int railBridgeAt(World w, float x, float y) {
+        RoadGraph g = w.r.rails;
+        if (g == null) return -1;
         int best = -1;
         float bd = 200 * 200;
         for (int e = 0; e < g.edgeCount; e++) {
