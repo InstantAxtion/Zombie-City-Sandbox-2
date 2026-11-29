@@ -499,6 +499,7 @@ public final class SaveIO {
             if (ver < 4) data = upgradeModule(id, data);
             // (survival is a module only in games with someone to play: a save that has its part brings it in)
             if (id.equals(w.surv.id())) w.enableSurvival();
+            if (id.equals(w.base.id())) w.enableBase();
             for (Module m : w.modules)
                 if (m.id().equals(id)) m.load(new DataInputStream(new java.io.ByteArrayInputStream(data)));
         }

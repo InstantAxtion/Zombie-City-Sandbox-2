@@ -61,9 +61,17 @@ public final class Setup {
         originX = city.cx * 16f;
         originY = city.cy * 16f;
         stage = "Starting the outbreak";
-        if (sc != null) {
+        boolean base = sc != null && "base".equals(sc.mode);
+        if (sc != null && !base) {
             scenario(w, sc);
             extras(w, sc);
+        }
+        if (base) {
+            // hold the base: the place, its defenders and supplies, the first wave's plan (Base)
+            w.enableBase();
+            w.base.setup(sc);
+            originX = w.base.cx;
+            originY = w.base.cy;
         }
         outbreakX = originX;
         outbreakY = originY;

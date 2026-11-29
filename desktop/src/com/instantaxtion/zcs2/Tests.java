@@ -1220,8 +1220,12 @@ public final class Tests {
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    static void loadContent() throws Exception {
         content = Content.load(new FileInputStream("assets/content.ini"));
+    }
+
+    public static void main(String[] args) throws Exception {
+        loadContent();
         define();
         String only = System.getenv("ONLY");
         if (args.length > 0) only = args[0];
@@ -4021,6 +4025,7 @@ public final class Tests {
         nationalTests();
         lifeTests();
         ServicesTests.define();
+        BaseTests.define();
         ScrollTests.define();
         GuideTests.define();
         ReleaseTests.define();

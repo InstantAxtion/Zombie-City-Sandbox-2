@@ -13,13 +13,20 @@ import java.util.List;
  * formation's HQ). Placed through Actions (recorded), saved with the game. Barricades and walls are tiles (Tools).
  */
 public final class Defences extends Module {
-    public static final int SANDBAGS = 0, WIRE = 1, MG = 2, AMMO = 3, MEDKIT = 4, POST = 5, KINDS = 6;
-    public static final String[] NAMES = {"Sandbags", "Razor wire", "MG nest", "Ammo crate", "Medkit", "Command post"};
-    public static final String[] IDS = {"sandbags", "wire", "mg", "ammo", "medkit", "post"};
-    /** How far each reaches: cover, the wire's coil, the gun's range, the crate's and kit's reach, the post's aura. */
-    static final float[] REACH = {22, 30, 300, 70, 70, 420};
-    /** What each starts with: sandbags' hits, wire's cuts, the gun's rounds, the crate's rounds, the kit's health. */
-    static final float[] STOCK = {1, 400, 3000, 4000, 600, 1};
+    public static final int SANDBAGS = 0, WIRE = 1, MG = 2, AMMO = 3, MEDKIT = 4, POST = 5, TOWER = 6, LIGHT = 7, GENERATOR = 8, KINDS = 9;
+    public static final String[] NAMES = {"Sandbags", "Razor wire", "MG nest", "Ammo crate", "Medkit", "Command post", "Watchtower",
+            "Floodlight", "Generator"};
+    public static final String[] IDS = {"sandbags", "wire", "mg", "ammo", "medkit", "post", "tower", "light", "generator"};
+    /**
+     * How far each reaches: cover, the wire's coil, the gun's range, the crate's and kit's reach, the post's aura, the
+     * tower's platform, the light's pool, and how far a generator's cables run to a light.
+     */
+    static final float[] REACH = {22, 30, 300, 70, 70, 420, 26, 170, 260};
+    /**
+     * What each starts with: sandbags' hits, wire's cuts, the gun's rounds, the crate's rounds, the kit's health, the
+     * generator's fuel (game seconds of light: about one night).
+     */
+    static final float[] STOCK = {1, 400, 3000, 4000, 600, 1, 1, 1, 600};
     /** The machine gun's arc either side of where it faces (radians). */
     static final float ARC = 1.05f;
 
@@ -29,6 +36,8 @@ public final class Defences extends Module {
         public int gunner = -1, gunnerUid, kills;
         public float gunT;
         public boolean alive = true;
+        /** A floodlight with a working generator in reach, a generator feeding a light (worked out once a second). */
+        public boolean powered;
     }
 
     public final List<Def> list = new ArrayList<Def>();
@@ -156,6 +165,49 @@ public final class Defences extends Module {
         return false;
     }
 
+    /** On a watchtower's platform: raised view (further, steadier shots). */
+    public boolean inTower(float x, float y) {
+        if (count[TOWER] == 0) return false;
+        for (int k = 0; k < list.size(); k++) {
+            Def d = list.get(k);
+            if (d.kind != TOWER) continue;
+            float dx = d.x - x, dy = d.y - y;
+            if (dx * dx + dy * dy < REACH[TOWER] * REACH[TOWER]) return true;
+        }
+        return false;
+    }
+
+    /** In the pool of a floodlight that has power. */
+    public boolean lit(float x, float y) {
+        if (count[LIGHT] == 0) return false;
+        for (int k = 0; k < list.size(); k++) {
+            Def d = list.get(k);
+            if (d.kind != LIGHT || !d.powered) continue;
+            float dx = d.x - x, dy = d.y - y;
+            if (dx * dx + dy * dy < REACH[LIGHT] * REACH[LIGHT]) return true;
+        }
+        return false;
+    }
+
+    /** Which floodlights have power: a generator with fuel within its cables' reach. */
+    void power() {
+        for (Def d : list) if (d.kind == LIGHT || d.kind == GENERATOR) d.powered = false;
+        if (count[LIGHT] == 0 || count[GENERATOR] == 0) return;
+        float r2 = REACH[GENERATOR] * REACH[GENERATOR];
+        for (Def l : list) {
+            if (l.kind != LIGHT || !l.alive) continue;
+            for (Def g : list) {
+                if (g.kind != GENERATOR || !g.alive || g.stock <= 0) continue;
+                float dx = g.x - l.x, dy = g.y - l.y;
+                if (dx * dx + dy * dy < r2) {
+                    l.powered = true;
+                    g.powered = true;
+                    break;
+                }
+            }
+        }
+    }
+
     /** The one nearest (x, y) within r, or null. */
     public Def at(float x, float y, float r) {
         Def best = null;
@@ -237,7 +289,8 @@ public final class Defences extends Module {
         w.fx.sound(wp != null ? wp.sound : "mg", d.x, d.y);
         w.fx.noise(d.x, d.y, 34, 6);
         w.stats.shots++;
-        boolean hit = w.rng.chance(Math.min(0.95f, 0.7f * (0.6f + 0.4f * near) * w.rules.force()));
+        float dark = w.base.enabled && w.night() && !lit(tx, ty) && !lit(d.x, d.y) ? Base.DARK_AIM : 1;
+        boolean hit = w.rng.chance(Math.min(0.95f, 0.7f * (0.6f + 0.4f * near) * w.rules.force() * dark));
         w.fx.add(Effects.TRACER, d.x, d.y, tx + (hit ? 0 : (w.rng.nextFloat() - 0.5f) * 20), ty + (hit ? 0 : (w.rng.nextFloat() - 0.5f) * 20), 0.08f);
         if (!hit) return;
         int before = w.stats.zombieKills;
@@ -257,6 +310,11 @@ public final class Defences extends Module {
     @Override
     public void update(float dt) {
         if (w.strategic || list.isEmpty()) return;
+        if (count[GENERATOR] > 0 || count[LIGHT] > 0) {
+            power();
+            // a generator feeding lights burns fuel through the night
+            if (w.night()) for (Def d : list) if (d.kind == GENERATOR && d.alive && d.powered) d.stock = Math.max(0, d.stock - dt);
+        }
         Ents e = w.e;
         Spatial sp = w.sp;
         boolean gone = false;
@@ -397,6 +455,48 @@ public final class Defences extends Module {
                     } else g.fillRect(sx - s * 0.5f, sy - s * 0.1f, s, s * 0.2f);
                     break;
                 }
+                case TOWER: {
+                    // a raised platform on four legs, seen from above: its shadow, the deck, the rail
+                    float t = s * 1.6f;
+                    g.color(0x50000000);
+                    g.fillRect(sx - t + 3 * dp, sy - t + 3 * dp, t * 2, t * 2);
+                    g.color(0xFF3A2A18);
+                    g.fillRect(sx - t - dp, sy - t - dp, t * 2 + 2 * dp, t * 2 + 2 * dp);
+                    g.color(0xFF9C7A4A);
+                    g.fillRect(sx - t, sy - t, t * 2, t * 2);
+                    g.color(0xFF5E4426);
+                    g.line(sx - t, sy - t, sx + t, sy + t, dp);
+                    g.line(sx + t, sy - t, sx - t, sy + t, dp);
+                    g.strokeRect(sx - t * 0.7f, sy - t * 0.7f, t * 1.4f, t * 1.4f, 1.2f * dp);
+                    break;
+                }
+                case LIGHT: {
+                    float r = REACH[LIGHT] * z;
+                    boolean on = d.powered && w.daylight() < 0.6f;
+                    if (on && r > 20 * dp) {
+                        g.color(0x30FFF4C0);
+                        g.fillCircle(sx, sy, r);
+                        g.color(0x24FFF8D8);
+                        g.fillCircle(sx, sy, r * 0.6f);
+                    }
+                    g.color(0xFF202020);
+                    g.fillCircle(sx, sy, s * 0.8f + dp);
+                    g.color(on ? 0xFFFFF4B0 : d.powered ? 0xFFB0A880 : 0xFF606060);
+                    g.fillCircle(sx, sy, s * 0.8f);
+                    break;
+                }
+                case GENERATOR: {
+                    g.color(0xFF101010);
+                    g.fillRoundRect(sx - s - dp, sy - s * 0.7f - dp, s * 2 + 2 * dp, s * 1.4f + 2 * dp, s * 0.3f);
+                    g.color(d.stock > 0 ? 0xFFD8A020 : 0xFF7A6A40);
+                    g.fillRoundRect(sx - s, sy - s * 0.7f, s * 2, s * 1.4f, s * 0.3f);
+                    g.color(0xFF202020);
+                    // a lightning bolt
+                    g.line(sx + s * 0.15f, sy - s * 0.5f, sx - s * 0.25f, sy + s * 0.05f, 1.6f * dp);
+                    g.line(sx - s * 0.25f, sy + s * 0.05f, sx + s * 0.2f, sy + s * 0.05f, 1.6f * dp);
+                    g.line(sx + s * 0.2f, sy + s * 0.05f, sx - s * 0.15f, sy + s * 0.5f, 1.6f * dp);
+                    break;
+                }
                 case POST: {
                     float r = REACH[POST] * z;
                     if (r > 40 * dp) {
@@ -454,5 +554,6 @@ public final class Defences extends Module {
             list.add(d);
             count[d.kind]++;
         }
+        power();
     }
 }

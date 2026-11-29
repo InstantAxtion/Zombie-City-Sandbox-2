@@ -1167,7 +1167,7 @@ final class DirectorScreens {
             case "ed:goal": edGoal = (edGoal + 1) % GOALS.length; break;
             case "ed:days": edDays = (edDays + 1) % DAYS.length; break;
             case "ed:season": edSeason = (edSeason + 1) % SEASONS.length; break;
-            case "ed:role": edRole = (edRole + 1) % Roles.NAMES.length; break;
+            case "ed:role": edRole = (edRole + 1) % Roles.BASE; // (the base commander has a mode of its own) break;
             case "ed:plk": plKind = (plKind + 1) % PLACE_KINDS.length; break;
             case "ed:plw":
                 if (plKind == 0) plCount = (plCount + 1) % ZOMBIES.length;

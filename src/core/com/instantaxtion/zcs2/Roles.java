@@ -10,10 +10,10 @@ import java.io.IOException;
  * country-scale campaign goals, quarantines, and the numbers kept for personal bests.
  */
 public final class Roles extends Module {
-    public static final int GOD = 0, PRESIDENT = 1, MILITARY = 2, INCIDENT = 3, PRECINCT = 4, SQUAD = 5, OFFICER = 6, SURVIVOR = 7;
+    public static final int GOD = 0, PRESIDENT = 1, MILITARY = 2, INCIDENT = 3, PRECINCT = 4, SQUAD = 5, OFFICER = 6, SURVIVOR = 7, BASE = 8;
     public static final String[] NAMES = {"God", "President", "Military commander", "Incident commander", "Precinct commander",
-            "Squad leader", "Police officer", "Survivor"};
-    public static final String[] IDS = {"god", "president", "military", "incident", "precinct", "squad", "officer", "survivor"};
+            "Squad leader", "Police officer", "Survivor", "Base commander"};
+    public static final String[] IDS = {"god", "president", "military", "incident", "precinct", "squad", "officer", "survivor", "base"};
     public static final String[] DESC = {
             "Every tool: paint zombies, place forces, strike, order anyone, decide everything.",
             "The nation's decisions (alert level, martial law, mobilisation, curfews, quarantines, evacuations, strikes, bridges) and every formation.",
@@ -22,7 +22,8 @@ public final class Roles extends Module {
             "One police station: send its squads out and move them. Everyone else follows their own orders.",
             "One squad: tell it where to go; it fights by itself.",
             "One police officer, with your patrol following you. Move with the stick; you shoot by yourself.",
-            "One person in it all. Move with the stick; you shoot by yourself when armed."};
+            "One person in it all. Move with the stick; you shoot by yourself when armed.",
+            "One base and the people in it. Build its defences, send out scavengers, take in survivors and hold it wave after wave."};
 
     public int role = GOD;
     /** Pass-and-play: up to four players share the game, each in a role; role/target above are the one playing now. */

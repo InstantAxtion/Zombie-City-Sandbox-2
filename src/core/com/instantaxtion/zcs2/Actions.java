@@ -14,7 +14,7 @@ public final class Actions {
             WATCH = 25, ADD_PLAYER = 26, SWITCH_PLAYER = 27, GENERAL = 28, PRECINCT_CORDON = 29, PRECINCT_EVAC = 30,
             DEFENCE = 31, BUILD = 32, VEH_ORDER = 33, DRIVE = 34, POSSESS = 35, STANCE = 36, SQ_ORDER = 37, MOUNT = 38,
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
-            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52;
+            ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52, BASE = 53;
 
     public static Object exec(World w, int kind, float[] f, int[] i, String s) {
         w.director.record(kind, f, i, s);
@@ -260,6 +260,7 @@ public final class Actions {
             }
             case ADMIT: w.services.setAdmitBitten(i[0], i[1] != 0, true); return null;
             case CORRIDOR: return w.services.openCorridor(i[0], true);
+            case BASE: return i.length > 0 ? w.base.act(i[0], f, i) : Boolean.FALSE;
             default:
                 return null;
         }
@@ -523,6 +524,16 @@ public final class Actions {
 
     public static boolean survival(World w, int op) {
         return survival(w, op, 0, 0);
+    }
+
+    /** Hold the base: one of the commander's verbs (Base.OP_*), with its argument (an item, a team's size) at a place. */
+    public static Object base(World w, int op, int arg, float x, float y) {
+        return exec(w, BASE, new float[]{x, y}, new int[]{op, arg}, null);
+    }
+
+    public static boolean base(World w, int op) {
+        Object r = base(w, op, 0, 0, 0);
+        return r instanceof Boolean ? (Boolean) r : r instanceof Integer && (Integer) r > 0;
     }
 
     public static void generalCommands(World w, boolean on) {
