@@ -192,6 +192,7 @@ public final class Content {
         }
         // the hold-the-base starts are made in code (kept out of the fingerprint: they change nothing a save holds)
         Base.addScenarios(c);
+        Ops.addScenarios(c);
         return c;
     }
 

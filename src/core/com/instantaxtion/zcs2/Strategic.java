@@ -293,7 +293,7 @@ public final class Strategic {
         w.sec.zIn[s] -= count;
         Horde h = new Horde();
         h.id = nextHorde++;
-        h.count = count;
+        h.count = w.ops.has(Ops.M_DOUBLE) ? count * 2 : count; // (double hordes: Ops)
         h.x = w.sec.cx(s);
         h.y = w.sec.cy(s);
         h.target = -1;

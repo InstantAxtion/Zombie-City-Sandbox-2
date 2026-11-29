@@ -4402,6 +4402,7 @@ public final class Tests {
         ServicesTests.define();
         VehicleTests.define();
         BaseTests.define();
+        OpsTests.define();
         UiTests.define();
         ScrollTests.define();
         GuideTests.define();

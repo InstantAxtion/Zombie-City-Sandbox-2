@@ -16,6 +16,11 @@ public final class Actions {
             POSTURE = 39, RULE = 40, CLEAR = 41, TEMPLATE = 42, MASS = 43, SURV = 44, SEND = 45, MESSAGE = 46,
             ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52,
             UNDO = 53, DECIDE = 54, STAKES = 55, BASE = 56;
+    /**
+     * Ops (scenarios, modifiers, side missions): i = {Ops.OP_*, argument}. Kinds 80-89 are this block's (another
+     * block is appended after BASE from 57): keep them where they are.
+     */
+    public static final int OPS = 80;
 
     /** How many of the player's last actions can be taken back. */
     public static final int UNDO_MAX = 8;
@@ -107,7 +112,7 @@ public final class Actions {
 
     /** Takes back the player's last action (one that can be). Returns its name, or null when there's nothing to undo. */
     public static String undo(World w) {
-        if (w.undo.isEmpty()) return null;
+        if (w.undo.isEmpty() || w.ops.has(Ops.M_ONELIFE)) return null;
         Undo u = w.undo.remove(w.undo.size() - 1);
         exec(w, UNDO, u.f, u.i, null);
         return u.label;
@@ -115,7 +120,7 @@ public final class Actions {
 
     /** The name of what Undo would take back now, or null. */
     public static String undoLabel(World w) {
-        return w.undo.isEmpty() ? null : w.undo.get(w.undo.size() - 1).label;
+        return w.undo.isEmpty() || w.ops.has(Ops.M_ONELIFE) ? null : w.undo.get(w.undo.size() - 1).label;
     }
 
     /** Carries out an undo from its own data alone (so a replay does exactly the same). */
@@ -204,8 +209,12 @@ public final class Actions {
         float[] f = e.f;
         int[] i = e.i;
         // with stakes, an order pays for itself first, and is refused if it can't (the refusal replays the same)
+        if (w.ops.enabled && w.ops.refuses(e.kind)) return refusedResult(e.kind);
         if (w.stakes.on && !w.stakes.pay(e)) return refusedResult(e.kind);
         switch (e.kind) {
+            case OPS:
+                w.enableOps();
+                return w.ops.act(i.length > 0 ? i[0] : -1, i.length > 1 ? i[1] : 0);
             case STAKES: w.stakes.enable(i.length > 0 ? i[0] : Stakes.NORMAL); return null;
             case DECIDE: return i.length >= 2 ? w.stakes.decide(i[0], i[1], false) : Boolean.FALSE;
             case PAINT: return Tools.paintZombies(w, f[0], f[1], i[0], f[2], i[1]);
@@ -754,6 +763,11 @@ public final class Actions {
     /** Answers the open decision card with choice opt. */
     public static boolean decide(World w, int card, int opt) {
         return Boolean.TRUE.equals(exec(w, DECIDE, null, new int[]{card, opt}, null));
+    }
+
+    /** Ops: one of its verbs (Ops.OP_MODS with a mask, OP_MISSIONS on or off, OP_DROP a mission's id). */
+    public static boolean ops(World w, int op, int arg) {
+        return Boolean.TRUE.equals(exec(w, OPS, null, new int[]{op, arg}, null));
     }
 
     public static void watch(World w) {
