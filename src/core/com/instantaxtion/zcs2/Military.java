@@ -256,12 +256,25 @@ public final class Military {
 
     /** An air strike on (x, y). Returns false if none can fly. */
     public boolean callStrike(float x, float y, boolean byPlayer) {
-        if (byPlayer && strikesLeft == 0) return false;
+        strikeWhyNot = null;
+        if (byPlayer && strikesLeft == 0) {
+            strikeWhyNot = "No air strikes left";
+            return false;
+        }
+        int v = w.veh.strike(x, y);
+        if (v < 0) {
+            strikeWhyNot = "No strike jets in this game";
+            return false;
+        }
         if (byPlayer && strikesLeft > 0) strikesLeft--;
-        w.veh.strike(x, y);
-        w.news.radio("Air strike called" + (byPlayer ? "" : " on a mass of the dead") + ". Clear the area!", x, y, News.COMMAND);
+        strikeEta = w.veh.strikeEta(v);
+        w.news.radio("Air strike called" + (byPlayer ? "" : " on a mass of the dead") + ". Jet on its way, " + Math.round(strikeEta) + " s. Clear the area!", x, y, News.COMMAND);
         return true;
     }
+
+    /** After callStrike: why it couldn't (null if it could), and the jet's time to the target (game seconds). */
+    public String strikeWhyNot;
+    public float strikeEta;
 
     /** Tanks have no squad: they go to the biggest fight and stay until a bigger one needs them. */
     private void retaskArmour() {

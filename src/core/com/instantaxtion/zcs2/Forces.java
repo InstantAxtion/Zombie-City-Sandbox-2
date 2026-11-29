@@ -186,6 +186,8 @@ public final class Forces extends Module {
                 vy = w.r.roads.ny[n];
             }
             int v = w.veh.add(t.vehicle, vx, vy, 0, f.id);
+            // (a national map: a formation's trucks stand in its vehicle park, in a column at the kerb)
+            if (faction == Ents.SOLDIER && w.rule("armyPark", 0) > 0) w.veh.stage(v);
             s.vehicle = v;
             w.veh.squad[v] = s.id;
         }
@@ -229,6 +231,23 @@ public final class Forces extends Module {
         s.alive = false;
         w.disp.squadGone(s);
         freeSquads.add(s.id);
+    }
+
+    /**
+     * (A national map) army trucks left standing empty away from their vehicle park while their squad fights on foot
+     * (it got out under fire, or the dead stopped the truck short): back to the park once the street is quiet.
+     */
+    private void backToPark() {
+        Vehicles v = w.veh;
+        for (int i = 0; i < v.top; i++) {
+            if (v.state[i] != Vehicles.V_ARRIVED || v.crewN[i] > 0 || v.squad[i] < 0 || !v.parkTruck(i) || v.mobbed(i)) continue;
+            float dx = v.x[i] - v.homeX[i], dy = v.y[i] - v.homeY[i];
+            if (dx * dx + dy * dy < 300 * 300) continue;
+            Squads.Squad s = w.sq.get(v.squad[i]);
+            if (!s.alive || s.vehicle != i || s.mode != Squads.M_FOOT) continue;
+            if (w.sp.zombiesNear(w.e, v.x[i], v.y[i], 80, 1) > 0) continue;
+            v.goHome(i);
+        }
     }
 
     /** A dead squad's slot, to be reused (keeps the list from growing over weeks). */
@@ -330,7 +349,7 @@ public final class Forces extends Module {
     /** Along the railway at train speed; at the end, on by road. A cut line (a blown bridge) puts them off early. */
     private void rail(Formation f, float dt) {
         RoadGraph g = w.r.rails;
-        float budget = w.rule("trainSpeed", 90) * dt;
+        float budget = w.streetCap(w.rule("trainSpeed", 90), f.hq.x, f.hq.y, false) * dt;
         boolean cut = false;
         while (budget > 0 && f.route != null && f.ri < f.route.length - 1) {
             int nn = f.route[f.ri + 1];
@@ -380,7 +399,7 @@ public final class Forces extends Module {
         float speed = w.rule("formationSpeed", f.t.speed), tactical = w.rule("formationTactical", 0);
         // (a national map: with the dead about, across country at a fighting pace, not a road march)
         if (tactical > 0 && contact(f)) speed = Math.min(speed, tactical);
-        float budget = speed * dt * (w.weather.zombieSpeed() < 1 ? 0.85f : 1);
+        float budget = w.streetCap(speed, f.hq.x, f.hq.y, false) * dt * (w.weather.zombieSpeed() < 1 ? 0.85f : 1);
         while (budget > 0 && f.route != null && f.ri < f.route.length - 1) {
             int nn = f.route[f.ri + 1];
             int e = g.edgeBetween(f.route[f.ri], nn);
@@ -460,6 +479,7 @@ public final class Forces extends Module {
             }
             if (near) standDown(s);
         }
+        if (w.rule("armyPark", 0) > 0) backToPark();
         for (Formation f : formations) {
             if (!f.alive) continue;
             if (f.state == MOVING) move(f, dt);
@@ -468,6 +488,14 @@ public final class Forces extends Module {
                 if (f.strength() == 0) {
                     f.alive = false;
                     w.news.headline(f.name + " has been destroyed", f.hq.x, f.hq.y);
+                    continue;
+                }
+                // (a national map: a broken formation with nobody out is withdrawn to refit, out of the country's
+                // count, so the army can raise a fresh one in its place: a war whose formations had all broken stood
+                // at the cap with a dozen units of a handful of men each, and the dead held their towns to the end)
+                if (f.state == BROKEN && f.deployed == 0 && f.outside && w.rule("brokenWithdraw", 0) > 0) {
+                    f.alive = false;
+                    w.news.count("withdrawn", "The " + f.name + " is withdrawn to refit|%d more broken unit{s} withdrawn to refit", 1, f.hq.x, f.hq.y);
                     continue;
                 }
                 if (f.state != BROKEN && !travelling(f)) {
@@ -1070,7 +1098,8 @@ public final class Forces extends Module {
     /** A fire mission ordered by the player: the nearest battery in range shells (x, y). False if none can. */
     public boolean fireMission(float x, float y) {
         Formation best = null;
-        float bd = 7000 * 7000;
+        float range = w.reach(7000); // (a national map: reachScale times, guns placed to cover a country)
+        float bd = range * range;
         for (Formation f : formations) {
             if (!f.alive || f.t.guns <= 0 || f.state == MOVING) continue;
             float dx = f.hq.x - x, dy = f.hq.y - y, d = dx * dx + dy * dy;
