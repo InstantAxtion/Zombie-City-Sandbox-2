@@ -3994,6 +3994,7 @@ public final class Tests {
         lifeTests();
         ServicesTests.define();
         GuideTests.define();
+        ReleaseTests.define();
     }
 
     // ------------------------------------------------------------------ active-area paging (docs/SCALE_PLAN.md P2)

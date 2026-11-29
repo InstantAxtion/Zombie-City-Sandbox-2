@@ -15,7 +15,9 @@ jobs:
           sudo apt-get install -y aapt dalvik-exchange zipalign apksigner android-sdk-platform-23
       - name: Test
         run: ./test.sh
-      - name: Build
+      - name: Fetch the API 34 platform (build.sh falls back to android-23 without it)
+        run: tools/fetch-platform.sh || echo "Couldn't fetch it: building against android-23"
+      - name: Build (signed with the debug key: the release key never leaves the maintainer's machine)
         run: ./build.sh
       - uses: actions/upload-artifact@v4
         with:

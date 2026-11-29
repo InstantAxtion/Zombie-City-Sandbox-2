@@ -10,8 +10,9 @@ and building is there, made as the camera or the simulation comes close. Start a
 part of it respond, or take a place in the response at any level, from the President down to one police officer, or
 try to live through it as one person.
 
-**Download:** [`release/ZombieCitySandbox2.apk`](release/ZombieCitySandbox2.apk) (Android 5.0 and newer, about
-700 KB: every picture and sound is made by code). It installs alongside the first game.
+**Download:** [`release/ZombieCitySandbox2.apk`](release/ZombieCitySandbox2.apk) (Android 5.0 and newer, targets
+Android 16, about 1.2 MB: every picture and sound is made by code). It installs alongside the first game. What
+changed in each version: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## What's in it
 
@@ -134,7 +135,9 @@ try to live through it as one person.
   aftermath, the strategic map) and cross-fades between them.
 - **Settings for everyone.** Mono sound, captions for important sounds (with an arrow to where they came from),
   vibration on blasts and bites, screen shake, effects level, a 30 fps battery saver, place and unit name tags,
-  and a colour-blind-safe palette for the dead, the living, police and army.
+  and a colour-blind-safe palette for the dead, the living, police and army. On a phone that can't keep up, the
+  game lowers its own detail a step at a time (effects, then 3D buildings and people in detail) when frames stay
+  under 20 a second; Settings, Auto detail turns that off.
 
 ## Controls
 
@@ -187,7 +190,7 @@ preset's country, capital, central station, suburbs, towns, ferries, landmarks a
 `build.sh` needs the Android command-line tools: on Ubuntu or Debian,
 `sudo apt-get install aapt dalvik-exchange zipalign apksigner android-sdk-platform-23`.
 The tests and `play.sh` only need Java 8 or newer. CI (`.github/workflows/build-apk.yml`) runs the tests and
-builds the APK on every push.
+builds the APK on every push (signed with the debug key). See "Building a release" below for the release build.
 
 Headless tools (run from the repository root, with `build/test` on the classpath): `SurvivalBot [seeds] [size] [days]`
 (a scripted survivor against an idle one: how often each reaches safety), `Probe` (an outbreak of any
@@ -215,6 +218,62 @@ The game draws with Android's Canvas by default. Settings has "Renderer (next st
 2.0, experimental) takes effect when the app next starts. On its first frame the GPU renderer draws a test pattern
 and reads it back; if that fails, or GL reports an error in the first frames, it switches to Canvas for good and
 says so. The GPU renderer has only been compiled, not yet run on a real phone.
+
+## Building a release
+
+**The version** is kept in one place, `Texts.VERSION` in `src/core/com/instantaxtion/zcs2/Texts.java`. `build.sh`
+reads it and writes `versionName` (1.4) and `versionCode` (major x 100 + minor x 10 + patch: 140) into the APK; the
+manifest has neither. For a new version: change `Texts.VERSION`, put its notes at the top of `Texts.NOTES` and
+[`CHANGELOG.md`](CHANGELOG.md) (a test checks the three agree), and build.
+
+**The platform.** The app targets Android 16 (`targetSdkVersion` 36) and runs from Android 5.0 (`minSdkVersion` 21).
+It compiles against API 34: `tools/fetch-platform.sh` downloads that platform's `android.jar` from Google's SDK
+repository (checked against its SHA-1 and SHA-256) into `sdk/`, which isn't committed, and `build.sh` uses it from
+then on. Debian's `aapt` can't read the API 35 and newer jars (they store their resource table in a newer form), so
+34 is the newest this toolchain can compile against; that doesn't hold the app back, since the target is what
+decides how Android treats it. Without the download `build.sh` falls back to the `android-23` package and leaves out
+the manifest's newer attributes (the round icon for Android 7.1, Android 12's backup rules, Android 13's back
+callback opt-in, the game category and the resize flags); that APK still installs and runs everywhere. To compile
+against API 35 or newer you would need Google's own build tools (`aapt2` and `d8` from build-tools 35+) in place of
+the Debian packages. The source calls newer Android only by reflection (`Compat.java`), so it compiles against 23
+or 34 alike.
+
+**Signing.** `build.sh` signs with the release key if it finds one, and otherwise with the debug key in
+`keystore/debug.keystore` (committed on purpose, so CI and test builds work; it says so loudly). Make the release
+key once:
+
+```
+tools/make-release-key.sh     # writes ~/.config/zcs2/release.jks and release.properties (its random password)
+RELEASE=1 ./build.sh          # RELEASE=1: fail rather than fall back to the debug key
+```
+
+`build.sh` looks for the key's properties file in `$RELEASE_PROPS`, then `keystore/release.properties`, then
+`~/.config/zcs2/release.properties`. Keystores and properties files are in `.gitignore`: never commit them, never
+paste the password anywhere. **Keep the key safe and backed up**: copy both files (`release.jks` and
+`release.properties`) to two safe places off the build machine (a password manager, an encrypted drive). Every
+update must be signed with the same key: Android won't install an update signed with another one over the
+installed app, and Google Play won't accept it, so a lost key means the app can never be updated under its name
+again, and a leaked one lets someone else sign "updates". If you publish on Google Play, enrol in Play App Signing:
+Play then keeps the key that signs what users download, and the key above becomes your upload key, which Play can
+replace if it's lost. An APK signed with the release key can't be installed over one signed with the debug key (or
+the other way round): uninstall the old one first (Android's backup, if it is on, keeps the saves).
+
+**The store.** [`store/`](store) holds what a store listing needs: `icon-512.png`, `feature-graphic-1024x500.png`,
+phone screenshots at 1080 x 2400 (`screenshots/`), `short-description.txt` (80 characters), `full-description.txt`
+and `privacy-policy.md` (no data collected, no network: the app has no Internet permission). The icons and the
+feature graphic are drawn by `tools/IconGen.java` (`javac -d build/icongen tools/IconGen.java && java -cp
+build/icongen IconGen`), the screenshots are picked from `UiShot dir 1080 2400 2.75` (a phone in portrait) and its `survival` mode.
+
+**On the phone.** The app keeps itself full screen and dark from the first frame (a launch screen of the icon on
+the game's night colour; Android 12 and newer show the adaptive icon), out of a camera cutout, in any orientation
+without restarting. It saves when paused; if Android closes it with a game open (or it is swiped away), the next
+start asks "Continue your game?". When Android is short of memory the game drops its street chunks and painted
+pictures (made again as needed). A crash is written to the app's files and offered next time, to read, copy or share
+(nothing is sent by the app). A full phone doesn't spoil a save: the new one is written beside the old and only then
+put in its place, and the game says the storage is full. Phones with less than 240 MB of heap start on the State
+map. Saves and settings are in Android's backup (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`).
+
+## When something goes wrong
 
 If something goes wrong in a frame the game doesn't close: it saves (unless the world was in the middle of a step),
 says what happened and offers the menu. A save that can't be read is renamed to `.bad` and no longer offered.

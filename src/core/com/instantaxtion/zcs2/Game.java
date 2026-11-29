@@ -5075,7 +5075,7 @@ public final class Game {
         }
     }
 
-    private void setting(String k) {
+    void setting(String k) {
         Settings s = settings;
         switch (k) {
             case "sound": s.sound = (s.sound + 20) % 120; break;

@@ -540,7 +540,12 @@ rendered once at start on a background thread (about 10 MB); until a buffer is r
 the desktop `AudioDump` writes it all, and a captured game, to WAV files.
 
 The simulation steps inside the frame within a 28 ms budget; when a fast-forward speed is more than the phone can
-do, the rest is dropped rather than queued, and the speed button shows the rate actually reached.
+do, the rest is dropped rather than queued, and the speed button shows the rate actually reached. When the frames
+themselves stay slow (`FrameWatch`: a smoothed frame time over 50 ms for 8 seconds, after the first frames of a game),
+the detail comes down a step at a time and the player is told: effects low, then flat buildings and at most 40,000
+people in detail, then 20,000. The steps are never saved and Settings' Auto detail turns them off. Android's
+`onTrimMemory` drops the street chunks and painted pictures (`Game.trimMemory`), and at a critical level asks for the
+second step too.
 
 ## At real scale
 
