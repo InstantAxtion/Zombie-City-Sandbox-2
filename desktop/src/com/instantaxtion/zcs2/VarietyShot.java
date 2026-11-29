@@ -45,6 +45,9 @@ public final class VarietyShot {
         for (Region.Settlement s : n.settlements)
             if (s.kind == Region.S_TOWN && s.residents < 12000 && (small == null || s.residents > small.residents)) small = s;
         if (small == null) small = town;
+        Region.Settlement five = small;
+        for (Region.Settlement s : n.settlements)
+            if (s.kind == Region.S_TOWN && Math.abs(s.residents - 5000) < Math.abs(five.residents - 5000)) five = s;
         // a suburb of the capital: the suburb sector nearest a point 70% of the way out
         int sub = -1;
         float bd = Float.MAX_VALUE;
@@ -75,6 +78,7 @@ public final class VarietyShot {
                 {"town_street", 0.4f, town.cx * 16f, town.cy * 16f},
                 {"small_town", 0.08f, small.cx * 16f, small.cy * 16f},
                 {"small_street", 0.35f, small.cx * 16f, small.cy * 16f},
+                {"five_town", 0.1f, five.cx * 16f, five.cy * 16f},
         };
         java.util.List<Object[]> all = new java.util.ArrayList<Object[]>(java.util.Arrays.asList(views));
         if (!n.ferries.isEmpty()) {

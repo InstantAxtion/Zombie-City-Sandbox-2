@@ -1521,7 +1521,19 @@ public final class NationGen {
         }
     }
 
+    private boolean[] hasCore; // per settlement: it has built sectors that aren't fringe
+
+    /** A fringe sector of a small town that has a core of other districts (its fringe gets no streets of its own). */
+    private boolean outerFringe(int s) {
+        if (!n.built(s) || n.district[s] != Nation.D_RURAL || reserved[s] != 0) return false; // (a facility's block keeps its streets)
+        int set = n.secSettlement[s];
+        return set >= 0 && hasCore[set] && smallPlace(set);
+    }
+
     private void lattice() {
+        hasCore = new boolean[n.settlements.size()];
+        for (int s = 0; s < SW * SW; s++)
+            if (n.built(s) && n.district[s] != Nation.D_RURAL && n.secSettlement[s] >= 0) hasCore[n.secSettlement[s]] = true;
         lat = new RoadGraph.LongIntMap(1 << 18);
         lat0 = roads.nodeCount;
         organicPlan();
@@ -1534,15 +1546,22 @@ public final class NationGen {
             boolean up = sy > 0 && n.built(s - SW), left = sx > 0 && n.built(s - 1);
             boolean down = sy < SW - 1 && n.built(s + SW), right = sx < SW - 1 && n.built(s + 1);
             // a curving sector on the town's edge: its streets stop short of it, by a ragged distance
-            raggedSec = n.organic[s] != Nation.O_GRID && n.organic[s] != Nation.O_PARK && !(up && left && down && right) ? s : -1;
+            boolean small = smallPlace(set);
+            raggedSec = !small && n.organic[s] != Nation.O_GRID && n.organic[s] != Nation.O_PARK && !(up && left && down && right) ? s : -1;
             raggedSides = (up ? 0 : 1) | (left ? 0 : 2) | (down ? 0 : 4) | (right ? 0 : 8);
             int k0 = candN;
+            if (small && outerFringe(s)) {
+                // a small town's fringe: no streets of its own; its houses face the road round the town's edge
+                if (up && !outerFringe(s - SW)) hLine(X0, Y0, n.lines[s - SW] & 7, set, true, 0);
+                if (left && !outerFringe(s - 1)) vLine(X0, Y0, (n.lines[s - 1] >> 3) & 7, set, true, 0);
+                continue;
+            }
             hLine(X0, Y0, mv | (up ? n.lines[s - SW] & 7 : 0), set, true, edgeDrop(s, up ? s - SW : -1, Y0, 0));
             vLine(X0, Y0, mh | (left ? (n.lines[s - 1] >> 3) & 7 : 0), set, true, edgeDrop(s, left ? s - 1 : -1, X0, 1));
             if (!down) hLine(X0, Y0 + Nation.SECT, mv, set, true, edgeDrop(s, -1, Y0 + Nation.SECT, 2));
             if (!right) vLine(X0 + Nation.SECT, Y0, mh, set, true, edgeDrop(s, -1, X0 + Nation.SECT, 3));
             int st = n.organic[s];
-            float ends = st == Nation.O_SUBURB ? 0.3f : st == Nation.O_FRINGE ? 0.4f : st == Nation.O_OLD ? 0.12f : 0;
+            float ends = small ? 0 : st == Nation.O_SUBURB ? 0.3f : st == Nation.O_FRINGE ? 0.4f : st == Nation.O_OLD ? 0.12f : 0;
             if (loopSide[s] != 0) mh = mv = 0; // (the loop instead)
             for (int i = 0; i < 3; i++) {
                 if ((mh >> i & 1) != 0) hLine(X0, Y0 + Nation.STREET * (i + 1), mv, set, false, ends <= 0 ? 0 : endDrop(s, i, ends));
@@ -1603,6 +1622,8 @@ public final class NationGen {
      */
     private int edgeDrop(int s, int t, int line, int side) {
         if (line % Nation.ARTERIAL == 0) return 0;
+        // a small town is laid out whole: a road round every block of sectors and round its edge, no street ending in the fields
+        if (smallPlace(n.secSettlement[s]) && (t < 0 || smallPlace(n.secSettlement[t]))) return 0;
         int a = n.organic[s], b = t >= 0 ? n.organic[t] : -1;
         if (a == Nation.O_GRID || b == Nation.O_GRID) return 0;
         if (loopOn(s, side) || t >= 0 && loopOn(t, (side + 2) % 4)) return 0;
@@ -1616,6 +1637,13 @@ public final class NationGen {
         else if (a == Nation.O_SUBURB && b == Nation.O_SUBURB && streetsRunNS(s) == streetsRunNS(t)) p = parallel ? 0.8f : 0; // (the distributors across the streets stay)
         else p = 0.55f;
         return Rng.unit(seed ^ 0xED6EL, (long) s * 4 + side, line) < p ? 1 : 0;
+    }
+
+    /** A village or a town of under 15,000: laid out as a whole (a main street, side streets, a tidy edge). */
+    private boolean smallPlace(int set) {
+        if (set < 0) return false;
+        Region.Settlement st = n.settlements.get(set);
+        return st.kind == Region.S_VILLAGE || st.kind == Region.S_TOWN && st.residents < 15000;
     }
 
     /** For a minor street (index i of sector s): 4 drops its first piece, 8 its last (a cul-de-sac). */
