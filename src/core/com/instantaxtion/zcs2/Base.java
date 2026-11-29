@@ -47,8 +47,8 @@ public final class Base extends Module {
     static final int[] SITE_SUPPLIES = {280, 240, 320, 230, 280, 250, 250};
     static final int[] SITE_PEOPLE = {6, 3, 5, 4, 6, 2, 4};
     /** Who holds it at the start: unit*count, by squad. */
-    static final String[][] SITE_FORCE = {{"guard*3", "patrol*2"}, {"rifleman*3", "gunner*1"}, {"guard*4"}, {"patrol*4", "marksman*1"},
-            {"guard*3", "patrol*2"}, {"guard*4", "patrol*1"}, {"guard*3", "rifleman*1"}};
+    static final String[][] SITE_FORCE = {{"guard*3", "patrol*2"}, {"rifleman*3", "gunner*1"}, {"guard*4"}, {"patrol*3", "marksman*1"},
+            {"guard*2", "patrol*2"}, {"guard*4", "patrol*1"}, {"guard*3", "rifleman*1"}};
     static final String[] SITE_WHO = {"survivors and police", "soldiers", "armed survivors", "police officers", "survivors and police",
             "guards", "survivors and a soldier"};
 
@@ -360,8 +360,8 @@ public final class Base extends Module {
 
     /** The kind of the k-th of wave n's dead: walkers at first, then runners, dogs, brutes, the armoured and giants. */
     Content.ZType typeFor(int n, int k, int size, boolean night) {
-        int giants = n >= 6 ? 1 + (n - 6) / 2 : 0;
-        int brutes = n >= 3 ? (n - 1) / 2 + (night ? 1 : 0) : 0;
+        int giants = n >= 5 ? 1 + (n - 5) / 2 : 0;
+        int brutes = n >= 3 ? n - 1 + (night ? 2 : 0) : 0;
         int dogs = n >= 3 ? 3 + n / 2 : 0;
         String id;
         if (k < giants) id = "giant";
