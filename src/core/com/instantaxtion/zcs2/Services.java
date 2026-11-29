@@ -1229,6 +1229,8 @@ public final class Services extends Module {
                 boolean stopped = vh.state[v] == Vehicles.V_ARRIVED || vh.arrived(v);
                 // (on a national map the people walk up to 150 m to it: its place at the kerb can be that far)
                 boolean there = stopped && dist(vh.x[v], vh.y[v], r.x, r.y) < (w.national ? 600 : 320);
+                // (a minute on and held up short of the street: the people come out to it where it stands)
+                if (stopped && !there && vh.rulesOn && r.t > 60 && dist(vh.x[v], vh.y[v], r.x, r.y) < 1600) there = true;
                 if (!there && (w.national || vh.rulesOn) && vh.state[v] == Vehicles.V_ARRIVED) {
                     // stopped short (it gave up in a jam, or pulled over): on to the door again, unless that is as near
                     // as the roads go (then the people walk to it)
