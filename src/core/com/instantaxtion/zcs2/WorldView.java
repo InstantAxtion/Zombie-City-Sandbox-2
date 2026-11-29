@@ -1414,6 +1414,8 @@ public final class WorldView {
         }
         float ol = Math.max(1, 0.8f * dp);
         float nx = -fy, ny = fx;
+        // the finer touches (feet, outlines on the arms, kit) only where they show
+        boolean fine = r >= 5.5f;
         // walking: the stride from how fast they move
         float sp = (float) Math.sqrt(e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i]);
         float stride = Math.min(1, sp / 40f) * r * 0.55f;
@@ -1424,7 +1426,7 @@ public final class WorldView {
         g.color(0x40000000);
         g.fillCircle(sx + r * 0.35f, sy + r * 0.45f, r * 1.2f);
         // feet, striding
-        if (stride > 0.05f * r || dead) {
+        if (fine && (stride > 0.05f * r || dead)) {
             float s = dead ? r * 0.35f * ph : stride * ph;
             g.color(MapPainter.shade(legs, 0.6f));
             g.fillCircle(sx + nx * r * 0.42f + fx * s, sy + ny * r * 0.42f + fy * s, r * 0.36f);
@@ -1437,10 +1439,12 @@ public final class WorldView {
             float bite = e.target[i] >= 0 && sp < 8 ? Math.max(0, (float) Math.sin(time * 11 + i)) * r * 0.5f : 0;
             float la = r * (1.5f + 0.2f * ph) + bite, lb = r * (1.3f - 0.2f * ph) + bite;
             float ax = sx + nx * r * 0.7f, ay = sy + ny * r * 0.7f, bx = sx - nx * r * 0.7f, by = sy - ny * r * 0.7f;
-            g.color(DEAD_RIM);
-            g.line(ax, ay, ax + fx * la, ay + fy * la, aw + ol);
-            g.line(bx, by, bx + fx * lb, by + fy * lb, aw + ol);
-            g.color(MapPainter.shade(body, 0.85f));
+            if (fine) {
+                g.color(DEAD_RIM);
+                g.line(ax, ay, ax + fx * la, ay + fy * la, aw + ol);
+                g.line(bx, by, bx + fx * lb, by + fy * lb, aw + ol);
+            }
+            g.color(fine ? MapPainter.shade(body, 0.85f) : DEAD_RIM);
             g.line(ax, ay, ax + fx * la, ay + fy * la, aw * 0.7f);
             g.line(bx, by, bx + fx * lb, by + fy * lb, aw * 0.7f);
             sx += fx * bite * 0.4f;
@@ -1450,15 +1454,17 @@ public final class WorldView {
             float kick = e.aimT[i] > 0 && e.target[i] >= 0 ? -r * 0.25f * Math.max(0, (float) Math.sin(time * 30 + i)) : 0;
             float gx0 = sx + fx * (r * 0.4f + kick) - nx * r * 0.25f, gy0 = sy + fy * (r * 0.4f + kick) - ny * r * 0.25f;
             float glen = outfit == O_SOLDIER ? r * 2.3f : r * 1.8f;
-            g.color(LIVING_LINE);
-            g.line(sx + nx * r * 0.8f, sy + ny * r * 0.8f, gx0 + fx * r * 0.9f, gy0 + fy * r * 0.9f, aw + ol);
-            g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw + ol);
+            if (fine) {
+                g.color(LIVING_LINE);
+                g.line(sx + nx * r * 0.8f, sy + ny * r * 0.8f, gx0 + fx * r * 0.9f, gy0 + fy * r * 0.9f, aw + ol);
+                g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw + ol);
+            }
             g.color(0xFF141414);
             g.line(gx0 - fx * r * 0.2f, gy0 - fy * r * 0.2f, gx0 + fx * glen, gy0 + fy * glen, Math.max(1.2f, r * 0.34f));
             g.color(body);
             g.line(sx + nx * r * 0.8f, sy + ny * r * 0.8f, gx0 + fx * r * 0.9f, gy0 + fy * r * 0.9f, aw * 0.7f);
             g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw * 0.7f);
-        } else if (stride > 0.05f * r) {
+        } else if (fine && stride > 0.05f * r) {
             // arms swinging against the stride
             float s = -stride * ph * 0.8f;
             g.color(MapPainter.shade(body, 0.8f));
@@ -1468,13 +1474,17 @@ public final class WorldView {
         // the shoulders: a broad oval across the way they face
         float sw = r * 0.95f, th = r * 1.25f;
         g.color(dead ? DEAD_RIM : LIVING_LINE);
-        g.line(sx + nx * sw, sy + ny * sw, sx - nx * sw, sy - ny * sw, th + ol * 2);
+        if (fine) g.line(sx + nx * sw, sy + ny * sw, sx - nx * sw, sy - ny * sw, th + ol * 2);
+        else g.fillCircle(sx, sy, r * 1.15f + ol);
         g.color(body);
-        g.line(sx + nx * sw, sy + ny * sw, sx - nx * sw, sy - ny * sw, th);
-        g.fillCircle(sx + nx * sw, sy + ny * sw, th * 0.5f);
-        g.fillCircle(sx - nx * sw, sy - ny * sw, th * 0.5f);
+        if (fine) g.line(sx + nx * sw, sy + ny * sw, sx - nx * sw, sy - ny * sw, th);
+        else g.fillCircle(sx, sy, r * 1.15f);
+        if (fine) {
+            g.fillCircle(sx + nx * sw, sy + ny * sw, th * 0.5f);
+            g.fillCircle(sx - nx * sw, sy - ny * sw, th * 0.5f);
+        }
         // kit on the back and chest by who they are
-        switch (outfit) {
+        if (fine) switch (outfit) {
             case O_SOLDIER:
                 g.color(MapPainter.shade(body, 0.7f));
                 g.fillCircle(sx - fx * r * 0.45f, sy - fy * r * 0.45f, r * 0.5f);
@@ -1513,8 +1523,10 @@ public final class WorldView {
             hx += nx * r * 0.25f;
             hy += ny * r * 0.25f;
         }
-        g.color(dead ? DEAD_RIM : LIVING_LINE);
-        g.fillCircle(hx, hy, r * 0.62f + ol * 0.7f);
+        if (fine) {
+            g.color(dead ? DEAD_RIM : LIVING_LINE);
+            g.fillCircle(hx, hy, r * 0.62f + ol * 0.7f);
+        }
         g.color(head);
         g.fillCircle(hx, hy, r * 0.62f);
         switch (outfit) {
@@ -1744,7 +1756,7 @@ public final class WorldView {
             // never smaller than a few dp: a car reads as a car
             float k = Math.max(z, 9 * dp / Math.max(10, t.length));
             float L = t.length * k * lf, W = t.width * k * wf;
-            boolean detail = L >= 18;
+            boolean detail = L >= 30;
             float lift = inAir ? v.alt[i] * 26 * k : 0;
             if (inAir || detail) {
                 // the shadow: on the ground under it, or offset by an aircraft's height

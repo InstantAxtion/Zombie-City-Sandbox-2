@@ -98,6 +98,8 @@ public final class ArtShot {
         step(w, ox, oy, 30);
         shot(w, view, ox, oy, 1.4f, out, pre + "night_close");
         shot(w, view, ox, oy, 0.6f, out, pre + "night_mid");
+        w.weather.state = Weather.RAIN;
+        shot(w, view, ox, oy, 1.4f, out, pre + "night_rain");
         w.shutdown();
     }
 
@@ -213,14 +215,15 @@ public final class ArtShot {
         for (int pass = 0; pass < 2; pass++) {
             float[] times = new float[150];
             for (int k = 0; k < times.length; k++) {
-                long t0 = System.nanoTime();
+                java.lang.management.ThreadMXBean mx = java.lang.management.ManagementFactory.getThreadMXBean();
+                long t0 = mx.getCurrentThreadCpuTime();
                 view.draw(g, cam, 0.016f);
-                times[k] = (System.nanoTime() - t0) / 1e6f;
+                times[k] = (mx.getCurrentThreadCpuTime() - t0) / 1e6f;
             }
             java.util.Arrays.sort(times);
             float sum = 0;
             for (float t : times) sum += t;
-            System.out.printf("pass %d: mean %.2f ms, median %.2f ms, p90 %.2f ms%n", pass, sum / times.length, times[times.length / 2], times[times.length * 9 / 10]);
+            System.out.printf("pass %d (thread cpu): mean %.2f ms, median %.2f ms, p90 %.2f ms%n", pass, sum / times.length, times[times.length / 2], times[times.length * 9 / 10]);
         }
         ImageIO.write(img, "png", new File("build/perf.png"));
         w.shutdown();
