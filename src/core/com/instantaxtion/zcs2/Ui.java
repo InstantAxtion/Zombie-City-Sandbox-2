@@ -161,7 +161,9 @@ public final class Ui {
         float iy = labelled ? y + h * 0.4f : y + h / 2;
         Icons.draw(g, icon, x + w / 2, iy, is, col);
         if (labelled) {
+            // under its icon a name may go a little under the body size to stay whole (ten tools on a narrow phone)
             float ts = dp(S);
+            while (g.textWidth(label, ts, false) > w - dp(2) && ts > dp(10)) ts -= dp(0.25f);
             g.color(col);
             g.text(fit(g, label, w - dp(2), ts, false), x + w / 2, y + h - dp(7), ts, Gfx.ALIGN_CENTER, false);
         }

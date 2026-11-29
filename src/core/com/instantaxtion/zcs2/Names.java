@@ -55,7 +55,12 @@ public final class Names {
      * a dispatcher would ("Adam 12"). Display only: the names kept in the game don't change.
      */
     public static String readable(String s) {
-        if (s == null || s.indexOf("Unit ") < 0) return s;
+        if (s == null) return s;
+        if (s.indexOf("dead") >= 0) {
+            // one word for them everywhere the player reads: zombies
+            s = s.replace("one of the dead", "a zombie").replace("of the dead", "zombies").replace("The dead", "Zombies").replace("the dead", "zombies");
+        }
+        if (s.indexOf("Unit ") < 0) return s;
         StringBuilder b = new StringBuilder(s.length());
         int i = 0, n = s.length();
         while (i < n) {

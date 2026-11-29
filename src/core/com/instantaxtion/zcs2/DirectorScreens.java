@@ -565,7 +565,7 @@ final class DirectorScreens {
             people = w.livingCivilians();
         }
         g.color(0xFFFF8080);
-        g.text((now ? "" : "about ") + WorldView.people(dead) + " dead", cx, y, ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
+        g.text((now ? "" : "about ") + WorldView.people(dead) + " zombies", cx, y, ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
         g.color(0xFFE8E0C8);
         g.text((now ? "" : "about ") + WorldView.people(people) + " people", cx + cw, y, ui.dp(Ui.M), Gfx.ALIGN_RIGHT, false);
         y += ui.dp(26);

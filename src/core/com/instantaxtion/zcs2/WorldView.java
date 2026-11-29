@@ -1706,10 +1706,10 @@ public final class WorldView {
                         if (w.gov.evacuating(s.id)) {
                             labelAlways(g, sub + "  evacuating", sx, sy2, 10, 0xFFA0C8FF, Gfx.ALIGN_CENTER, false);
                         } else if (zz > 0) {
-                            float t1 = g.textWidth(sub + "  ", 10 * dp, false), t2 = g.textWidth(people(zz) + " dead", 10 * dp, true);
+                            float t1 = g.textWidth(sub + "  ", 10 * dp, false), t2 = g.textWidth(people(zz) + " zombies", 10 * dp, true);
                             float left = sx - (t1 + t2) / 2;
                             labelAlways(g, sub, left, sy2, 10, 0xFFE0E0E0, Gfx.ALIGN_LEFT, false);
-                            labelAlways(g, people(zz) + " dead", left + t1, sy2, 10, 0xFFFF7A70, Gfx.ALIGN_LEFT, true);
+                            labelAlways(g, people(zz) + " zombies", left + t1, sy2, 10, 0xFFFF7A70, Gfx.ALIGN_LEFT, true);
                         } else labelAlways(g, sub, sx, sy2, 10, 0xFFE0E0E0, Gfx.ALIGN_CENTER, false);
                     }
                 }
