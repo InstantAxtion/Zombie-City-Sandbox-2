@@ -14,7 +14,7 @@ public final class Ui {
     public static final float S = 12, M = 13, L = 15, XL = 20;
 
     private static final class Hit {
-        String id;
+        String id, label;
         float x, y, w, h;
     }
 
@@ -65,10 +65,29 @@ public final class Ui {
         }
         used++;
         t.id = id;
+        t.label = nextLabel;
+        nextLabel = null;
         t.x = x;
         t.y = y;
         t.w = w;
         t.h = h;
+    }
+
+    /** The name the next hit area is given (what a tap-and-hold shows). */
+    private String nextLabel;
+
+    /** The name of the button with this id (the topmost), or null. */
+    public String labelOf(String id) {
+        for (int i = used - 1; i >= 0; i--) {
+            Hit t = hits.get(i);
+            if (t.id.equals(id)) return t.label;
+        }
+        return null;
+    }
+
+    /** Names the next button drawn (for one drawn with area()). */
+    public void named(String label) {
+        nextLabel = label;
     }
 
     /** Marks an area as taken (so taps on a panel don't fall through to the map). */
@@ -160,6 +179,7 @@ public final class Ui {
         float is = Math.min(dp(22), Math.min(w, h) * 0.5f);
         float iy = labelled ? y + h * 0.4f : y + h / 2;
         Icons.draw(g, icon, x + w / 2, iy, is, col);
+        nextLabel = label;
         if (labelled) {
             // under its icon a name may go a little under the body size to stay whole (ten tools on a narrow phone)
             float ts = dp(S);
@@ -177,6 +197,7 @@ public final class Ui {
         g.fillRoundRect(tx, ty, tw, th, th / 2);
         g.color(0xFFFFFFFF);
         g.fillCircle(on ? tx + tw - th / 2 : tx + th / 2, ty + th / 2, th / 2 - dp(3));
+        nextLabel = on ? "On" : "Off";
         hit(id, x, y, w, h);
     }
 
@@ -197,6 +218,7 @@ public final class Ui {
         float ts = dp(Math.max(textDp, S));
         while (g.textWidth(label, ts, true) > w - dp(10) && ts > dp(S) + 0.5f) ts = Math.max(dp(S), ts * 0.92f);
         g.text(fit(g, label, w - dp(8), ts, true), x + w / 2, y + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_CENTER, true);
+        nextLabel = label;
         hit(id, x, y, w, h);
     }
 
@@ -217,6 +239,7 @@ public final class Ui {
         g.text(fit(g, value, w - aw - dp(14), ts, true), x + dp(10), y + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
         g.color(on ? TEXT : DIM);
         g.text("\u25BE", x + w - dp(14), y + h / 2 + ts * 0.4f, dp(15), Gfx.ALIGN_CENTER, true);
+        nextLabel = value;
         hit(id, x, y, w, h);
     }
 
@@ -245,6 +268,7 @@ public final class Ui {
         g.color(0xFFFFFFFF);
         float ts = dp(17);
         g.text(label, x + w / 2, y + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_CENTER, true);
+        nextLabel = label;
         hit(id, x, y, w, h);
     }
 
@@ -260,6 +284,7 @@ public final class Ui {
         g.color(TEXT);
         g.text(fit(g, title, w - dp(24), dp(14), true), x + dp(12), y + dp(22), dp(14), Gfx.ALIGN_LEFT, true);
         if (detail != null) wrap(Names.readable(detail), x + dp(12), y + dp(40), w - dp(24), dp(12), DIM, Math.max(1, (int) ((h - dp(46)) / (dp(12) * 1.3f)) + 1));
+        nextLabel = title;
         hit(id, x, y, w, h);
     }
 

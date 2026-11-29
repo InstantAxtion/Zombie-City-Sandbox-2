@@ -496,11 +496,15 @@ public final class Game {
             default:
         }
         if (fullList) mainScroll.setMax(maxScroll);
+        longPress(g);
         dir.clipOverlay(g);
         tut.frame(g, dt);
         if (drawer != 0 && screen == S_PLAY && w != null) drawerBox(g);
+        if (quickOpen && screen == S_PLAY && w != null) quickMenu(g);
+        else quickOpen = false;
         if (pickOpts != null) pickBox(g);
         if (askQ != null) askBox(g);
+        if (tipId != null) tooltip(g);
         if (screen != S_PLAY && screen != S_PAUSE && screen != S_PLAYERS) audio.idle(dt);
         // a note belongs to what it was about: a new tool or a new step of the tutorial ends it
         toastAge += dt;
@@ -2435,6 +2439,14 @@ public final class Game {
                 top = by;
             }
         }
+        if (w.playerEnt < 0 && replay == null && !w.ended && maxSpeedIdx() >= 5 && (speedIdx >= 5 || skipToEvent)) {
+            String l = skipToEvent ? "Stop: back to 1x" : "Skip to next event \u25B8\u25B8";
+            float bw = Math.min(stackX1 - stackX0 - ui.dp(16), g.textWidth(l, ui.dp(17), true) + ui.dp(32)), bh = ui.dp(36);
+            float bx = (stackX0 + stackX1 - bw) / 2, by = top - bh - ui.dp(8);
+            ui.bigButton("nextevent", bx, by, bw, bh, Ui.fit(g, l, bw - ui.dp(16), ui.dp(17), true), skipToEvent ? 0xE0B05010 : 0xE0304860);
+            top = by;
+        }
+        if (paused && replay == null && !w.ended && w.stakes.card == null && screen == S_PLAY) top = pauseHints(g, top);
         if (goLive) {
             float bw = ui.dp(170), bh = ui.dp(36);
             float bx = (freeL + freeR - bw) / 2, by = top - bh - ui.dp(8);
@@ -3159,12 +3171,12 @@ public final class Game {
                     String[] rest = orderMode.equals("route") && routePts.size() >= 2
                             ? new String[]{"o:go", "Go (" + routePts.size() / 2 + " points)", "o:undo", "Undo", "o:release", "Let go", "o:home", "Send home"}
                             : new String[]{"o:release", "Let go", "o:home", "Send home",
-                            "o:group", groupOf(sq) > 1 ? "All " + groupOf(sq) + " selected" : "Select group"};
+                            "o:group", groupOf(sq) > 1 ? "All " + groupOf(sq) + " selected" : "Select group", "o:box", boxMode ? "Drag a box\u2026" : "Box"};
                     return new String[][]{modes, stance, rest};
                 }
-                if (generalToggle()) return new String[][]{{"o:general", "Let the general lead"}};
+                if (generalToggle()) return new String[][]{{"o:general", "Let the general lead", "o:box", boxMode ? "Drag a box\u2026" : "Select with a box"}};
                 if (baseUi.on()) return baseUi.ordersPalette();
-                return new String[][]{{}};
+                return new String[][]{{"o:box", boxMode ? "Drag a box over your units\u2026" : "Select with a box"}};
             case "erase":
                 return new String[][]{{"b:10", "Small", "b:50", "Medium", "b:250", "Large", "cl:town", "A town's zombies"},
                         {"cl:wrecks", "Wrecks", "cl:blood", "Blood", "cl:barricades", "Barricades", "cl:everyone", "Everyone"}};
@@ -3718,12 +3730,20 @@ public final class Game {
         return replay != null && !inspectorOpen() && !hideUi;
     }
 
+    /** A horde whose sheet is open (its id), or -1. */
+    int inspHorde = -1;
+
+    Strategic.Horde hordeById(int id) {
+        for (Strategic.Horde h : w.strat.hordes) if (h.id == id && h.alive && h.count > 0) return h;
+        return null;
+    }
+
     boolean inspectorOpen() {
-        return inspEnt >= 0 || inspFerry >= 0 || inspVeh >= 0 || inspFac >= 0 || inspSettle >= 0 || inspBuilding >= 0 || inspDistrict >= 0 || ((inspSquad != null || inspFormation != null) && !tool.equals("orders"));
+        return inspEnt >= 0 || inspHorde >= 0 || inspFerry >= 0 || inspVeh >= 0 || inspFac >= 0 || inspSettle >= 0 || inspBuilding >= 0 || inspDistrict >= 0 || ((inspSquad != null || inspFormation != null) && !tool.equals("orders"));
     }
 
     void closeInspector() {
-        inspEnt = inspVeh = inspFac = inspSettle = inspBuilding = inspDistrict = inspFerry = -1;
+        inspEnt = inspVeh = inspFac = inspSettle = inspBuilding = inspDistrict = inspFerry = inspHorde = -1;
         if (!tool.equals("orders")) {
             inspSquad = null;
             inspFormation = null;
@@ -3819,7 +3839,7 @@ public final class Game {
                 acts.add("i:follow");
                 acts.add(cam.follow == i ? "Stop following" : "Follow");
             }
-            if (squadable) {
+            if (squadable && replay == null && w.roles.canOrder(w.sq.get(e.squad[i]))) {
                 acts.add("i:squad");
                 acts.add("Orders");
             }
@@ -3855,7 +3875,8 @@ public final class Game {
                 Orders.VOrder vo = w.orders.vorder(v);
                 if (vo != null) body.append(Orders.VO_NAMES[vo.kind]).append(" as ordered. ");
                 body.append(w.fleet.describe(v));
-                actions = new String[]{"i:followv", cam.followVehicle == v ? "Stop following" : "Follow", "i:vorders", "Orders", "i:drive", w.orders.drives(v) ? "Driving" : "Drive", "i:close", "Close"};
+                actions = new String[]{"i:vorders", "Send", "ix:vreturn", "Return", "i:drive", w.orders.drives(v) ? "Driving" : "Drive",
+                        "i:followv", cam.followVehicle == v ? "Stop following" : "Follow", "i:close", "Close"};
             } else actions = new String[]{"i:followv", cam.followVehicle == v ? "Stop following" : "Follow", "i:close", "Close"};
         } else if (inspFac >= 0) {
             Region.Facility f = w.r.facilities.get(inspFac);
@@ -3907,6 +3928,10 @@ public final class Game {
                     acts.add("i:quar");
                     acts.add(w.roles.quarantined(s.id) ? "Lift quarantine" : "Quarantine" + tag(Actions.QUARANTINE, new int[]{s.id, 1}));
                 }
+                if (ro != Roles.INCIDENT) {
+                    acts.add("ix:curfew");
+                    acts.add(w.gov.curfew ? "Lift curfew" : "Curfew");
+                }
                 acts.add("i:army");
                 acts.add("Send army");
             } else {
@@ -3948,10 +3973,25 @@ public final class Game {
             bar("Cars", w.ferries.cars[fi] / (float) w.ferries.carCapacity(), 0xFFB0B8C0, w.ferries.cars[fi] + " of " + w.ferries.carCapacity());
             for (int k = 2; k < ls.length; k++) body.append(ls[k]).append(". ");
             boolean decide = replay == null && (w.mode == World.MODE_SANDBOX || w.roles.decidesNation());
-            actions = !decide ? new String[]{"i:close", "Close"}
-                    : new String[]{w.ferries.closed[fi] ? "fy:run" : "fy:stop", w.ferries.closed[fi] ? "Run" : "Stop", w.ferries.order[fi] == Ferries.O_COMMANDEER ? "fy:run" : "fy:cmd",
+            String fl = cam.followFerry == fi ? "Stop following" : "Follow";
+            actions = !decide ? new String[]{"ix:fferry", fl, "i:close", "Close"}
+                    : new String[]{"ix:fferry", fl, w.ferries.closed[fi] ? "fy:run" : "fy:stop", w.ferries.closed[fi] ? "Run" : "Stop", w.ferries.order[fi] == Ferries.O_COMMANDEER ? "fy:run" : "fy:cmd",
                     w.ferries.order[fi] == Ferries.O_COMMANDEER ? "Timetable" : "Evacuate island", "fy:route", w.ferries.reroute[fi] >= 0 ? "Usual route" : "Reroute",
                     "fy:block", w.ferries.blockade ? "Lift blockade" : "Blockade", "i:close", "Close"};
+        } else if (inspHorde >= 0) {
+            Strategic.Horde h = hordeById(inspHorde);
+            if (h == null) {
+                closeInspector();
+                return;
+            }
+            title = "A horde of " + WorldView.people(h.count);
+            inspIcon = "dead";
+            inspIconCol = 0xFFFF7A6A;
+            sub = h.waitT > 0 ? "Gathering" : "On the march";
+            int t = h.target;
+            if (t >= 0 && t < w.r.settlements.size()) body.append("Heading for ").append(w.r.settlements.get(t).name).append(". ");
+            body.append("Zombies moving together across the country, counted rather than drawn one by one.");
+            actions = new String[]{"ix:fhorde", cam.followHorde == h.id ? "Stop following" : "Follow", "i:close", "Close"};
         } else if (inspFormation != null) {
             Forces.Formation f = inspFormation;
             if (!f.alive) {
@@ -3977,7 +4017,8 @@ public final class Game {
                     body.append(" Broke on ").append(clockAt(ru.brokeAt).replace("  ", " at ")).append(": ").append(ru.why).append(".");
             if (w.roles.commandsFormations() && replay == null)
                 actions = gen ? new String[]{"o:ftake", "Take command", "i:close", "Close"}
-                        : new String[]{"i:fcommand", "Give orders", "o:frelease", "Release to the general", "i:close", "Close"};
+                        : new String[]{"i:fcommand", "Move", "ix:fp:" + Orders.FP_DEFEND, "Defend", "ix:fp:" + Orders.FP_DIGIN, "Dig in",
+                        "ix:fp:" + Orders.FP_WITHDRAW, "Withdraw", "o:frelease", "To the general", "i:close", "Close"};
             else actions = new String[]{"i:close", "Close"};
         } else {
             Squads.Squad s = inspSquad;
@@ -3991,7 +4032,24 @@ public final class Game {
             inspIconCol = s.faction == Ents.COP ? 0xFF7FA8FF : WorldView.C_ARMY;
             sub = Squads.ORDER_NAMES[s.order] + ", " + s.n + (s.faction == Ents.COP ? " officers" : " soldiers");
             body.append(s.kills).append(" kills, ").append(s.losses).append(" lost");
-            actions = new String[]{"i:squad", "Give orders", "i:close", "Close"};
+            java.util.List<String> acts = new java.util.ArrayList<String>();
+            if (replay == null && w.roles.canOrder(s)) {
+                acts.add("i:squad");
+                acts.add("Move");
+                acts.add("ix:hold");
+                acts.add("Hold");
+                if (s.home >= 0) {
+                    acts.add("ix:retreat");
+                    acts.add("Retreat");
+                    acts.add("ix:home");
+                    acts.add("Send home");
+                }
+            }
+            acts.add("ix:fsquad");
+            acts.add(cam.followSquad == s.id ? "Stop following" : "Follow");
+            acts.add("i:close");
+            acts.add("Close");
+            actions = acts.toArray(new String[0]);
         }
         String text = body.toString().trim();
         float pad = ui.dp(14);
@@ -4001,7 +4059,11 @@ public final class Game {
         int acts = 0;
         for (int k = 0; k < actions.length / 2; k++) if (!actions[k * 2].equals("i:close")) acts++;
         float traceH = inspTrace >= 0 ? ui.dp(40) : 0;
-        float contentH = ui.dp(58) + bars * barH + traceH + (bl > 0 ? bl * ui.dp(16.5f) + ui.dp(6) : 0) + ui.dp(acts > 0 ? 60 : 8);
+        float pad0 = ui.dp(14), pwGuess = (landscape ? sw - ui.dp(10) : W - m * 2) - pad0 * 2;
+        int perRow = Math.max(1, Math.min(acts, (int) ((pwGuess + ui.dp(8)) / (ui.dp(96) + ui.dp(8)))));
+        int actRows = acts == 0 ? 0 : (acts + perRow - 1) / perRow;
+        float actH = actRows == 0 ? ui.dp(8) : actRows * ui.dp(46) + ui.dp(14);
+        float contentH = ui.dp(58) + bars * barH + traceH + (bl > 0 ? bl * ui.dp(16.5f) + ui.dp(6) : 0) + actH;
         float x, y, pw, ph;
         if (landscape) {
             x = sx + ui.dp(4);
@@ -4047,7 +4109,7 @@ public final class Game {
         }
         if (bl > 0) {
             // the text scrolls in the room the sheet has for it, rather than being cut short
-            float bodyY = yy, bodyH = y + ph - ui.dp(acts > 0 ? 60 : 8) - yy, lh = ui.dp(12.5f) * 1.3f;
+            float bodyY = yy, bodyH = y + ph - actH - yy, lh = ui.dp(12.5f) * 1.3f;
             float textH = bl * lh + ui.dp(8);
             Scroller sc = scroller("inspector");
             if (!title.equals(inspTitle)) sc.set(0);
@@ -4069,11 +4131,16 @@ public final class Game {
         int n = 0;
         for (int k = 0; k < actions.length / 2; k++) if (!actions[k * 2].equals("i:close")) n++;
         if (n == 0) return;
-        float aw = (pw - pad * 2 - ui.dp(8) * (n - 1)) / n;
+        int per = Math.max(1, Math.min(n, (int) ((pw - pad * 2 + ui.dp(8)) / (ui.dp(96) + ui.dp(8)))));
+        int rowsN = (n + per - 1) / per;
         int q = 0;
         for (int k = 0; k < actions.length / 2; k++) {
             if (actions[k * 2].equals("i:close")) continue;
-            ui.button(actions[k * 2], x + pad + q * (aw + ui.dp(8)), y + ph - ui.dp(52), aw, ui.dp(40), actions[k * 2 + 1], q == 0, 13);
+            int row = q / per, col = q % per;
+            // the last row's buttons share its whole width
+            int inRow = row == rowsN - 1 ? n - row * per : per;
+            float aw = (pw - pad * 2 - ui.dp(8) * (inRow - 1)) / inRow;
+            ui.button(actions[k * 2], x + pad + col * (aw + ui.dp(8)), y + ph - ui.dp(12) - (rowsN - row) * ui.dp(46) + ui.dp(6), aw, ui.dp(40), actions[k * 2 + 1], q == 0, 13);
             q++;
         }
     }
@@ -5564,15 +5631,16 @@ public final class Game {
         Records.Alert pick = null;
         for (long q = from; q < rc.alertSeq; q++) {
             Records.Alert a = rc.alerts[(int) (q % rc.alerts.length)];
-            if (a == null || a.seq != q || !settings.slowsFor(a.kind)) continue;
+            if (a == null || a.seq != q || !(settings.slowsFor(a.kind) || skipToEvent)) continue;
             // the biggest kind wins (a town lost over a horde near one)
             if (pick == null || a.kind >= pick.kind) pick = a;
         }
         alertSeen = rc.alertSeq - 1;
         if (pick == null || replay != null) return false;
-        if (!(skipping || SPEEDS[speedIdx] >= 16)) return false; // at normal speeds the callouts and the radio say it
+        if (!(skipping || skipToEvent || SPEEDS[speedIdx] >= 16)) return false; // at normal speeds the callouts and the radio say it
         speedIdx = 0;
         skipping = false;
+        skipToEvent = false;
         achieved = 0;
         alertText = pick.text;
         alertX = pick.x;
@@ -6002,6 +6070,278 @@ public final class Game {
     }
 
     // ------------------------------------------------------------------ results to compare with friends
+
+    // ------------------------------------------------------------------ long presses: the quick menu, tooltips; the box
+
+    /** A long press is under way: its menu or tooltip is up, and letting go doesn't tap. */
+    private boolean held;
+    /** The button whose name a tap-and-hold is showing, or null. */
+    String tipId;
+    /** The quick menu is open, at this point on the screen. */
+    boolean quickOpen;
+    float quickSX, quickSY;
+    /** The Order tool's box: the next drag draws it; being drawn now, from (boxX0, boxY0) to (boxX1, boxY1). */
+    boolean boxMode, boxing;
+    float boxX0, boxY0, boxX1, boxY1;
+    /** Fast-forward until the next thing that happens (any alert), then back to 1x. */
+    boolean skipToEvent;
+    static final long HOLD_MS = 550;
+
+    /** Each frame: a finger held still long enough opens the quick menu (on the map) or names the button (on a button). */
+    private void longPress(Gfx g) {
+        if (boxing && screen == S_PLAY) {
+            float x0 = Math.min(boxX0, boxX1), y0 = Math.min(boxY0, boxY1), bw = Math.abs(boxX1 - boxX0), bh = Math.abs(boxY1 - boxY0);
+            g.color(0x302F6FDC);
+            g.fillRect(x0, y0, bw, bh);
+            g.color(0xFF8FB8FF);
+            g.strokeRect(x0, y0, bw, bh, ui.dp(1.5f));
+        }
+        if (pointers != 1 || moved || pinched || held || gestActive != null || joyPtr >= 0 || boxing) return;
+        if (System.currentTimeMillis() - downT < HOLD_MS) return;
+        holdNow();
+    }
+
+    /** The finger has been held still: what it's on decides (tests call this rather than wait). */
+    void holdNow() {
+        if (toUi) {
+            String id = ui.pressed;
+            if (id == null || id.length() == 0 || id.startsWith("qm:") || ui.labelOf(id) == null) return;
+            tipId = id;
+            held = true;
+            if (settings.vibrate) pf.vibrate(10);
+            return;
+        }
+        if (screen != S_PLAY || w == null || replay != null || brushTool() || drawer != 0 || pickOpts != null || askQ != null || w.surv.enabled) return;
+        openQuick(downX, downY);
+        held = true;
+    }
+
+    /** Opens the quick menu at a point on the screen. */
+    void openQuick(float sx, float sy) {
+        quickOpen = true;
+        quickSX = sx;
+        quickSY = sy;
+        if (settings.vibrate) pf.vibrate(15);
+    }
+
+    private boolean hasTool(String t) {
+        for (String s : tools()) if (s.equals(t)) return true;
+        return false;
+    }
+
+    /** What the quick menu offers here, by the role's tools: {id, label, icon}. */
+    java.util.List<String[]> quickItems() {
+        java.util.List<String[]> out = new java.util.ArrayList<String[]>();
+        boolean police = hasTool("send") || hasTool("police") || (hasTool("orders") && nearestPolice(cam.toWorldX(quickSX), cam.toWorldY(quickSY)) != null);
+        if (police) out.add(new String[]{"qm:police", "Send police", "police"});
+        if (hasTool("strike")) out.add(new String[]{"qm:strike", "Strike", "strike"});
+        if (hasTool("dead")) out.add(new String[]{"qm:paint", "Zombies", "dead"});
+        if (hasTool("build")) out.add(new String[]{"qm:build", "Build", "build"});
+        out.add(new String[]{"qm:look", "Look", "look"});
+        out.add(new String[]{"qm:mark", "Bookmark", "town"});
+        return out;
+    }
+
+    /** The nearest squad of police the player may order (null: none). */
+    private Squads.Squad nearestPolice(float x, float y) {
+        Squads.Squad best = null;
+        float bd = Float.MAX_VALUE;
+        for (Squads.Squad s : w.sq.list) {
+            if (s == null || !s.alive || s.n == 0 || s.faction != Ents.COP || !w.roles.canOrder(s)) continue;
+            float[] p = w.sq.where(s);
+            float d = (p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y);
+            if (d < bd) {
+                bd = d;
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    /** The quick menu: the common actions in a ring round the spot pressed; each goes through Actions as the tools do. */
+    private void quickMenu(Gfx g) {
+        int W = g.width(), H = g.height();
+        java.util.List<String[]> items = quickItems();
+        g.color(0x70000000);
+        g.fillRect(0, 0, W, H);
+        ui.area("qm:close", 0, 0, W, H);
+        float r = ui.dp(78), bs = ui.dp(58);
+        float cx = Math.max(freeL + r + bs / 2, Math.min(freeR - r - bs / 2, quickSX));
+        float cy = Math.max(freeT + r + bs / 2, Math.min(freeB - r - bs / 2 - ui.dp(14), quickSY));
+        // the spot itself
+        g.color(0xFFFFFFFF);
+        g.strokeCircle(quickSX, quickSY, ui.dp(10), ui.dp(2));
+        g.fillCircle(quickSX, quickSY, ui.dp(3));
+        int n = items.size();
+        for (int k = 0; k < n; k++) {
+            double a = -Math.PI / 2 + k * 2 * Math.PI / n;
+            float bx = cx + (float) Math.cos(a) * r, by = cy + (float) Math.sin(a) * r;
+            String[] it = items.get(k);
+            boolean down = it[0].equals(ui.pressed);
+            g.color(down ? 0xFF2F6FDC : 0xF0222B36);
+            g.fillCircle(bx, by, bs / 2);
+            g.color(0x40FFFFFF);
+            g.strokeCircle(bx, by, bs / 2, ui.dp(1));
+            Icons.draw(g, it[2], bx, by - ui.dp(6), ui.dp(20), Ui.TEXT);
+            float ts = ui.dp(Ui.S);
+            g.color(Ui.TEXT);
+            g.textHalo(Ui.fit(g, it[1], bs + ui.dp(26), ts, true), bx, by + ui.dp(17), ts, Gfx.ALIGN_CENTER, true, 0xE0000000, ui.dp(2));
+            ui.named(it[1]);
+            ui.area(it[0], bx - bs / 2, by - bs / 2, bs, bs);
+        }
+        g.color(0xF0141A22);
+        g.fillCircle(cx, cy, ui.dp(18));
+        g.color(Ui.TEXT);
+        g.text("✕", cx, cy + ui.dp(5), ui.dp(14), Gfx.ALIGN_CENTER, true);
+        ui.named("Close");
+        ui.area("qm:close", cx - ui.dp(18), cy - ui.dp(18), ui.dp(36), ui.dp(36));
+        modal(cy - r - bs / 2, cy + r + bs / 2);
+    }
+
+    /** Carries out a quick-menu choice at a point on the screen (each world change through Actions). */
+    void quickAct(String what, float sx, float sy) {
+        float x = cam.toWorldX(sx), y = cam.toWorldY(sy);
+        switch (what) {
+            case "police": {
+                if (!w.r.walkablePx(x, y)) {
+                    toast("They can't go there");
+                    return;
+                }
+                if (hasTool("send") && w.roles.target >= 0) {
+                    Squads.Squad s = Actions.deploy(w, w.roles.target, sendTemplate, x, y);
+                    if (s == null) toast("Nobody left at the station for that");
+                    else {
+                        ping(x, y);
+                        toast(s.label + " on the way");
+                    }
+                    return;
+                }
+                Squads.Squad s = nearestPolice(x, y);
+                if (s != null) {
+                    Actions.order(w, s, x, y);
+                    ping(x, y);
+                    toast(Names.readable(s.name) + " on the way");
+                } else if (hasTool("police")) {
+                    Squads.Squad p = Actions.squad(w, "patrol", 4, x, y);
+                    toast(p != null ? "4 officers placed" : "They can't stand there");
+                } else toast("No police of yours to send");
+                return;
+            }
+            case "strike":
+                // aimed here; it lands when confirmed, as with the Strike tool
+                tool = "strike";
+                strikeMode = "air";
+                view.aimX = x;
+                view.aimY = y;
+                view.aimR = 160;
+                return;
+            case "paint": {
+                tool = "dead";
+                int made = Actions.paint(w, x, y, brush, brushRadius(), zType);
+                if (made == 0) toast("Zombies can't go there");
+                return;
+            }
+            case "build":
+                tool = "build";
+                if (baseUi.on()) baseUi.build(x, y, false);
+                else if (groundBuild()) Actions.build(w, buildKind(), x, y);
+                else tap(sx, sy);
+                return;
+            case "look":
+                tool = "look";
+                inspect(sx, sy, x, y);
+                return;
+            default: {
+                final float z = cam.zoom;
+                final float fx = x, fy = y;
+                int st = Tools.settlementAt(w, x, y);
+                ask("Name this spot", st >= 0 ? "Near " + w.r.settlements.get(st).name : "Bookmark " + (marks.marks.size() + 1), new Platform.TextAnswer() {
+                    public void answer(String text) {
+                        if (text == null || text.trim().length() == 0) return;
+                        marks.add(pf, text.trim(), fx, fy, z);
+                        toast("Bookmarked: " + text.trim());
+                    }
+                });
+            }
+        }
+    }
+
+    /** The box was let go: your units inside it are picked together, and the next tap sends them all. */
+    void boxSelect() {
+        boxMode = false;
+        float x0 = cam.toWorldX(Math.min(boxX0, boxX1)), x1 = cam.toWorldX(Math.max(boxX0, boxX1));
+        float y0 = cam.toWorldY(Math.min(boxY0, boxY1)), y1 = cam.toWorldY(Math.max(boxY0, boxY1));
+        java.util.List<Squads.Squad> in = squadsIn(x0, y0, x1, y1);
+        group.clear();
+        if (in.isEmpty()) {
+            toast("No units of yours in the box");
+            return;
+        }
+        group.addAll(in);
+        inspSquad = in.get(0);
+        inspFormation = null;
+        orderMode = "move";
+        tool = "orders";
+        toast(in.size() == 1 ? Names.readable(inspSquad.name) + " picked: tap where to go" : in.size() + " units picked: tap where they all go");
+    }
+
+    /** The squads the player may order with someone inside a rectangle of the world. */
+    java.util.List<Squads.Squad> squadsIn(float x0, float y0, float x1, float y1) {
+        java.util.List<Squads.Squad> out = new java.util.ArrayList<Squads.Squad>();
+        for (Squads.Squad s : w.sq.list) {
+            if (s == null || !s.alive || s.n == 0 || !w.roles.canOrder(s)) continue;
+            for (int k = 0; k < s.n; k++) {
+                int i = s.mem[k];
+                if (w.e.x[i] >= x0 && w.e.x[i] <= x1 && w.e.y[i] >= y0 && w.e.y[i] <= y1) {
+                    out.add(s);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A tap-and-hold on a button: its name in a bubble over it. */
+    private void tooltip(Gfx g) {
+        float[] r = ui.rect(tipId);
+        String l = ui.labelOf(tipId);
+        if (r == null || l == null) return;
+        if (l.equals("✕")) l = "Close";
+        float ts = ui.dp(Ui.M), pad = ui.dp(10);
+        float tw = Math.min(g.width() - ui.dp(16), g.textWidth(l, ts, true) + pad * 2), th = ts * 1.3f + pad * 1.4f;
+        float x = Math.max(ui.dp(8), Math.min(g.width() - tw - ui.dp(8), r[0] + r[2] / 2 - tw / 2));
+        float y = r[1] - th - ui.dp(8);
+        if (y < ui.dp(8)) y = r[1] + r[3] + ui.dp(8);
+        g.color(0xF0F2F4F7);
+        g.fillRoundRect(x, y, tw, th, ui.dp(8));
+        g.color(0xFF141A22);
+        g.text(Ui.fit(g, l, tw - pad * 2, ts, true), x + tw / 2, y + th / 2 + ts * 0.36f, ts, Gfx.ALIGN_CENTER, true);
+    }
+
+    /** While the game is paused on the map: a card of what can still be done. Returns the y above it. */
+    private float pauseHints(Gfx g, float top) {
+        java.util.List<String> h = new java.util.ArrayList<String>();
+        h.add("Tap anything to look at it");
+        if (hasTool("orders")) h.add("give orders: they start when you resume");
+        if (!w.surv.enabled) h.add("hold a finger on the map for quick actions");
+        h.add("pinch to zoom");
+        StringBuilder b = new StringBuilder("Paused. ");
+        for (int k = 0; k < h.size(); k++) b.append(k == 0 ? "" : k == h.size() - 1 ? " and " : ", ").append(h.get(k));
+        b.append('.');
+        String text = b.toString();
+        float wdt = Math.min(stackX1 - stackX0 - ui.dp(16), ui.dp(440)), ts = ui.dp(Ui.M), pad = ui.dp(10);
+        int lines = Math.min(3, Ui.lines(g, text, wdt - pad * 2 - ui.dp(64), ts));
+        float bh = Math.max(ui.dp(44), lines * ts * 1.3f + pad * 2);
+        float bx = (stackX0 + stackX1 - wdt) / 2, by = top - bh - ui.dp(8);
+        g.color(0xE6141A22);
+        g.fillRoundRect(bx, by, wdt, bh, ui.dp(10));
+        g.color(Ui.ON);
+        g.fillRoundRect(bx, by, ui.dp(4), bh, ui.dp(2));
+        ui.wrap(text, bx + pad + ui.dp(4), by + pad + ts, wdt - pad * 2 - ui.dp(64), ts, Ui.TEXT, 3);
+        ui.button("playpause", bx + wdt - ui.dp(62), by + (bh - ui.dp(34)) / 2, ui.dp(54), ui.dp(34), "▶", true, 14);
+        keepHud(bx, by, bx + wdt, by + bh);
+        return by;
+    }
 
     // ------------------------------------------------------------------ following things with the camera
 
@@ -6638,14 +6978,89 @@ public final class Game {
                 return;
             }
             case "i:fcommand": tool = "orders"; return;
-            case "i:follow":
-                cam.follow = cam.follow == inspEnt ? -1 : inspEnt;
-                cam.followVehicle = -1;
+            case "qm:close": quickOpen = false; return;
+            case "qm:police": case "qm:strike": case "qm:paint": case "qm:build": case "qm:look": case "qm:mark":
+                quickOpen = false;
+                quickAct(id.substring(3), quickSX, quickSY);
                 return;
-            case "i:followv":
-                cam.followVehicle = cam.followVehicle == inspVeh ? -1 : inspVeh;
-                cam.follow = -1;
+            case "o:box":
+                boxMode = !boxMode;
+                if (boxMode) toast("Drag a box over your units");
                 return;
+            case "o:boxclear": group.clear(); inspSquad = null; return;
+            case "nextevent":
+                if (skipToEvent) {
+                    skipToEvent = false;
+                    speedIdx = 0;
+                } else {
+                    skipToEvent = true;
+                    paused = false;
+                    speedIdx = maxSpeedIdx();
+                    achieved = 0;
+                    toast("Skipping ahead to the next thing that happens");
+                }
+                return;
+            case "ix:hold": {
+                Squads.Squad s = inspSquad;
+                if (s != null && s.alive && s.n > 0) {
+                    float[] c = w.sq.where(s);
+                    Actions.order(w, s, c[0], c[1]);
+                    toast(Names.readable(s.name) + ": holding here");
+                }
+                return;
+            }
+            case "ix:retreat": {
+                Squads.Squad s = inspSquad;
+                if (s != null && s.home >= 0 && s.home < w.r.facilities.size()) {
+                    Region.Facility f = w.r.facilities.get(s.home);
+                    if (Actions.fallBack(w, s, f.x, f.y)) {
+                        ping(f.x, f.y);
+                        toast(Names.readable(s.name) + ": falling back to " + f.name);
+                    }
+                }
+                return;
+            }
+            case "ix:home":
+                if (inspSquad != null) {
+                    Actions.home(w, inspSquad);
+                    toast(Names.readable(inspSquad.name) + ": going home");
+                }
+                return;
+            case "ix:fsquad":
+                if (inspSquad != null) {
+                    boolean on = cam.followSquad == inspSquad.id;
+                    unfollow();
+                    if (!on) cam.followSquad = inspSquad.id;
+                }
+                return;
+            case "ix:fferry": {
+                boolean on = cam.followFerry == inspFerry;
+                unfollow();
+                if (!on) cam.followFerry = inspFerry;
+                return;
+            }
+            case "ix:fhorde": {
+                boolean on = cam.followHorde == inspHorde;
+                unfollow();
+                if (!on) cam.followHorde = inspHorde;
+                return;
+            }
+            case "ix:curfew": Actions.curfew(w, !w.gov.curfew); toast(w.gov.curfew ? "Curfew: everyone indoors" : "Curfew lifted"); return;
+            case "ix:vreturn":
+                if (inspVeh >= 0 && Actions.vehicleOrder(w, inspVeh, Orders.VO_RETURN, w.veh.x[inspVeh], w.veh.y[inspVeh])) toast("Returning");
+                return;
+            case "i:follow": {
+                boolean on = cam.follow == inspEnt;
+                unfollow();
+                if (!on) cam.follow = inspEnt;
+                return;
+            }
+            case "i:followv": {
+                boolean on = cam.followVehicle == inspVeh;
+                unfollow();
+                if (!on) cam.followVehicle = inspVeh;
+                return;
+            }
             case "i:squad":
                 if (inspEnt >= 0 && w.e.squad[inspEnt] >= 0) inspSquad = w.sq.get(w.e.squad[inspEnt]);
                 inspEnt = inspVeh = inspFac = inspSettle = -1;
@@ -6664,7 +7079,11 @@ public final class Game {
         }
         if (dir.onButton(id)) return;
         if (baseUi.onButton(id)) return;
-        if (id.startsWith("rsec:")) {
+        if (id.startsWith("ix:fp:") && inspFormation != null) {
+            int p = Integer.parseInt(id.substring(6));
+            Forces.Formation f = inspFormation;
+            if (Actions.posture(w, f, p, f.hq.x, f.hq.y)) toast(Names.readable(f.name) + ": " + Orders.FP_NAMES[p].toLowerCase());
+        } else if (id.startsWith("rsec:")) {
             int k = Integer.parseInt(id.substring(5));
             rsecOpen[k] = !rsecOpen[k];
         } else if (id.startsWith("ngstep:")) {
@@ -7119,6 +7538,8 @@ public final class Game {
                 downT = System.currentTimeMillis();
                 moved = false;
                 pinched = false;
+                held = false;
+                tipId = null;
                 String hit = ui.at(x, y);
                 toUi = hit != null;
                 ui.pressed = hit;
@@ -7136,6 +7557,11 @@ public final class Game {
                     toUi = true;
                     ui.pressed = null;
                     joy(x, y);
+                } else if (!toUi && screen == S_PLAY && w != null && boxMode) {
+                    // the box: dragged out from here over your units
+                    boxing = true;
+                    boxX0 = boxX1 = x;
+                    boxY0 = boxY1 = y;
                 } else if (!toUi && screen == S_PLAY && brushTool()) {
                     strokeMass = false;
                     lastPaintX = x;
@@ -7143,6 +7569,7 @@ public final class Game {
                     paint(x, y);
                 }
             } else if (pointers == 2 && !toUi) {
+                boxing = false;
                 beginPinch();
             } else if (joyPtr >= 0 && id != joyPtr && pointers == 2) {
                 // the other thumb pans while the stick is held
@@ -7186,6 +7613,11 @@ public final class Game {
                 return;
             }
             if (screen != S_PLAY || w == null) return;
+            if (boxing && pointers == 1) {
+                boxX1 = x;
+                boxY1 = y;
+                return;
+            }
             if (replay != null && pathOn && replay.path.size() > 0 && moved) {
                 // the player takes the camera from the path (the Path button gives it back)
                 pathOn = false;
@@ -7246,6 +7678,18 @@ public final class Game {
             if (dragged != null) {
                 // the finger let go of a list: it flings on, or springs back from an end
                 dragged.up(clock());
+                ui.pressed = null;
+                return;
+            }
+            if (boxing) {
+                boxing = false;
+                boxSelect();
+                return;
+            }
+            if (held) {
+                // a long press: its menu or tooltip is up; letting go doesn't tap as well
+                held = false;
+                tipId = null;
                 ui.pressed = null;
                 return;
             }
@@ -7896,7 +8340,7 @@ public final class Game {
 
     private void inspect(float sx, float sy, float x, float y) {
         closeInspector();
-        float reach = Math.max(ui.dp(16) / cam.zoom, 8);
+        float reach = Math.max(ui.dp(22) / cam.zoom, 8); // a finger, not a pixel: markers are easy to hit
         Ents e = w.e;
         // a checkpoint: its squad's sheet, and what the checkpoint is doing
         if (cam.zoom > 0.08f) {
@@ -7947,27 +8391,40 @@ public final class Game {
         }
         // a ferry, at any zoom: its sheet
         if (w.ferries != null) {
-            int fi = w.ferries.nearest(x, y, ui.dp(18) / cam.zoom);
+            int fi = w.ferries.nearest(x, y, ui.dp(26) / cam.zoom);
             if (fi >= 0) {
                 inspFerry = fi;
                 return;
             }
         }
+        // a horde on the march: its sheet (the reach is generous: they're the big red marks of the far map)
+        if (cam.zoom < 0.5f) {
+            float hr = ui.dp(26) / cam.zoom, hb = hr * hr;
+            for (Strategic.Horde h : w.strat.hordes) {
+                if (!h.alive || h.count <= 0) continue;
+                float dx = h.x - x, dy = h.y - y, d = dx * dx + dy * dy;
+                if (d < hb) {
+                    hb = d;
+                    inspHorde = h.id;
+                }
+            }
+            if (inspHorde >= 0) return;
+        }
         // a formation's symbol, at any zoom (before the base it may stand on)
-        Forces.Formation fm = w.forces.formationAt(x, y, ui.dp(18) / cam.zoom);
+        Forces.Formation fm = w.forces.formationAt(x, y, ui.dp(26) / cam.zoom);
         if (fm != null) {
             inspFormation = fm;
             return;
         }
         for (Region.Facility f : w.r.facilities) {
             if (f.kind == Region.F_HELIPAD || f.kind == Region.F_PARK) continue;
-            if (dist(cam.toScreenX(f.x), cam.toScreenY(f.y), sx, sy) < ui.dp(16)) {
+            if (dist(cam.toScreenX(f.x), cam.toScreenY(f.y), sx, sy) < ui.dp(24)) {
                 inspFac = f.id;
                 return;
             }
         }
         if (cam.zoom < 0.3f) {
-            Squads.Squad s = Tools.squadAt(w, x, y, ui.dp(14) / cam.zoom);
+            Squads.Squad s = Tools.squadAt(w, x, y, ui.dp(22) / cam.zoom);
             if (s != null) {
                 inspSquad = s;
                 return;
@@ -7976,7 +8433,7 @@ public final class Game {
         if (w.r.nation != null)
             // a landmark's badge, at any zoom it's shown at: its sheet
             for (Nation.Landmark l : w.r.nation.landmarks)
-                if (l.building >= 0 && dist(cam.toScreenX(l.x), cam.toScreenY(l.y), sx, sy) < ui.dp(16)) {
+                if (l.building >= 0 && dist(cam.toScreenX(l.x), cam.toScreenY(l.y), sx, sy) < ui.dp(24)) {
                     inspBuilding = l.building;
                     return;
                 }
