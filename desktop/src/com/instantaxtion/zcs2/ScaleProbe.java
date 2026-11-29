@@ -176,6 +176,42 @@ public final class ScaleProbe {
                 System.out.println("   " + sb + "   cost " + g.routeCost(p));
             }
         }
+        if (what.equals("army")) {
+            // ScaleProbe army [size] [seed] [minutes]: the army called to an outbreak in a city at 1x with the camera
+            // there; every 10 s the army's ground vehicles off the roads, on buildings, and overlapping each other
+            Content c = Content.load(new FileInputStream("assets/content.ini"));
+            int size = a.length > 1 ? Integer.parseInt(a[1]) : 28672;
+            int seed = a.length > 2 ? Integer.parseInt(a[2]) : 7;
+            int minutes = a.length > 3 ? Integer.parseInt(a[3]) : 20;
+            World w = Setup.newGame(c, size, RegionGen.COAST, seed, c.scenario("sandbox"), 2);
+            Region.Settlement ct = w.r.city();
+            float x = ct.cx * 16f + 3000, y = ct.cy * 16f;
+            w.camX0 = x - 1500; w.camX1 = x + 1500; w.camY0 = y - 2500; w.camY1 = y + 2500;
+            w.camDetail = true;
+            Tools.paintZombies(w, x, y, 4000, 600, -1);
+            w.gov.raiseTo(4);
+            long seen = 0, offRoad = 0, onBuilding = 0, overlap = 0;
+            Vehicles v = w.veh;
+            for (int k = 0; k < minutes * 60 * 20; k++) {
+                w.step();
+                if (k % 200 != 0) continue;
+                int n = 0;
+                for (int i = 0; i < v.top; i++) {
+                    if (v.state[i] == Vehicles.V_NONE || v.flying(i) || !v.type(i).faction.equals("army") || !w.act.activePx(v.x[i], v.y[i])) continue;
+                    if (Math.abs(v.x[i] - x) > 2500 || Math.abs(v.y[i] - y) > 3500) continue;
+                    n++;
+                    int t = w.r.tileAtPx(v.x[i], v.y[i]);
+                    if (!Tile.roadish(t)) offRoad++;
+                    if (!Tile.roadish(t) && !Tile.walkable(t)) onBuilding++;
+                    for (int j = i + 1; j < v.top; j++)
+                        if (v.state[j] != Vehicles.V_NONE && !v.flying(j) && v.type(j).faction.equals("army") && Math.abs(v.x[j] - v.x[i]) < 60 && Math.abs(v.y[j] - v.y[i]) < 60 && v.overlaps(i, j, -1)) overlap++;
+                }
+                seen += n;
+            }
+            System.out.printf("army vehicle-samples %d: off the road %.1f%%, on buildings %.1f%%, overlapping pairs %.2f per sample%n", seen, 100.0 * offRoad / Math.max(1, seen),
+                    100.0 * onBuilding / Math.max(1, seen), overlap / (double) Math.max(1, seen / Math.max(1, minutes * 6)));
+            w.shutdown();
+        }
         if (what.equals("rails")) {
             // ScaleProbe rails [size] [seed]: how near the railways come to each city's centre, and its stations
             Content c = Content.load(new FileInputStream("assets/content.ini"));
