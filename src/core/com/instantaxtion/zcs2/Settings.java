@@ -32,6 +32,9 @@ public final class Settings {
     public boolean tips = true;
     /** Lower the detail by itself when frames stay slow (FrameWatch). */
     public boolean autoDetail = true;
+    /** Fewer moving things: no screen shake, no drifting menu map, no pulsing rings. */
+    public boolean reduceMotion = false;
+    public static final String[] SIZE_NAMES = {"Small", "Normal", "Large", "Largest"};
     public static final String[] AUTOSLOW_NAMES = {"Never", "Biggest only", "All events"};
 
     /** Does fast-forward stop for this kind of alert (Records.A_*)? */
@@ -68,6 +71,8 @@ public final class Settings {
         autoSlow = Math.max(0, Math.min(2, i(p, "autoSlow", autoSlow)));
         tips = b(p, "tips", tips);
         autoDetail = b(p, "autoDetail", autoDetail);
+        reduceMotion = b(p, "reduceMotion", reduceMotion);
+        uiSize = Math.max(0, Math.min(SIZE_NAMES.length - 1, uiSize));
     }
 
     public void save(Platform p) {
@@ -96,6 +101,7 @@ public final class Settings {
         p.setPref("autoSlow", "" + autoSlow);
         p.setPref("tips", "" + tips);
         p.setPref("autoDetail", "" + autoDetail);
+        p.setPref("reduceMotion", "" + reduceMotion);
     }
 
     private static int i(Platform p, String k, int def) {

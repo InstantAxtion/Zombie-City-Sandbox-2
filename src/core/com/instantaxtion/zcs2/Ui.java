@@ -11,7 +11,7 @@ public final class Ui {
     public static final int BG = 0xE0141A22, PANEL = 0xF2182029, LINE = 0xFF2E3946, TEXT = 0xFFEDEFF2, DIM = 0xFFA0AAB6,
             ACCENT = 0xFFE0453A, ON = 0xFF2F6FDC, GOOD = 0xFF4FB061, WARN = 0xFFE0A030, SCREEN = 0xFF0E1116, BAR = 0xF0121820;
     /** The type scale, in dp: small, body, large, title. Nothing is drawn smaller than S. */
-    public static final float S = 11, M = 13, L = 15, XL = 20;
+    public static final float S = 12, M = 13, L = 15, XL = 20;
 
     private static final class Hit {
         String id;
