@@ -336,7 +336,7 @@ final class CivAI {
         for (float t : turns) {
             float c = (float) Math.cos(t), sn = (float) Math.sin(t);
             float rx = dx * c - dy * sn, ry = dx * sn + dy * c;
-            if (w.r.walkablePx(x + rx * 12, y + ry * 12)) {
+            if (w.r.walkableResidentPx(x + rx * 12, y + ry * 12)) { // (a page off the active set counts as blocked, as the think phase must)
                 ox = rx;
                 oy = ry;
                 break;
