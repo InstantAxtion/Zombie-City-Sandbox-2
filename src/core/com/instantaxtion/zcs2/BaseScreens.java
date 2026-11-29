@@ -45,34 +45,31 @@ final class BaseScreens {
         return id.equals("base_police") || id.equals("base_farm") || id.equals("base_mall") || id.equals("base_prison") || id.equals("base_any");
     }
 
-    /** The base's choices in the right column, in place of the role row; returns the y under them. */
+    static final String[] DIFF_DESC = {"Smaller waves and more supplies to build with.", "The waves as they come.",
+            "Bigger waves and fewer supplies: every wall counts."};
+    static final String[] GOAL_NAMES = {"Survive 8 waves", "Survive 10 waves", "Survive 12 waves", "Endless (for a score)"};
+
+    /** The base's choices on the Custom game's third step: the goal, and for pick anywhere the kind of place; returns the y under them. */
     float options(Gfx g, Content.Scenario sc, float x, float y, float wdt) {
         Ui ui = g0.ui;
-        float bw = (wdt - ui.dp(8)) / 2, h = ui.dp(44);
-        int goal = GOALS[goalIdx];
-        ui.button("bg:goal", x, y, bw, h, goal == 0 ? "Endless (score) ▸" : "Survive " + goal + " waves ▸", false, 13);
-        ui.button("bg:diff", x + bw + ui.dp(8), y, bw, h, DIFFS[diff] + " ▸", diff != 1, 13);
-        y += h + ui.dp(8);
+        float rh = ui.dp(46), lw = Math.min(ui.dp(110), wdt * 0.32f);
+        g.color(Ui.TEXT);
+        g.text(Ui.fit(g, "Goal", lw - ui.dp(8), ui.dp(Ui.M + 1), true), x, y + (rh - ui.dp(6)) / 2 + ui.dp(5), ui.dp(Ui.M + 1), Gfx.ALIGN_LEFT, true);
+        ui.dropdown("bg:goal", x + lw, y, wdt - lw, rh - ui.dp(6), GOAL_NAMES[goalIdx], goalIdx != 1);
+        y += rh;
         if (sc != null && sc.id.equals("base_any")) {
-            int per = 4;
-            float cw = (wdt - ui.dp(6) * (per - 1)) / per;
-            for (int k = 0; k < Base.SITES; k++) {
-                float cx = x + (k % per) * (cw + ui.dp(6)), cy = y + (k / per) * (ui.dp(36) + ui.dp(6));
-                ui.button("bs:" + k, cx, cy, cw, ui.dp(36), SHORT[k], site == k, 12);
-            }
-            y += 2 * (ui.dp(36) + ui.dp(6));
-            g.color(pickX < 0 ? Ui.WARN : Ui.DIM);
-            g.text(Ui.fit(g, pickX < 0 ? "Tap the map below to choose where" : "Your base goes at the marker: tap to move it",
-                    wdt, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
-            y += ui.dp(16);
+            g.color(Ui.TEXT);
+            g.text(Ui.fit(g, "Place", lw - ui.dp(8), ui.dp(Ui.M + 1), true), x, y + (rh - ui.dp(6)) / 2 + ui.dp(5), ui.dp(Ui.M + 1), Gfx.ALIGN_LEFT, true);
+            ui.dropdown("bg:site", x + lw, y, wdt - lw, rh - ui.dp(6), Base.SITE_NAMES[site]);
+            y += rh;
+            y += ui.wrap(pickX < 0 ? "Tap the map below to choose where it goes." : "Your base goes at the marker: tap the map to move it.",
+                    x, y + ui.dp(12), wdt, ui.dp(Ui.M), pickX < 0 ? Ui.WARN : Ui.DIM, 2);
         } else {
             int s = sc == null ? 0 : Base.siteOf(sc.origin);
-            g.color(Ui.DIM);
-            g.text(Ui.fit(g, "Starts with " + Base.SITE_SUPPLIES[s] + " supplies, " + defendersOf(s) + " " + Base.SITE_WHO[s] + ", " + Base.SITE_PEOPLE[s] + " people",
-                    wdt, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
-            y += ui.dp(16);
+            y += ui.wrap("Starts with " + Base.SITE_SUPPLIES[s] + " supplies, " + defendersOf(s) + " " + Base.SITE_WHO[s] + " and " + Base.SITE_PEOPLE[s] + " people to shelter.",
+                    x, y + ui.dp(12), wdt, ui.dp(Ui.M), Ui.DIM, 3);
         }
-        return y;
+        return y + ui.dp(4);
     }
 
     static int defendersOf(int s) {
@@ -120,8 +117,21 @@ final class BaseScreens {
     }
 
     boolean onButton(String id) {
-        if (id.equals("bg:goal")) goalIdx = (goalIdx + 1) % GOALS.length;
-        else if (id.equals("bg:diff")) diff = (diff + 1) % DIFFS.length;
+        if (id.equals("bg:goal")) g0.openPick("Goal", GOAL_NAMES, goalIdx, new Game.Pick() {
+            public void pick(int k) {
+                goalIdx = k;
+            }
+        });
+        else if (id.equals("bg:diff")) g0.openPick("Difficulty", DIFFS, diff, new Game.Pick() {
+            public void pick(int k) {
+                diff = k;
+            }
+        });
+        else if (id.equals("bg:site")) g0.openPick("Kind of place", Base.SITE_NAMES, site, new Game.Pick() {
+            public void pick(int k) {
+                site = k;
+            }
+        });
         else if (id.startsWith("bs:")) site = Integer.parseInt(id.substring(3));
         else if (id.equals("bpick")) {
             if (prevS <= 0) return true;
@@ -385,13 +395,19 @@ final class BaseScreens {
     // ------------------------------------------------------------------ the report
 
     /** The base's section of the report: the result, the numbers and each wave. Returns the y under it. */
-    float report(Gfx g, float y, float m, float W) {
+    float report(Gfx g, float y, float m, float W, boolean header) {
         Base b = g0.w.base;
         Ui ui = g0.ui;
-        y += ui.dp(10);
-        g.color(Ui.ACCENT);
-        g.text("THE BASE: " + Base.SITE_NAMES[Math.max(0, b.site)].toUpperCase(), m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
-        y += ui.dp(20);
+        if (header) {
+            y += ui.dp(10);
+            g.color(Ui.ACCENT);
+            g.text("THE BASE: " + Base.SITE_NAMES[Math.max(0, b.site)].toUpperCase(), m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            y += ui.dp(20);
+        } else {
+            g.color(Ui.DIM);
+            g.text(Base.SITE_NAMES[Math.max(0, b.site)], m, y + ui.dp(12), ui.dp(12), Gfx.ALIGN_LEFT, true);
+            y += ui.dp(18);
+        }
         if (b.endWhy.length() > 0) {
             y += ui.wrap(b.endWhy, m, y + ui.dp(12), W - m * 2, ui.dp(12.5f), Ui.TEXT, 3) + ui.dp(4);
         }

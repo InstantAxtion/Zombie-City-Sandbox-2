@@ -1804,11 +1804,13 @@ public final class Services extends Module {
     @Override
     public void draw(Gfx g, Camera cam, WorldView view) {
         float z = cam.zoom, dp = cam.dp;
-        // escorted corridors: a green road out, with the police along it
+        // escorted corridors: a thin green line along the road out, with the police on it; only on the Forces layer or
+        // for the town whose sheet is open, and never a straight line (one with no road route found isn't drawn)
         for (Corridor c : corridors) {
             float[] p = c.pts;
             int n = p.length / 2;
-            if (n < 2) continue;
+            if (n < 3) continue;
+            if (view.overlay != WorldView.OV_FORCES && view.inspectSettle != c.settlement) continue;
             float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
             for (int k = 0; k < n; k++) {
                 float sx = cam.toScreenX(p[k * 2]), sy = cam.toScreenY(p[k * 2 + 1]);
@@ -1819,17 +1821,11 @@ public final class Services extends Module {
             }
             if (maxX < -50 || minX > cam.sw + 50 || maxY < -50 || minY > cam.sh + 50) continue;
             // along the road: a dark edge, green dashes, and the police posted along it
-            for (int pass = 0; pass < 2; pass++)
-                for (int k = 0; k + 1 < n; k++) {
-                    float ax = cam.toScreenX(p[k * 2]), ay = cam.toScreenY(p[k * 2 + 1]), bx = cam.toScreenX(p[k * 2 + 2]), by = cam.toScreenY(p[k * 2 + 3]);
-                    if (pass == 0) {
-                        g.color(0x90000000);
-                        g.line(ax, ay, bx, by, 7 * dp);
-                    } else {
-                        g.color(0xE040D070);
-                        g.line(ax, ay, bx, by, 3.5f * dp);
-                    }
-                }
+            g.color(0xB040D070);
+            for (int k = 0; k + 1 < n; k++) {
+                float ax = cam.toScreenX(p[k * 2]), ay = cam.toScreenY(p[k * 2 + 1]), bx = cam.toScreenX(p[k * 2 + 2]), by = cam.toScreenY(p[k * 2 + 3]);
+                g.line(ax, ay, bx, by, 1.8f * dp);
+            }
             int every = Math.max(1, n / 6);
             for (int k = every; k < n - 1 && c.escorts > 0; k += every) {
                 float px = cam.toScreenX(p[k * 2]), py = cam.toScreenY(p[k * 2 + 1]);
@@ -1841,7 +1837,11 @@ public final class Services extends Module {
                 g.fillCircle(px - 1.2f * dp, py - 1.2f * dp, 1.3f * dp);
             }
             float lx = cam.toScreenX(p[(n / 2) * 2]), ly = cam.toScreenY(p[(n / 2) * 2 + 1]);
-            view.labelAlways(g, "Escorted corridor (" + c.escorts + " officers)", lx, ly - 12 * dp, 10, 0xFFB8FFC8, Gfx.ALIGN_CENTER, true);
+            // the label goes through the labels' collision pass: none over a town's name
+            String lab = "Escorted corridor (" + c.escorts + " officers)";
+            float tw = g.textWidth(lab, 10 * dp, true) / 2;
+            if (view.place(lx - tw - 2 * dp, ly - 22 * dp, lx + tw + 2 * dp, ly - 8 * dp))
+                view.labelAlways(g, lab, lx, ly - 12 * dp, 10, 0xFFB8FFC8, Gfx.ALIGN_CENTER, true);
         }
         // aid convoys: white trucks with a red cross
         for (Aid a : aid) {

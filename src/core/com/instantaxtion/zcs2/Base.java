@@ -44,7 +44,19 @@ public final class Base extends Module {
     public static final String[] SITE_IDS = {"town", "compound", "farm", "police", "mall", "prison", "island"};
     public static final String[] SITE_NAMES = {"Town square", "Compound", "Farm", "Police station", "Mall", "Prison", "Island"};
     static final int[] SITE_R = {170, 150, 150, 140, 180, 190, 160};
-    static final int[] SITE_SUPPLIES = {280, 240, 320, 190, 280, 290, 250};
+    static final int[] SITE_SUPPLIES = {280, 240, 320, 165, 260, 290, 250};
+    /**
+     * How much bigger each place's waves are than the formula's: the strong places draw more of the dead (a police
+     * station's armoury and cells, a mall's walls), so every start lands near the same number of waves held. The
+     * extra grows from the fourth wave to the ninth, so the first nights are as gentle everywhere.
+     */
+    static final float[] SITE_WAVE = {1f, 1f, 1f, 5.0f, 1.25f, 1f, 1f};
+
+    /** Wave n's size at this place against the formula's. */
+    float siteWave(int n) {
+        float extra = SITE_WAVE[Math.max(0, site)] - 1;
+        return 1 + extra * Math.max(0, Math.min(1, (n - 3) / 6f));
+    }
     static final int[] SITE_PEOPLE = {6, 3, 5, 4, 6, 2, 4};
     /** Who holds it at the start: unit*count, by squad. */
     static final String[][] SITE_FORCE = {{"guard*3", "patrol*2"}, {"rifleman*3", "gunner*1"}, {"guard*4"}, {"patrol*4"},
@@ -191,7 +203,7 @@ public final class Base extends Module {
         cx = at[0];
         cy = at[1];
         radius = SITE_R[site];
-        supplies = (int) (SITE_SUPPLIES[site] * (difficulty == 0 ? 1.3f : difficulty == 2 ? 0.8f : 1));
+        supplies = (int) (SITE_SUPPLIES[site] * supplyMul(difficulty));
         people = SITE_PEOPLE[site];
         // the people who lived round here are gone (fled the country): the place is the base's alone
         float clear = radius + SPAWN_OUT + 500;
@@ -368,6 +380,11 @@ public final class Base extends Module {
 
     // ------------------------------------------------------------------ the waves
 
+    /** The supplies at the start against normal: more when easy, fewer when hard. */
+    static float supplyMul(int difficulty) {
+        return difficulty == 0 ? 1.3f : difficulty == 2 ? 0.8f : 1;
+    }
+
     /** How many come in wave n (by day): grows faster than linearly. */
     public static int waveSizeFor(int n, int difficulty, boolean night) {
         float s = 10 + 5 * n + 1.1f * n * n + 0.09f * n * n * n;
@@ -461,7 +478,7 @@ public final class Base extends Module {
         phase = WAVE;
         waveT = 0;
         nightWave = w.night();
-        waveSize = waveSizeFor(wave, difficulty, nightWave);
+        waveSize = Math.max(4, Math.round(waveSizeFor(wave, difficulty, nightWave) * siteWave(wave)));
         spawnLeft = waveSize;
         spawned = 0;
         spawnAcc = 0;
