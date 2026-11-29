@@ -1098,7 +1098,8 @@ public final class Forces extends Module {
     /** A fire mission ordered by the player: the nearest battery in range shells (x, y). False if none can. */
     public boolean fireMission(float x, float y) {
         Formation best = null;
-        float bd = 7000 * 7000;
+        float range = w.reach(7000); // (a national map: reachScale times, guns placed to cover a country)
+        float bd = range * range;
         for (Formation f : formations) {
             if (!f.alive || f.t.guns <= 0 || f.state == MOVING) continue;
             float dx = f.hq.x - x, dy = f.hq.y - y, d = dx * dx + dy * dy;
