@@ -62,6 +62,8 @@ public final class World {
     public final Rules rules;
     public final Defences defs;
     public final Orders orders;
+    /** Boats, trains, guns, dozers, engineers and attack jets at their work. */
+    public final Fleet fleet;
     public final Roles roles;
     public final Director director;
     /** The scenario's triggers and goals, or null when it has none (Script.attach). */
@@ -166,6 +168,7 @@ public final class World {
         rules = new Rules(this);
         defs = new Defences(this);
         orders = new Orders(this);
+        fleet = new Fleet(this);
         modules.add(weather);
         modules.add(forces);
         infra = new Infrastructure(this);
@@ -198,6 +201,7 @@ public final class World {
         modules.add(rules);
         modules.add(defs);
         modules.add(orders);
+        modules.add(fleet);
         life = new Life(this);
         // (saved and stepped only when its rules are on: a game without them is exactly as before)
         if (life.on || life.flowOn) modules.add(life);

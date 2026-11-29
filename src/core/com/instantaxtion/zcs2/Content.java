@@ -52,6 +52,10 @@ public final class Content {
         public float speed, hp, length, width, armor;
         public boolean flies, tracked, siren, supply;
         public Weapon weapon, weapon2;
+        /** What it is beyond a road vehicle (content key kind): "" (none), boat, train, artillery, dozer, engineer, strafe, bike. */
+        public String kind = "";
+        /** Moves only on water (Fleet), or only on the railways (Fleet). */
+        public boolean boat, rail;
     }
 
     /** A squad: who goes out together, in what, from where. */
@@ -367,6 +371,9 @@ public final class Content {
         v.supply = f(b, "supply", 0) > 0;
         v.weapon = weaponById.get(s(b, "weapon", ""));
         v.weapon2 = weaponById.get(s(b, "weapon2", ""));
+        v.kind = s(b, "kind", "");
+        v.boat = v.kind.equals("boat");
+        v.rail = v.kind.equals("train");
         v.index = vtypes.size();
         vtypes.add(v);
         vById.put(id, v);

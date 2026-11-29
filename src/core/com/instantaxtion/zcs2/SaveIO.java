@@ -26,7 +26,8 @@ public final class SaveIO {
      * <li>6: every chunk active (today's maps); 3-5 older still. 3-7 hold every tile, the sectors and scent whole.</li>
      * </ul>
      */
-    public static final int VERSION = 8;
+    /** 9: the boats, trains and engineers' vehicles of 1.4 (Fleet's jobs are a module of their own; an 8 loads as it was). */
+    public static final int VERSION = 9;
     /** The oldest save this version still reads (3: the game's 1.2; the fields added since get their defaults). */
     public static final int OLDEST = 3;
     private static final int MAGIC = 0x5A435332; // "ZCS2"

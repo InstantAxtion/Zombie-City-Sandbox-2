@@ -483,7 +483,7 @@ public final class Engineers extends Module {
      * A wall across the street at (x, y) along (ax, ay), the dead being towards (fx, fy); true if anything was
      * built. Only across the street and its pavements; anyone standing there steps to their own side first.
      */
-    private boolean wall(float x, float y, float ax, float ay, float fx, float fy, byte tile) {
+    boolean wall(float x, float y, float ax, float ay, float fx, float fy, byte tile) {
         Region r = w.r;
         int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = -1, y1 = -1;
         for (int side = -1; side <= 1; side += 2)

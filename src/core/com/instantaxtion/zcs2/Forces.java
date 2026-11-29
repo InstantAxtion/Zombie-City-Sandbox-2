@@ -1079,7 +1079,8 @@ public final class Forces extends Module {
                 best = f;
             }
         }
-        if (best == null) return false;
+        // no battery in reach: a self-propelled gun can answer
+        if (best == null) return w.fleet.fireMission(x, y);
         Content.Weapon gun = w.c.weapon("tank_gun");
         int s = w.r.sectorOfPx(x, y);
         if (!w.strategic && (w.sec.hot[s] > 0 || w.sec.cam[s])) {
