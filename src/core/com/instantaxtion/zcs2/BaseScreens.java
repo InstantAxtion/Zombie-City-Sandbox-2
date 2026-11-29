@@ -14,6 +14,7 @@ final class BaseScreens {
     int site = Base.SITE_TOWN, goalIdx = 1, diff = 1;
     float pickX = -1, pickY = -1;
     static final int[] GOALS = {8, 10, 12, 0};
+    static final String[] SHORT = {"Town", "Compound", "Farm", "Police", "Mall", "Prison", "Island"};
     static final String[] DIFFS = {"Easy", "Normal", "Hard"};
     /** The preview's square on the Custom game screen (for a tap on it). */
     private float prevX, prevY, prevS;
@@ -57,11 +58,11 @@ final class BaseScreens {
             float cw = (wdt - ui.dp(6) * (per - 1)) / per;
             for (int k = 0; k < Base.SITES; k++) {
                 float cx = x + (k % per) * (cw + ui.dp(6)), cy = y + (k / per) * (ui.dp(36) + ui.dp(6));
-                ui.button("bs:" + k, cx, cy, cw, ui.dp(36), Base.SITE_NAMES[k], site == k, 12);
+                ui.button("bs:" + k, cx, cy, cw, ui.dp(36), SHORT[k], site == k, 12);
             }
             y += 2 * (ui.dp(36) + ui.dp(6));
             g.color(pickX < 0 ? Ui.WARN : Ui.DIM);
-            g.text(Ui.fit(g, pickX < 0 ? "Tap the map below to choose where (else: near the capital)" : "The base goes at the marker: tap again to move it",
+            g.text(Ui.fit(g, pickX < 0 ? "Tap the map below to choose where" : "Your base goes at the marker: tap to move it",
                     wdt, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
             y += ui.dp(16);
         } else {
@@ -135,7 +136,6 @@ final class BaseScreens {
             }
         } else if (on() && id.startsWith("bb:")) {
             item = Integer.parseInt(id.substring(3));
-            g0.toast(Base.ITEM_HELP[item]);
         } else if (on() && id.startsWith("bo:")) order(id.substring(3));
         else return false;
         return true;
@@ -268,9 +268,9 @@ final class BaseScreens {
         Base b = w.base;
         Ui ui = g0.ui;
         float m = ui.dp(8);
-        float cw = Math.min(ui.dp(360), g0.freeR - g0.freeL - ui.dp(16) - ui.dp(150));
-        float[] at = g0.clearSpot(Math.max(cw, ui.dp(220)), ui.dp(200), ui.dp(86));
-        float x = at[0], y = Math.max(top + m * 0.5f, at[1]), wd = at[2];
+        // across the top, under the bar: the key, the numbers and the minimap go below it
+        float wd = Math.min(ui.dp(520), g0.freeR - g0.freeL - m * 2);
+        float x = (g0.freeL + g0.freeR - wd) / 2, y = top + m * 0.5f;
         float h = ui.dp(b.phase == Base.BUILD ? 86 : 74);
         boolean night = b.nightNext();
         g.color(0xE6141A22);
@@ -280,8 +280,6 @@ final class BaseScreens {
         float pad = ui.dp(12);
         // line 1: the wave, and the countdown or what's left of it
         String waveLine = b.phase == Base.WAVE ? "Wave " + b.wave + (b.goal > 0 ? " of " + b.goal : "") : b.goal > 0 ? "Wave " + (b.wave + 1) + " of " + b.goal + " next" : "Wave " + (b.wave + 1) + " next";
-        g.color(Ui.TEXT);
-        g.text(waveLine, x + pad, y + ui.dp(20), ui.dp(15), Gfx.ALIGN_LEFT, true);
         String right;
         int rc;
         if (b.phase == Base.WAVE) {
@@ -295,6 +293,9 @@ final class BaseScreens {
         }
         g.color(rc);
         g.text(right, x + wd - pad, y + ui.dp(20), ui.dp(15), Gfx.ALIGN_RIGHT, true);
+        float rw = g.textWidth(right, ui.dp(15), true);
+        g.color(Ui.TEXT);
+        g.text(Ui.fit(g, waveLine, wd - pad * 2 - rw - ui.dp(10), ui.dp(15), true), x + pad, y + ui.dp(20), ui.dp(15), Gfx.ALIGN_LEFT, true);
         // line 2: the numbers
         float ny = y + ui.dp(42);
         float colW = (wd - pad * 2) / 3;
@@ -330,7 +331,7 @@ final class BaseScreens {
             bottom += ui.dp(6) + bh;
         }
         // the latest word from the base, for a few seconds
-        if (b.noteAt >= 0 && w.time - b.noteAt < 25 && b.note.length() > 0) {
+        if (false) { // (the radio at the foot of the map says it already)
             float a = (float) Math.min(1, (25 - (w.time - b.noteAt)) / 4);
             g.color(MapPainter.alpha(0xD0101318, a));
             float nh = ui.dp(24);

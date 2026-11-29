@@ -883,7 +883,7 @@ public final class Game {
         List<Content.Scenario> list = scenariosFor(ngMode);
         if (ngScenario >= list.size()) ngScenario = 0;
         // the list: a fixed area (so nothing below jumps between tabs), cards as tall as their text, scrolling
-        float listH = land ? H - y - m : Math.max(ui.dp(150), H * 0.3f);
+        float listH = land ? H - y - m : ngMode == 3 ? Math.max(ui.dp(120), H * 0.17f) : Math.max(ui.dp(150), H * 0.3f);
         float total = 0;
         for (Content.Scenario s : list) total += ui.cardH(s.desc, colW) + ui.dp(6);
         maxScroll = Math.max(0, total - listH);

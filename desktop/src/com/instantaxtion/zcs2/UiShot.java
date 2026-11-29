@@ -1469,10 +1469,10 @@ public final class UiShot {
         shot("b05-build-phase");
         // waves until one comes at night: the camera on the base
         int guard = 0;
-        while (guard++ < 30 && !w.ended && !(b.phase == Base.WAVE && b.nightWave && b.waveT > 25)) {
+        while (guard++ < 400 && !w.ended && !(b.phase == Base.WAVE && b.nightWave && b.waveT > 25)) {
             if (b.phase == Base.BUILD) {
                 BaseTests.bot(w, false);
-                if (b.nightNext() || guard > 1) Actions.base(w, Base.OP_START);
+                if (w.night()) Actions.base(w, Base.OP_START);
             }
             for (int k = 0; k < 20 * 10 && !w.ended; k++) {
                 Tests.camOver(w, b.cx, b.cy);
@@ -1506,7 +1506,7 @@ public final class UiShot {
         b.goal = b.wave + 1;
         Actions.base(w, Base.OP_START);
         guard = 0;
-        while (!w.ended && guard++ < 20 * 500) {
+        while (!w.ended && guard++ < 20 * 3000) {
             Tests.camOver(w, b.cx, b.cy);
             w.step();
         }
