@@ -82,6 +82,8 @@ public final class VarietyShot {
             float ax = n.roads.nx[f[0]], ay = n.roads.ny[f[0]], bx = n.roads.nx[f[1]], by = n.roads.ny[f[1]];
             all.add(new Object[]{"ferry_district", 0.02f, (ax + bx) / 2, (ay + by) / 2});
             all.add(new Object[]{"ferry_town", 0.1f, ax, ay});
+            all.add(new Object[]{"shore_district", 0.04f, ax, ay});
+            all.add(new Object[]{"shore_district2", 0.06f, ax, ay});
             all.add(new Object[]{"ferry_street", 0.4f, ax, ay});
         }
         for (Nation.Landmark l : n.landmarks) {
