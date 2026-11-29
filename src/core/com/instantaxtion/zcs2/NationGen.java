@@ -3650,14 +3650,66 @@ public final class NationGen {
         for (int c : path) railCell[c] = true;
         int a = fromThroat >= 0 ? fromThroat : throat(fa, fb), b = throat(fb, fa);
         if (a == b) return;
-        List<float[]> pts = cellPoints(path, 0, path.length - 1);
+        // through a town to its station, the line keeps to the grid: out of the yard along its blocks, then turning
+        // square across the streets to the town's edge (it never runs across the grid at a slant)
+        int i0 = 0, i1 = path.length - 1;
+        if (throats.get(fa) != null) while (i0 < i1 && n.built(path[i0]) && n.secSettlement[path[i0]] == sa) i0++;
+        if (throats.get(fb) != null) while (i1 > i0 && n.built(path[i1]) && n.secSettlement[path[i1]] == sb) i1--;
+        int ea = i0 > 0 ? gridLeg(fa, a, path[i0]) : a, eb = i1 < path.length - 1 ? gridLeg(fb, b, path[i1]) : b;
+        if (ea == eb) return;
+        List<float[]> pts = cellPoints(path, i0, i1);
+        if (pts.size() < 2) pts.add(new float[]{secCX(path[i1]), secCY(path[i1])});
         // leave the yard straight out of its throat, then follow the search's course
-        if (pts.size() >= 2) {
+        if (i0 == 0) {
             pts.add(1, new float[]{n.rails.nx[a] / 16 + (n.rails.nx[a] < fa.x ? -12 : 12), n.rails.ny[a] / 16});
             if (fromThroat >= 0) pts.add(2, new float[]{n.rails.nx[a] / 16 + (n.rails.nx[a] < fa.x ? -40 : 40), n.rails.ny[a] / 16});
-            pts.add(pts.size() - 1, new float[]{n.rails.nx[b] / 16 + (n.rails.nx[b] < fb.x ? -12 : 12), n.rails.ny[b] / 16});
         }
-        layRoad(n.rails, pts, a, b, RoadGraph.HIGHWAY, 16, 160, railNodeAt, (short) -1);
+        if (i1 == path.length - 1) pts.add(pts.size() - 1, new float[]{n.rails.nx[b] / 16 + (n.rails.nx[b] < fb.x ? -12 : 12), n.rails.ny[b] / 16});
+        layRoad(n.rails, pts, ea, eb, RoadGraph.HIGHWAY, 16, 160, railNodeAt, (short) -1);
+    }
+
+    /**
+     * The line from station f's throat t to its town's edge at sector 'exit', square to the grid: along the yard's
+     * middle (between two streets) out of the throat, then across the streets, with eased corners. Returns its last node.
+     */
+    private int gridLeg(Region.Facility f, int t, int exit) {
+        RoadGraph r = n.rails;
+        float tx = (r.nx[t] - 8) / 16, ty = (r.ny[t] - 8) / 16, ex = secCX(exit), ey = secCY(exit);
+        float dir = r.nx[t] < f.x ? -1 : 1;
+        float x1 = (ex - tx) * dir > 32 ? mid(ex) : mid(tx + dir * 40), ye = mid(ey);
+        List<float[]> p = new ArrayList<float[]>();
+        p.add(new float[]{tx, ty});
+        p.add(new float[]{x1, ty});
+        p.add(new float[]{x1, ye});
+        if (Math.abs(mid(ex) - x1) > 1) p.add(new float[]{mid(ex), ye});
+        // eased corners: each cut back by up to 20 tiles either side
+        List<float[]> q = new ArrayList<float[]>();
+        q.add(p.get(0));
+        for (int i = 1; i < p.size() - 1; i++) {
+            float[] a = p.get(i - 1), c = p.get(i), b = p.get(i + 1);
+            float la = (float) Math.hypot(c[0] - a[0], c[1] - a[1]), lb = (float) Math.hypot(b[0] - c[0], b[1] - c[1]);
+            if (la < 1 || lb < 1) continue;
+            float k = Math.min(20, Math.min(la, lb) / 2);
+            float[] u = {c[0] + (a[0] - c[0]) / la * k, c[1] + (a[1] - c[1]) / la * k}, v = {c[0] + (b[0] - c[0]) / lb * k, c[1] + (b[1] - c[1]) / lb * k};
+            q.add(u);
+            q.add(new float[]{(u[0] + v[0]) / 4 + c[0] / 2, (u[1] + v[1]) / 4 + c[1] / 2});
+            q.add(v);
+        }
+        q.add(p.get(p.size() - 1));
+        int prev = t;
+        for (int i = 1; i < q.size(); i++) {
+            float[] a = q.get(i - 1), b = q.get(i);
+            if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1) continue;
+            int node = r.addNode(b[0] * 16 + 8, b[1] * 16 + 8, f.settlement);
+            r.addEdge(prev, node, RoadGraph.HIGHWAY, 16);
+            prev = node;
+        }
+        return prev;
+    }
+
+    /** The middle of the block (between two lattice streets) a tile coordinate is in. */
+    private static float mid(float v) {
+        return (float) Math.floor(v / Nation.STREET) * Nation.STREET + Nation.STREET / 2f;
     }
 
     /**
