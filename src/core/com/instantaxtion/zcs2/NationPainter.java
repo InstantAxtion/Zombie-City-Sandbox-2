@@ -216,6 +216,12 @@ public final class NationPainter {
         return ChunkGen.land(n, ix, k, tx, ty, clump);
     }
 
+    /** The far colour of coarse cell (ci, cj)'s dry cover (farmland by the field under (tx, ty)). */
+    private int farCover(int ci, int cj, float tx, float ty) {
+        int c = dry[Math.max(0, Math.min(n.cw - 1, cj)) * n.cw + Math.max(0, Math.min(n.cw - 1, ci))];
+        return c == Nation.C_FARM ? farAverage(tx, ty) : AVG[c];
+    }
+
     /** Farmland seen from far: its average with the crop of the field under (tx, ty), so the patchwork shows. */
     private int farAverage(float tx, float ty) {
         return MapPainter.mix(AVG[Nation.C_FARM], ChunkGen.fieldColour(seed, (int) tx, (int) ty, G[Tile.FARM], n.biome), 0.65f);
@@ -409,11 +415,17 @@ public final class NationPainter {
     }
 
     /** A park's ground at a tile, as ChunkGen.parkTile (lawn, trees, winding paths, ponds away from the roads). */
+    private ChunkGen.Park parkOf;
+    private int parkSec = -1;
+
     private int parkColour(int tx, int ty) {
-        float v = ix.trees.value(tx / 27f + 300, ty / 27f - 90);
-        if (Math.abs(v) < 0.03f) return G[Tile.PLAZA];
-        if (ix.wob.value(tx / 17f + 90, ty / 17f + 33) > 0.7f) return MapPainter.waterColorAt(2.6f);
-        return Rng.unit(seed ^ 0x7EE, tx, ty) < 0.16f ? G[Tile.TREE] : G[Tile.PARK];
+        int s = n.sector(tx, ty);
+        if (s != parkSec) {
+            parkSec = s;
+            parkOf = ChunkGen.park(n, s);
+        }
+        int k = ChunkGen.parkTileAt(n, ix, parkOf, tx, ty, 9);
+        return k == Tile.WATER ? MapPainter.waterColorAt(2.6f) : G[k];
     }
 
     /**
@@ -674,9 +686,29 @@ public final class NationPainter {
     }
 
     private int[] countryPixels(int side) {
-        int[] col = cellColours();
+        int[] col = soften(cellColours(), n.cw);
         if (side == n.cw) return col;
         return downsample(col, n.cw, side);
+    }
+
+    /** A [1 2 1] blur each way, so the cells' steps soften into the curves the closer pictures have. */
+    private static int[] soften(int[] col, int cw) {
+        int[] out = new int[col.length];
+        for (int y = 0; y < cw; y++)
+            for (int x = 0; x < cw; x++) {
+                int r = 0, g = 0, b = 0, w = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int xx = Math.max(0, Math.min(cw - 1, x + dx)), yy = Math.max(0, Math.min(cw - 1, y + dy));
+                        int c = col[yy * cw + xx], k = (dx == 0 ? 2 : 1) * (dy == 0 ? 2 : 1);
+                        r += ((c >> 16) & 255) * k;
+                        g += ((c >> 8) & 255) * k;
+                        b += (c & 255) * k;
+                        w += k;
+                    }
+                out[y * cw + x] = 0xFF000000 | (r / w) << 16 | (g / w) << 8 | (b / w);
+            }
+        return out;
     }
 
     private static int[] downsample(int[] col, int cw, int side) {
@@ -835,6 +867,20 @@ public final class NationPainter {
         return cacheBytes;
     }
 
+    /**
+     * Low memory (the phone asked the app to give some back): drops every cached picture and the spare ones, which
+     * are painted again as they're needed. The pictures of the whole map stay. Call between frames.
+     */
+    public void trimCaches() {
+        for (GImage i : cache.values()) i.recycle();
+        cache.clear();
+        cacheBytes = 0;
+        for (int l = 0; l < spare.length; l++) {
+            if (spare[l] != null) spare[l].recycle();
+            spare[l] = null;
+        }
+    }
+
     public void clear() {
         for (GImage i : cache.values()) i.recycle();
         cache.clear();
@@ -926,7 +972,17 @@ public final class NationPainter {
                         }
                     int q = ns * ns;
                     col = 0xFF000000 | (r / q) << 16 | (g / q) << 8 | (b / q);
-                } else col = cov == Nation.C_FARM ? farAverage(tx, ty) : AVG[cov];
+                } else {
+                    // far out: the covers of the four cells round the jittered point blended by distance, with a
+                    // smoothstep so edges are soft curves rather than a cell's steps
+                    float qx = (tx + jx) / 16 - 0.5f, qy = (ty + jy) / 16 - 0.5f;
+                    int bx = (int) Math.floor(qx), by = (int) Math.floor(qy);
+                    float u = qx - bx, v = qy - by;
+                    u = u * u * (3 - 2 * u);
+                    v = v * v * (3 - 2 * v);
+                    int c00 = farCover(bx, by, tx, ty), c10 = farCover(bx + 1, by, tx, ty), c01 = farCover(bx, by + 1, tx, ty), c11 = farCover(bx + 1, by + 1, tx, ty);
+                    col = MapPainter.mix(MapPainter.mix(c00, c10, u), MapPainter.mix(c01, c11, u), v);
+                }
                 out[i] = col;
             }
         // rivers at their width (over land; the sea stays sea)

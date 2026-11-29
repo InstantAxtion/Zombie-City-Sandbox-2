@@ -524,11 +524,12 @@ public final class World {
         float x = e.x[i], y = e.y[i];
         float sl = Tile.slow(r.tileAtPx(x, y));
         float nx = x + vx * DT * sl, ny = y + vy * DT * sl;
-        if (!r.walkablePx(nx, ny)) {
-            if (r.walkablePx(nx, y)) {
+        // (a page off the active set is a wall: the move phase must stay in the active chunks; today's maps have every page)
+        if (!r.walkableResidentPx(nx, ny)) {
+            if (r.walkableResidentPx(nx, y)) {
                 ny = y;
                 vy = 0;
-            } else if (r.walkablePx(x, ny)) {
+            } else if (r.walkableResidentPx(x, ny)) {
                 nx = x;
                 vx = 0;
             } else {

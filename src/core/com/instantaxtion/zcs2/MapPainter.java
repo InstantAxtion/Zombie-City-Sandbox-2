@@ -533,24 +533,19 @@ public final class MapPainter {
      */
     private void parkPaths(int[] pix, int X0, int Y0, int ppt, int side) {
         if (ppt < 4) return;
-        ChunkGen.Index ix = ChunkGen.index(nat);
         int s = nat.sector(Math.min(nat.size - 1, X0), Math.min(nat.size - 1, Y0));
         if (nat.organicAt(s) != Nation.O_PARK) return;
+        ChunkGen.Park park = ChunkGen.park(nat, s);
+        if (park.paths.length == 0) return;
         int lawn = G[Tile.PARK], path = G[Tile.PLAZA];
-        float h = 0.25f;
         for (int ty = 0; ty < CHUNK; ty++)
             for (int tx = 0; tx < CHUNK; tx++) {
                 int k = t(X0 + tx, Y0 + ty);
                 if (k != Tile.PLAZA && k != Tile.PARK) continue;
+                if (ChunkGen.parkPathDist(park, X0 + tx + 0.5f, Y0 + ty + 0.5f) > 2.5f) continue;
                 for (int j = 0; j < ppt; j++)
                     for (int i = 0; i < ppt; i++) {
-                        float fx = X0 + tx + (i + 0.5f) / ppt, fy = Y0 + ty + (j + 0.5f) / ppt;
-                        float v = ix.trees.value(fx / 27f + 300, fy / 27f - 90);
-                        float gx = (ix.trees.value((fx + h) / 27f + 300, fy / 27f - 90) - v) / h, gy = (ix.trees.value(fx / 27f + 300, (fy + h) / 27f - 90) - v) / h;
-                        float gl = (float) Math.sqrt(gx * gx + gy * gy);
-                        if (gl < 1e-5f) continue;
-                        float d = (Math.abs(v) - 0.03f) / gl; // tiles from the path's edge (negative inside)
-                        if (d > 1.5f && k == Tile.PARK) continue;
+                        float d = ChunkGen.parkPathDist(park, X0 + tx + (i + 0.5f) / ppt, Y0 + ty + (j + 0.5f) / ppt) - 0.95f;
                         float cov = Math.max(0, Math.min(1, 0.5f - d * ppt));
                         int o = (ty * ppt + j) * side + tx * ppt + i;
                         int base = k == Tile.PLAZA ? lawn : pix[o];
@@ -1364,6 +1359,20 @@ public final class MapPainter {
         for (int i = 0; i < n; i++) {
             float a = i * dash * 2 / len, b = (i * dash * 2 + dash) / len;
             g.line(x1 + dx * a, y1 + dy * a, x1 + dx * b, y1 + dy * b, w);
+        }
+    }
+
+    /**
+     * Low memory (the phone asked the app to give some back): drops every cached picture and the spare ones, which
+     * are painted again as they're needed. The pictures of the whole map stay. Call between frames.
+     */
+    public void trimCaches() {
+        for (GImage i : cache.values()) i.recycle();
+        cache.clear();
+        cacheBytes = 0;
+        for (int l = 0; l < spare.length; l++) {
+            if (spare[l] != null) spare[l].recycle();
+            spare[l] = null;
         }
     }
 

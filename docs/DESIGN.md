@@ -553,11 +553,19 @@ engines and rotors from the nearest vehicles of each kind, with Doppler; the tow
 rain, storms, fire, a panicking crowd, a horde's rumble, a fight off-screen) glide to the levels the director
 sets every quarter second. The score is seven stems in one key and tempo (24 s loops); a cue (calm, tension,
 battle, aftermath, strategic) is a mix of them, so changing cue is a cross-fade that stays in time. Everything is
-rendered once at start on a background thread (about 10 MB); until a buffer is ready it is simply skipped. On
+rendered once at start on a background thread (about 10 MB); until a buffer is ready it is simply skipped. The game's
+thread never waits for the audio thread: `Mixer` queues what it is asked (one-shots in a fixed ring, each bed's and
+the cue's latest values) under a lock held only to write a few numbers, and the audio thread copies them out and
+applies them at the start of each buffer, mixing on tables only it touches. Nothing is allocated while mixing. On
 the desktop `AudioDump` writes it all, and a captured game, to WAV files.
 
 The simulation steps inside the frame within a 28 ms budget; when a fast-forward speed is more than the phone can
-do, the rest is dropped rather than queued, and the speed button shows the rate actually reached.
+do, the rest is dropped rather than queued, and the speed button shows the rate actually reached. When the frames
+themselves stay slow (`FrameWatch`: a smoothed frame time over 50 ms for 8 seconds, after the first frames of a game),
+the detail comes down a step at a time and the player is told: effects low, then flat buildings and at most 40,000
+people in detail, then 20,000. The steps are never saved and Settings' Auto detail turns them off. Android's
+`onTrimMemory` drops the street chunks and painted pictures (`Game.trimMemory`), and at a critical level asks for the
+second step too.
 
 ## At real scale
 

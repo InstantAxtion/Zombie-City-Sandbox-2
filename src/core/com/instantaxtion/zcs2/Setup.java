@@ -29,10 +29,19 @@ public final class Setup {
         return newGame(c, size, preset, seed, sc, threads, role, maxInd, null);
     }
 
+    /**
+     * What a new game being built is doing now, in words, for the loading screen (it reads it from another thread;
+     * nothing in the game depends on it).
+     */
+    public static volatile String stage = "";
+
     /** As above, on a region already generated from the same size, preset and seed (the New Game preview's), or null. */
     public static World newGame(Content c, int size, int preset, long seed, Content.Scenario sc, int threads, int role, int maxInd, Region pre) {
         if (role < 0) role = defaultRole(sc);
-        Region r = pre != null && pre.W == size && pre.preset == preset && pre.seed == seed ? pre : region(size, preset, seed, threads);
+        boolean reuse = pre != null && pre.W == size && pre.preset == preset && pre.seed == seed;
+        stage = reuse ? "The map is ready" : national(size) ? "Laying out the country: land, rivers, towns and roads" : "Laying out the map";
+        Region r = reuse ? pre : region(size, preset, seed, threads);
+        stage = "Moving the people into their homes";
         World w = new World(c, r, seed, threads);
         w.maxIndividuals = maxInd;
         w.scenario = sc;
@@ -46,10 +55,12 @@ public final class Setup {
         h.maxInd = maxInd;
         h.scenarioIni = sc == null ? "" : sc.toIni();
         if (sc != null && sc.season >= 0) w.weather.startDay = sc.season % 365;
+        stage = "Manning the police stations and the bases";
         forces(w);
         Region.Settlement city = r.city();
         originX = city.cx * 16f;
         originY = city.cy * 16f;
+        stage = "Starting the outbreak";
         if (sc != null) {
             scenario(w, sc);
             extras(w, sc);
@@ -69,6 +80,7 @@ public final class Setup {
         w.stats.startCivilians = w.sec.totalPop();
         w.stats.startPeople = Audit.people(w);
         w.stats.event("The day begins in " + r.name, -1, -1);
+        stage = "";
         return w;
     }
 

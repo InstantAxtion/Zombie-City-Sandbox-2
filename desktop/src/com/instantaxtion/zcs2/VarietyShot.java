@@ -98,6 +98,10 @@ public final class VarietyShot {
             all.add(new Object[]{"power_street", 0.4f, best.pts[m], best.pts[m + 1]});
         }
         for (Object[] v : extra) all.add(v);
+        if (System.getenv("VIEW") != null) { // VIEW=tx,ty,zoom: one more view, at a tile
+            String[] q = System.getenv("VIEW").split(",");
+            all.add(new Object[]{"view_" + q[0] + "_" + q[1] + "_" + q[2], Float.parseFloat(q[2]), Float.parseFloat(q[0]) * 16, Float.parseFloat(q[1]) * 16});
+        }
         for (Object[] v : all) {
             String name = (String) v[0];
             if (only != null && !name.matches(only)) continue;

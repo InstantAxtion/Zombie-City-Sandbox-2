@@ -30,6 +30,8 @@ public final class Settings {
     public int autoSlow = 2;
     /** A line of help the first time each tool is picked (each shown once). */
     public boolean tips = true;
+    /** Lower the detail by itself when frames stay slow (FrameWatch). */
+    public boolean autoDetail = true;
     public static final String[] AUTOSLOW_NAMES = {"Never", "Biggest only", "All events"};
 
     /** Does fast-forward stop for this kind of alert (Records.A_*)? */
@@ -65,6 +67,7 @@ public final class Settings {
         colourBlind = b(p, "colourBlind", colourBlind);
         autoSlow = Math.max(0, Math.min(2, i(p, "autoSlow", autoSlow)));
         tips = b(p, "tips", tips);
+        autoDetail = b(p, "autoDetail", autoDetail);
     }
 
     public void save(Platform p) {
@@ -92,6 +95,7 @@ public final class Settings {
         p.setPref("colourBlind", "" + colourBlind);
         p.setPref("autoSlow", "" + autoSlow);
         p.setPref("tips", "" + tips);
+        p.setPref("autoDetail", "" + autoDetail);
     }
 
     private static int i(Platform p, String k, int def) {

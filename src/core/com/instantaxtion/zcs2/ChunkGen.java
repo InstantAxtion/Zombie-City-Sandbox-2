@@ -796,12 +796,107 @@ public final class ChunkGen {
     }
 
     /** A park's ground: lawns, clumps of trees, winding paths (contours of a noise, so they run on across chunks), ponds. */
+    private Park park;
+
     private byte parkTile(int tx, int ty, int d) {
-        float v = ix.trees.value(tx / 27f + 300, ty / 27f - 90);
-        if (StrictMath.abs(v) < 0.03f) return Tile.PLAZA;
-        float w = ix.wob.value(tx / 17f + 90, ty / 17f + 33);
-        if (w > 0.7f && d > 3) return Tile.WATER;
-        return treeAt(tx, ty, 0.12f) ? Tile.TREE : Tile.PARK;
+        if (park == null) park = park(n, sec);
+        return parkTileAt(n, ix, park, tx, ty, d);
+    }
+
+    /**
+     * A park sector's layout: a few gently curved paths from its entrances (points on its sides, shared with the
+     * neighbour across each, so paths run on from park to park and come in from the streets) to a small round plaza
+     * near its middle, sometimes a pond beside it, and sometimes one straight walk from side to side lined with trees.
+     * A pure function of the nation and the sector.
+     */
+    static final class Park {
+        float[][] paths = new float[0][];
+        float hubX, hubY, pondX, pondY, pondR = -1, walkAX, walkAY, walkBX, walkBY;
+        boolean walk;
+    }
+
+    static Park park(Nation n, int s) {
+        Park p = new Park();
+        int sx = s % n.sw, sy = s / n.sw, X0 = sx * S, Y0 = sy * S;
+        long seed = n.seed;
+        p.hubX = X0 + 32 + (Rng.unit(seed, s, 0x9A1) - 0.5f) * 16;
+        p.hubY = Y0 + 32 + (Rng.unit(seed, s, 0x9A2) - 0.5f) * 16;
+        float[][] ent = new float[4][];
+        int on = 0;
+        for (int k = 0; k < 4; k++) {
+            int qx = sx + (k == 1 ? -1 : k == 3 ? 1 : 0), qy = sy + (k == 0 ? -1 : k == 2 ? 1 : 0);
+            if (qx < 0 || qy < 0 || qx >= n.sw || qy >= n.sw) continue;
+            int t = qy * n.sw + qx;
+            if (!n.built(t)) continue;
+            boolean parkBoth = n.organic[t] == Nation.O_PARK;
+            // the shared side's hash, the same from both sides
+            long key = (long) Math.min(s, t) * 2 + (k == 1 || k == 3 ? 1 : 0);
+            if (Rng.unit(seed ^ 0xE7EL, key, 1) >= (parkBoth ? 0.3f : 0.45f)) continue;
+            float at = 18 + Rng.unit(seed ^ 0xE7EL, key, 2) * 28;
+            ent[k] = k == 0 ? new float[]{X0 + at, Y0} : k == 2 ? new float[]{X0 + at, Y0 + S} : k == 1 ? new float[]{X0, Y0 + at} : new float[]{X0 + S, Y0 + at};
+            on++;
+        }
+        if (on < 2) return p; // (a lawn and its trees: a path needs somewhere to go)
+        // a straight walk, avenue of trees, between two entrances facing each other
+        for (int k = 0; k < 2 && !p.walk; k++)
+            if (ent[k] != null && ent[k + 2] != null && Rng.unit(seed, s, 0x9A3 + k) < 0.3f) {
+                p.walk = true;
+                p.walkAX = ent[k][0];
+                p.walkAY = ent[k][1];
+                p.walkBX = ent[k + 2][0];
+                p.walkBY = ent[k + 2][1];
+            }
+        java.util.List<float[]> paths = new java.util.ArrayList<float[]>();
+        for (int k = 0; k < 4; k++) {
+            if (ent[k] == null) continue;
+            float ax = ent[k][0], ay = ent[k][1], bx = p.hubX, by = p.hubY;
+            // a quadratic curve, bowed gently to one side
+            float mx = (ax + bx) / 2, my = (ay + by) / 2, dx = bx - ax, dy = by - ay, l = (float) StrictMath.sqrt(dx * dx + dy * dy);
+            float bow = (Rng.unit(seed, s, 0x9B0 + k) - 0.5f) * 0.5f * l;
+            float cx = mx - dy / Math.max(1, l) * bow, cy = my + dx / Math.max(1, l) * bow;
+            float[] pts = new float[26];
+            for (int i = 0; i <= 12; i++) {
+                float u = i / 12f, a = (1 - u) * (1 - u), b2 = 2 * u * (1 - u), c = u * u;
+                pts[i * 2] = a * ax + b2 * cx + c * bx;
+                pts[i * 2 + 1] = a * ay + b2 * cy + c * by;
+            }
+            paths.add(pts);
+        }
+        if (p.walk) paths.add(new float[]{p.walkAX, p.walkAY, p.walkBX, p.walkBY});
+        p.paths = paths.toArray(new float[0][]);
+        if (Rng.unit(seed, s, 0x9A4) < 0.45f) {
+            double ang = Rng.unit(seed, s, 0x9A5) * 6.283;
+            p.pondR = 5 + Rng.unit(seed, s, 0x9A6) * 4;
+            p.pondX = p.hubX + (float) StrictMath.cos(ang) * (p.pondR + 4);
+            p.pondY = p.hubY + (float) StrictMath.sin(ang) * (p.pondR + 4);
+        }
+        return p;
+    }
+
+    /** Tiles from (x, y) to the nearest path's middle line (or 99 if there are none near). */
+    static float parkPathDist(Park p, float x, float y) {
+        float best = 99 * 99;
+        for (float[] pts : p.paths)
+            for (int i = 0; i + 3 < pts.length; i += 2) best = StrictMath.min(best, segDist2(x, y, pts[i], pts[i + 1], pts[i + 2], pts[i + 3]));
+        float hub = (float) StrictMath.sqrt((x - p.hubX) * (x - p.hubX) + (y - p.hubY) * (y - p.hubY)) - 2.5f; // the plaza
+        return StrictMath.min((float) StrictMath.sqrt(best), p.paths.length > 0 ? StrictMath.max(0, hub) : 99);
+    }
+
+    /** The tile a park has at (tx, ty), d tiles from the nearest road: paths, the pond, the walk's trees, lawns and clumps. */
+    static byte parkTileAt(Nation n, Index ix, Park p, int tx, int ty, int d) {
+        float x = tx + 0.5f, y = ty + 0.5f;
+        float pd = parkPathDist(p, x, y);
+        if (pd <= 0.95f) return Tile.PLAZA;
+        if (p.pondR > 0 && d > 3) {
+            float dx = (x - p.pondX) / p.pondR, dy = (y - p.pondY) / (p.pondR * 0.75f);
+            if (dx * dx + dy * dy < 1) return Tile.WATER;
+        }
+        if (p.walk) {
+            float wd = (float) StrictMath.sqrt(segDist2(x, y, p.walkAX, p.walkAY, p.walkBX, p.walkBY));
+            if (wd > 2.2f && wd < 3.2f && ((tx + ty) % 3) == 0) return Tile.TREE; // the avenue's trees
+        }
+        if (pd < 2.2f) return Tile.PARK; // the path's verges clear
+        return Rng.unit(n.seed ^ 0x7EE, tx, ty) < 0.12f * (1 + ix.trees.value(tx / 5f, ty / 5f) * 2.2f) ? Tile.TREE : Tile.PARK;
     }
 
     /** Buildings along every town street in the chunk, both sides, each street's lots from its own stream. */

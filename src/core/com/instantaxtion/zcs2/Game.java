@@ -170,9 +170,16 @@ public final class Game {
     private boolean ended;
     private float prevZoom = 0.6f, prevX, prevY;
 
+    /** The frame-time watchdog: lowers the detail on a phone that can't keep up. */
+    final FrameWatch watch = new FrameWatch();
+
+    /** Under this much heap the New Game screen starts on the State map rather than the Country. */
+    static final long SMALL_HEAP = 240L << 20;
+
     public Game(Platform pf) {
         this.pf = pf;
         settings.load(pf);
+        if (pf.maxMemory() < SMALL_HEAP) ngSize = 0; // (an old or small phone: the smaller country to start with)
         audio = new AudioDirector(pf);
         try {
             // the built-in content first (its data sections stay in use where a mod has none of its own)...
@@ -332,6 +339,11 @@ public final class Game {
     private void frameInner(Gfx g, float dt) {
         lastG = g;
         runPosted();
+        // a phone that can't keep up: the detail comes down a step (FrameWatch), unless the player said not to
+        if (screen == S_PLAY && w != null && settings.autoDetail && watch.frame(dt)) {
+            applySettings();
+            toast(watch.says());
+        }
         dt = Math.min(dt, 0.1f);
         frameAcc += dt;
         frames++;
@@ -1276,8 +1288,15 @@ public final class Game {
     }
 
     private float spin;
+    /** How long the loading screen has been up (reset when one opens). */
+    private float loadingT;
+    private int loadingSeen = -1;
 
     private void loading(Gfx g, float dt) {
+        if (loadingSeen != loadGen) {
+            loadingSeen = loadGen;
+            loadingT = 0;
+        }
         int W = g.width(), H = g.height();
         g.color(0xFF0E1116);
         g.fillRect(0, 0, W, H);
@@ -1290,6 +1309,20 @@ public final class Game {
         }
         g.color(Ui.TEXT);
         g.text(loadingText, W / 2f, H / 2f + ui.dp(60), ui.dp(15), Gfx.ALIGN_CENTER, false);
+        // what the build is doing now and for how long, so a slow phone is seen to be working; and a way out
+        // (the back gesture does the same, but in full screen it isn't obvious)
+        loadingT += dt;
+        String st = Setup.stage;
+        if (st != null && st.length() > 0) {
+            g.color(Ui.DIM);
+            g.text(Ui.fit(g, st + "...", W - ui.dp(32), ui.dp(13), false), W / 2f, H / 2f + ui.dp(86), ui.dp(13), Gfx.ALIGN_CENTER, false);
+        }
+        if (loadingT > 3) {
+            g.color(Ui.DIM);
+            g.text((int) loadingT + " s", W / 2f, H / 2f + ui.dp(108), ui.dp(12), Gfx.ALIGN_CENTER, false);
+        }
+        float cw = ui.dp(140), ch = ui.dp(44);
+        ui.button("loadcancel", (W - cw) / 2, H - ch - ui.dp(48), cw, ch, "Cancel", false, 14);
         if (loadError != null) {
             Throwable le = loadError;
             if (le instanceof SaveIO.TooOld) error = "The save " + saveTitle(tooOld) + " was made with an older version of the game, which this one can't read. "
@@ -1347,15 +1380,15 @@ public final class Game {
 
     void applySettings() {
         if (view != null) {
-            view.lean3d = settings.lean3d;
+            view.lean3d = watch.lean3d(settings.lean3d);
             view.blood = settings.blood;
             view.healthBars = settings.healthBars;
             view.names = settings.names;
             view.unitNames = settings.unitNames;
-            view.effects = settings.effects;
+            view.effects = watch.effects(settings.effects);
             view.map.realistic = settings.realistic;
         }
-        if (w != null && replay == null) Actions.maxIndividuals(w, settings.maxIndividuals);
+        if (w != null && replay == null) Actions.maxIndividuals(w, watch.maxIndividuals(settings.maxIndividuals));
         audio.applySettings(settings);
         WorldView.palette(settings.colourBlind);
     }
@@ -3607,6 +3640,7 @@ public final class Game {
                 {"set:minimap", "Minimap", "?" + s.minimap},
                 {"set:ui", "Button size", new String[]{"Small", "Normal", "Large"}[s.uiSize]},
                 {"set:fps", "Frame rate", s.fpsCap == 30 ? "30 (saver)" : "60"},
+                {"set:autodetail", "Auto detail (slow phones)", "?" + s.autoDetail},
                 {"set:debug", "Frame rate (for testing)", "?" + s.debug},
                 {"#", "Learning"},
                 {"tut:restart", "The tutorial", "Play it"},
@@ -4710,6 +4744,7 @@ public final class Game {
                 paused = w != null && w.ended;
                 return;
             case "continue": loadFrom("autosave.sav"); return;
+            case "loadcancel": if (screen == S_LOADING) cancelLoading(); return;
             case "load":
             case "loadp": saving = false; back = screen; screen = S_SLOTS; return;
             case "save": saving = true; back = S_PAUSE; screen = S_SLOTS; return;
@@ -5062,7 +5097,7 @@ public final class Game {
         }
     }
 
-    private void setting(String k) {
+    void setting(String k) {
         Settings s = settings;
         switch (k) {
             case "sound": s.sound = (s.sound + 20) % 120; break;
@@ -5086,6 +5121,11 @@ public final class Game {
             case "shake": s.shake = !s.shake; break;
             case "effects": s.effects = (s.effects + 1) % 3; break;
             case "fps": s.fpsCap = s.fpsCap == 30 ? 60 : 30; break;
+            case "autodetail":
+                s.autoDetail = !s.autoDetail;
+                if (!s.autoDetail) watch.level = 0; // (the player's own detail back)
+                watch.reset();
+                break;
             case "debug": s.debug = !s.debug; break;
             case "tips": s.tips = !s.tips; break;
             case "gpu":
@@ -5127,8 +5167,19 @@ public final class Game {
             pf.setPref("info." + name, saveInfo());
             if (!name.equals("autosave")) toast("Saved");
         } catch (Exception e) {
-            toast("Couldn't save: " + e.getMessage());
+            toast(saveFailed(e));
         }
+    }
+
+    /**
+     * Why a save failed, for the player. A full phone is said plainly (the save before it is still there: a new one
+     * is written beside it and only then put in its place).
+     */
+    static String saveFailed(Exception e) {
+        String m = String.valueOf(e.getMessage());
+        if (m.contains("ENOSPC") || m.toLowerCase(java.util.Locale.ROOT).contains("no space"))
+            return "Couldn't save: the phone's storage is full. Free some space; your last save is kept.";
+        return "Couldn't save: " + m;
     }
 
     private String saveInfo() {
@@ -5138,10 +5189,20 @@ public final class Game {
     /** Compresses a snapshot into name.tmp, then puts it in place of name.sav (the old save goes only once the new one is whole). */
     private void writeSave(String name, SaveIO.Snapshot snap) throws java.io.IOException {
         OutputStream out = pf.openWrite(name + ".tmp");
+        boolean whole = false;
         try {
             SaveIO.compress(snap, out);
-        } finally {
             out.close();
+            whole = true;
+        } finally {
+            if (!whole) {
+                // (the storage filled up, or the write failed: no half a save left lying about)
+                try {
+                    out.close();
+                } catch (java.io.IOException ignored) {
+                }
+                pf.delete(name + ".tmp");
+            }
         }
         if (!pf.rename(name + ".tmp", name + ".sav")) {
             InputStream in = pf.openRead(name + ".tmp");
@@ -5204,7 +5265,7 @@ public final class Game {
                 } catch (final Exception e) {
                     post(new Runnable() {
                         public void run() {
-                            toast("Couldn't save: " + e.getMessage());
+                            toast(saveFailed(e));
                         }
                     });
                 }
@@ -6177,6 +6238,41 @@ public final class Game {
         return java.util.Arrays.deepToString(tutorialKeep()) + " " + screen + " " + (w == null) + " " + paused + " " + hideUi;
     }
 
+
+    /**
+     * The phone is short of memory (Android's onTrimMemory/onLowMemory): drops what is only a cache, the street
+     * chunks nobody is using and the painted pictures, all made again as needed. Call on the game's thread
+     * (through {@link #post}). {@code hard} also folds people in the street back into the counts sooner, by asking
+     * for fewer in detail: the watchdog's second level, for the rest of this run of the app.
+     */
+    public void trimMemory(boolean hard) {
+        if (view != null) {
+            view.map.trimCaches();
+            if (view.np != null) view.np.trimCaches();
+        }
+        if (w != null && w.r.cache != null) w.r.cache.clear();
+        if (hard && settings.autoDetail && watch.level < 2) {
+            watch.level = 2;
+            applySettings();
+        }
+    }
+
+    /** Is a game open (being played or paused), so the app's being killed now would leave one to continue? */
+    public boolean inGame() {
+        World ww = w;
+        return ww != null && !ww.ended && replay == null && !tut.owns(ww) && (screen == S_PLAY || screen == S_PAUSE);
+    }
+
+    /** What the autosave holds, in a line ("Coast, day 3 ..."), or null if there is none. */
+    public String autosaveInfo() {
+        if (!pf.exists("autosave.sav")) return null;
+        return pf.pref("info.autosave", "");
+    }
+
+    /** Continue from the autosave (the app was closed with a game open): as the menu's Continue. On the game's thread. */
+    public void continueAutosave() {
+        if (w == null && screen == S_MENU && error == null && pf.exists("autosave.sav")) loadFrom("autosave.sav");
+    }
 
     /** Pausing the app (phone call, home button): stop and keep a save, finished before returning (the app may be stopped next). */
     public void onPause() {

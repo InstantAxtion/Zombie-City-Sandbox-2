@@ -5,8 +5,12 @@ package com.instantaxtion.zcs2;
  * fade on any voice taken over, so nothing clicks), looping beds whose volume, pan and pitch glide, the score's
  * stems cross-fading between cues, and a limiter at the end so the sum never clips.
  *
- * The platform's audio thread calls mix(); the game's thread calls the rest. They share the tables under this
- * object's lock, and nothing here allocates after construction.
+ * The platform's audio thread calls mix(); the game's thread calls the rest, and never waits for the audio thread:
+ * what the game asks for (a sound played, a bed's level, the cue, the volumes) is written to a queue and to pending
+ * values under a small lock of its own ({@code cmdLock}), held only to write a few numbers. At the start of each
+ * buffer the audio thread copies them out under that lock (a few hundred numbers at most) and applies them to its
+ * own tables, which only it touches while mixing ({@code mixLock}: only the tests' {@link #busy()} takes it from
+ * another thread). Nothing here allocates after construction.
  */
 public final class Mixer {
     public static final int VOICES = 24, TAILS = 6, LOOPS = 20;
@@ -40,14 +44,41 @@ public final class Mixer {
     private final short[][] sData = new short[Synth.STEMS][];
     private final float[] sVol = new float[Synth.STEMS], sT = new float[Synth.STEMS];
     private float mPos;
-    private int cue = -1;
-    private float musicMaster = 0.5f;
 
     private float sfxBus = 1, musicBus = 1;
     private boolean mono;
     private float limGain = 1;
     /** Sounds asked for (played or not), for tests and tools. */
     public int requests;
+
+    // ---------------------------------------------------------------- what the game asked for, not yet applied
+    /** Held by the game's thread to write a request and by the audio thread to copy them out: never for long. */
+    private final Object cmdLock = new Object();
+    /** Held by the audio thread while it mixes (and by busy(), for the tests). The game's thread never takes it. */
+    private final Object mixLock = new Object();
+    /** One-shots asked for since the last buffer, a ring (beyond QUEUE a buffer, the newest are dropped). */
+    static final int QUEUE = 256;
+    private final short[][] qData = new short[QUEUE][], aData = new short[QUEUE][];
+    private final int[] qId = new int[QUEUE], qPrio = new int[QUEUE], qSame = new int[QUEUE];
+    private final float[] qVol = new float[QUEUE], qPan = new float[QUEUE], qStep = new float[QUEUE];
+    private final int[] aId = new int[QUEUE], aPrio = new int[QUEUE], aSame = new int[QUEUE];
+    private final float[] aVol = new float[QUEUE], aPan = new float[QUEUE], aStep = new float[QUEUE];
+    private int qN;
+    /** The beds asked for: each slot's latest request (dirty), and "stop them all" since the last buffer. */
+    private final short[][] pLData = new short[LOOPS][], bLData = new short[LOOPS][];
+    private final int[] pLId = new int[LOOPS], bLId = new int[LOOPS];
+    private final float[] pLVol = new float[LOOPS], pLPan = new float[LOOPS], pLPitch = new float[LOOPS];
+    private final float[] bLVol = new float[LOOPS], bLPan = new float[LOOPS], bLPitch = new float[LOOPS];
+    private final boolean[] pLDirty = new boolean[LOOPS], bLDirty = new boolean[LOOPS];
+    private boolean pStopAll;
+    /** The stems' targets for the cue (the game's thread works them out), the buses and mono, once changed. */
+    private final float[] pST = new float[Synth.STEMS];
+    private boolean pSTDirty, pBusDirty;
+    private float pSfx = 1, pMusic = 1;
+    private boolean pMono;
+    /** The cue and the music's level as the game set them (the game's own copy: cue() never asks the audio thread). */
+    private int cueSet = -1;
+    private float musicMasterSet = 0.5f;
 
     public Mixer(Synth synth) {
         this.synth = synth;
@@ -86,7 +117,23 @@ public final class Mixer {
         if (s == null || s.length < 4) return false;
         float p = Math.max(-1, Math.min(1, pan));
         float step = Synth.step(id) * Math.max(0.25f, Math.min(4, pitch));
-        synchronized (this) {
+        synchronized (cmdLock) {
+            if (qN >= QUEUE) return false;
+            qData[qN] = s;
+            qId[qN] = id;
+            qVol[qN] = volume;
+            qPan[qN] = p;
+            qStep[qN] = step;
+            qPrio[qN] = prio;
+            qSame[qN] = maxSame;
+            qN++;
+        }
+        return true;
+    }
+
+    /** A one-shot taken from the queue: into a free voice, or one it may take over (the audio thread). */
+    private boolean start(short[] s, int id, float volume, float p, float step, int prio, int maxSame) {
+        {
             int v = -1, same = 0, quietSame = -1;
             float qs = Float.MAX_VALUE;
             for (int i = 0; i < VOICES; i++) {
@@ -153,9 +200,21 @@ public final class Mixer {
     public void setLoop(int slot, int id, float volume, float pan, float pitch) {
         if (slot < 0 || slot >= LOOPS) return;
         short[] s = id >= 0 ? synth.peek(id) : null;
+        synchronized (cmdLock) {
+            pLData[slot] = s;
+            pLId[slot] = id;
+            pLVol[slot] = volume;
+            pLPan[slot] = pan;
+            pLPitch[slot] = pitch;
+            pLDirty[slot] = true;
+        }
+    }
+
+    /** A bed's request applied (the audio thread). */
+    private void applyLoop(int slot, short[] s, int id, float volume, float pan, float pitch) {
         float p = Math.max(-1, Math.min(1, pan));
         float v = Math.max(0, volume);
-        synchronized (this) {
+        {
             if (s != lData[slot]) {
                 if (s == null) v = 0;
                 else if (lData[slot] == null || lL[slot] + lR[slot] < 0.002f) {
@@ -172,23 +231,39 @@ public final class Mixer {
         }
     }
 
-    public synchronized void stopLoops() {
-        for (int k = 0; k < LOOPS; k++) lLT[k] = lRT[k] = 0;
+    /** Every bed fades out (until set again). Never waits for the audio thread. */
+    public void stopLoops() {
+        synchronized (cmdLock) {
+            pStopAll = true;
+            for (int k = 0; k < LOOPS; k++) {
+                pLDirty[k] = false; // (asked for before the stop: the stop wins)
+                pLData[k] = null;
+            }
+        }
     }
 
     /** Chooses the score's cue; the stems cross-fade to it. */
-    public synchronized void setCue(int c) {
-        cue = Math.max(0, Math.min(CUES - 1, c));
-        for (int k = 0; k < Synth.STEMS; k++) sT[k] = CUE_MIX[cue][k] * musicMaster;
+    public void setCue(int c) {
+        synchronized (cmdLock) {
+            cueSet = Math.max(0, Math.min(CUES - 1, c));
+            for (int k = 0; k < Synth.STEMS; k++) pST[k] = CUE_MIX[cueSet][k] * musicMasterSet;
+            pSTDirty = true;
+        }
     }
 
-    public synchronized int cue() {
-        return cue;
+    public int cue() {
+        synchronized (cmdLock) {
+            return cueSet;
+        }
     }
 
-    public synchronized void setMusicVolume(float v) {
-        musicMaster = Math.max(0, v);
-        if (cue >= 0) setCue(cue);
+    public void setMusicVolume(float v) {
+        int c;
+        synchronized (cmdLock) {
+            musicMasterSet = Math.max(0, v);
+            c = cueSet;
+        }
+        if (c >= 0) setCue(c);
     }
 
     /** The old interface: a track number (now a cue) and a volume. */
@@ -198,20 +273,90 @@ public final class Mixer {
     }
 
     /** The effects bus and the music bus (0..1 each, the player's settings). */
-    public synchronized void setVolumes(float sfx, float music) {
-        sfxBus = Math.max(0, sfx);
-        musicBus = Math.max(0, music);
+    public void setVolumes(float sfx, float music) {
+        synchronized (cmdLock) {
+            pSfx = Math.max(0, sfx);
+            pMusic = Math.max(0, music);
+            pBusDirty = true;
+        }
     }
 
-    public synchronized void setMono(boolean m) {
-        mono = m;
+    public void setMono(boolean m) {
+        synchronized (cmdLock) {
+            pMono = m;
+            pBusDirty = true;
+        }
     }
 
-    /** Voices playing now (for tests and the debug line). */
-    public synchronized int busy() {
-        int n = 0;
-        for (int i = 0; i < VOICES; i++) if (vData[i] != null) n++;
-        return n;
+    /** Voices playing now, with what's been asked for applied (for the tests: it waits for a mix in progress). */
+    public int busy() {
+        synchronized (mixLock) {
+            applyPending();
+            int n = 0;
+            for (int i = 0; i < VOICES; i++) if (vData[i] != null) n++;
+            return n;
+        }
+    }
+
+    /**
+     * Copies out what the game asked for since the last buffer (under cmdLock, only copying) and applies it to the
+     * mixer's own tables (the audio thread, holding mixLock). In the order asked: the stop, the beds, the one-shots.
+     */
+    private void applyPending() {
+        int n;
+        boolean stop, st, bus;
+        float sfx, mus;
+        boolean mo;
+        synchronized (cmdLock) {
+            n = qN;
+            for (int i = 0; i < n; i++) {
+                aData[i] = qData[i];
+                qData[i] = null;
+                aId[i] = qId[i];
+                aVol[i] = qVol[i];
+                aPan[i] = qPan[i];
+                aStep[i] = qStep[i];
+                aPrio[i] = qPrio[i];
+                aSame[i] = qSame[i];
+            }
+            qN = 0;
+            stop = pStopAll;
+            pStopAll = false;
+            for (int k = 0; k < LOOPS; k++) {
+                bLDirty[k] = pLDirty[k];
+                if (!pLDirty[k]) continue;
+                pLDirty[k] = false;
+                bLData[k] = pLData[k];
+                pLData[k] = null;
+                bLId[k] = pLId[k];
+                bLVol[k] = pLVol[k];
+                bLPan[k] = pLPan[k];
+                bLPitch[k] = pLPitch[k];
+            }
+            st = pSTDirty;
+            pSTDirty = false;
+            if (st) for (int k = 0; k < Synth.STEMS; k++) sT[k] = pST[k];
+            bus = pBusDirty;
+            pBusDirty = false;
+            sfx = pSfx;
+            mus = pMusic;
+            mo = pMono;
+        }
+        if (bus) {
+            sfxBus = sfx;
+            musicBus = mus;
+            mono = mo;
+        }
+        if (stop) for (int k = 0; k < LOOPS; k++) lLT[k] = lRT[k] = 0;
+        for (int k = 0; k < LOOPS; k++) {
+            if (!bLDirty[k]) continue;
+            applyLoop(k, bLData[k], bLId[k], bLVol[k], bLPan[k], bLPitch[k]);
+            bLData[k] = null;
+        }
+        for (int i = 0; i < n; i++) {
+            start(aData[i], aId[i], aVol[i], aPan[i], aStep[i], aPrio[i], aSame[i]);
+            aData[i] = null;
+        }
     }
 
     private static final float LIMIT = 0.89f, REL = 1f / (0.25f * Synth.RATE), LOOP_GLIDE = 1f / (0.12f * Synth.RATE),
@@ -219,7 +364,8 @@ public final class Mixer {
 
     /** Fills out with frames of interleaved stereo. */
     public void mix(short[] out, int frames) {
-        synchronized (this) {
+        synchronized (mixLock) {
+            applyPending();
             for (int k = 0; k < Synth.STEMS; k++) if (sData[k] == null) sData[k] = synth.stem(k);
             int stemLen = 0;
             for (int k = 0; k < Synth.STEMS; k++) if (sData[k] != null) stemLen = sData[k].length;

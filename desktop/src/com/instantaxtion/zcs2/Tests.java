@@ -819,8 +819,8 @@ public final class Tests {
             350794609727050026L, -194660480813946018L, -6916372190236208595L, 8371790037975010950L};
     static final int[] OLD_REGION_NAMES = {-432190659, -1698590290, 987147127, -170146497, 1805316018, -2130176824, -2143075508, -1708706981};
     // (re-recorded in P10: downtown blocks of one, two and four lattice cells, towers round plazas; again for the
-    // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs; and for smooth streets)
-    static final long[] OLD_NATION = {-6072594094243595184L, -1599870169958890584L, -9118755457437775208L, 1080923880863016083L};
+    // world's variety: curving suburbs, central stations, landmarks, power lines, fields, farmsteads, roofs; and for smooth streets, then clean layouts, loops and park paths)
+    static final long[] OLD_NATION = {439716891720831435L, -427028158273651370L, -7369997145487993283L, 1774849447145376599L};
     static final int OLD_NAMES = 1579710398;
 
     static void dataMoved() throws Exception {
@@ -4022,6 +4022,7 @@ public final class Tests {
         lifeTests();
         ServicesTests.define();
         GuideTests.define();
+        ReleaseTests.define();
     }
 
     // ------------------------------------------------------------------ active-area paging (docs/SCALE_PLAN.md P2)
@@ -4555,6 +4556,25 @@ public final class Tests {
                 }
             }
         });
+        test("nation: Islands and Archipelago have islands of a good size, with towns, on every seed and size", new T() {
+            public void run() {
+                StringBuilder sb = new StringBuilder();
+                for (int p = 0; p < Data.presetCount(); p++) {
+                    Data.Preset dp = Data.preset(p);
+                    if (dp.islands <= 0 && !dp.archipelago) continue;
+                    for (int size : new int[]{20480, 28672})
+                        for (long seed = 1; seed <= 3; seed++) {
+                            Nation n = NationGen.generate(size, p, seed, 2);
+                            int[] c = islandCount(n);
+                            int need = dp.archipelago ? 7 : 3, towns = dp.archipelago ? 5 : 2;
+                            check(c[0] >= need && c[1] >= towns, dp.name + " " + size + " seed " + seed + ": " + c[0] + " islands of 4 km2 or more, " + c[1] + " with towns");
+                            check(!dp.archipelago || !n.ferries.isEmpty(), dp.name + " " + size + " seed " + seed + ": no ferries");
+                            sb.append(String.format("%s %d/%d: %d islands, %d with towns, %d ferries; ", dp.name, size, seed, c[0], c[1], n.ferries.size()));
+                        }
+                }
+                System.out.println("        " + sb);
+            }
+        });
         test("nation: facilities follow the population", new T() {
             public void run() {
                 Nation n = country();
@@ -4679,6 +4699,50 @@ public final class Tests {
                     if (ChunkGen.bulb(n, j) && NationPainter.segDist2(px, py, g.nx[j], g.ny[j], g.nx[j], g.ny[j]) <= ChunkGen.BULB * ChunkGen.BULB) return true;
         }
         return false;
+    }
+
+    /** {islands of 4 km2 or more apart from the biggest landmass, those with a town or city on them}. */
+    static int[] islandCount(Nation n) {
+        int cw = n.cw;
+        int[] lab = new int[cw * cw];
+        java.util.Arrays.fill(lab, -1);
+        int[] q = new int[cw * cw];
+        java.util.List<Integer> sizes = new java.util.ArrayList<Integer>();
+        for (int i = 0; i < cw * cw; i++) {
+            if (lab[i] >= 0 || Nation.wet(n.cover[i])) continue;
+            int id = sizes.size(), h = 0, t = 0;
+            q[t++] = i;
+            lab[i] = id;
+            while (h < t) {
+                int c = q[h++], x = c % cw, y = c / cw;
+                for (int k = 0; k < 4; k++) {
+                    int xx = x + (k == 0 ? 1 : k == 1 ? -1 : 0), yy = y + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                    if (xx < 0 || yy < 0 || xx >= cw || yy >= cw) continue;
+                    int m = yy * cw + xx;
+                    if (lab[m] < 0 && !Nation.wet(n.cover[m])) {
+                        lab[m] = id;
+                        q[t++] = m;
+                    }
+                }
+            }
+            sizes.add(t);
+        }
+        int big = 0;
+        for (int i = 1; i < sizes.size(); i++) if (sizes.get(i) > sizes.get(big)) big = i;
+        int minCells = (int) (4 * (Nation.KM / Nation.CELL) * (Nation.KM / Nation.CELL)); // 4 km2
+        boolean[] town = new boolean[sizes.size()];
+        for (Region.Settlement s : n.settlements)
+            if (s.kind == Region.S_TOWN || s.kind == Region.S_CITY) {
+                int c = (s.cy / Nation.CELL) * cw + s.cx / Nation.CELL;
+                if (lab[c] >= 0) town[lab[c]] = true;
+            }
+        int isl = 0, withTown = 0;
+        for (int i = 0; i < sizes.size(); i++) {
+            if (i == big && !Data.preset(n.preset).archipelago || sizes.get(i) < minCells) continue;
+            isl++;
+            if (town[i]) withTown++;
+        }
+        return new int[]{isl, withTown};
     }
 
     private static boolean roadTile(int t) {

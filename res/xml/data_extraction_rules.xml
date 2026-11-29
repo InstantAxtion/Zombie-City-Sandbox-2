@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12 and newer: the cloud backup keeps what backup_rules.xml keeps; moving to a new phone takes every file
+  but the exported clips and the crash reports.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="zcs2.xml" />
+        <include domain="file" path="autosave.sav" />
+        <include domain="file" path="slot1.sav" />
+        <include domain="file" path="slot2.sav" />
+        <include domain="file" path="slot3.sav" />
+        <include domain="file" path="custom_scenarios.ini" />
+        <include domain="file" path="content.ini" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="." />
+        <exclude domain="file" path="clips" />
+        <exclude domain="file" path="crash" />
+    </device-transfer>
+</data-extraction-rules>
