@@ -486,8 +486,8 @@ final class Tutorial {
         if (g0.w != null || g0.pf.pref("tut.offered", null) != null || g0.pf.exists("autosave.sav")) return;
         Ui ui = g0.ui;
         int W = g.width(), H = g.height();
-        float[] nb = ui.rect("new");
-        float cw = Math.min(W - ui.dp(48), ui.dp(340)), ch = ui.dp(124);
+        float[] nb = ui.rect("play");
+        float cw = Math.min(W - ui.dp(48), ui.dp(340)), ch = ui.dp(134);
         float cx = nb != null ? nb[0] + nb[2] / 2 - cw / 2 : (W - cw) / 2;
         float cy = nb != null ? nb[1] - ch - ui.dp(18) : H * 0.4f;
         ui.panel(cx, cy, cw, ch);
@@ -497,7 +497,7 @@ final class Tutorial {
         g.color(Ui.TEXT);
         g.text("New here?", cx + m, cy + ui.dp(26), ui.dp(Ui.L + 1), Gfx.ALIGN_LEFT, true);
         ui.wrap("A short guided game shows you the controls, a step at a time.", cx + m, cy + ui.dp(46), cw - m * 2, ui.dp(Ui.M), Ui.DIM, 2);
-        float bw = (cw - m * 2 - ui.dp(8)) / 2, bh = ui.dp(38), by = cy + ch - bh - ui.dp(12);
+        float bw = (cw - m * 2 - ui.dp(8)) / 2, bh = ui.dp(48), by = cy + ch - bh - ui.dp(12);
         ui.button("tut:offer:no", cx + m, by, bw, bh, "Not now", false, 13);
         ui.bigButton("tut:start", cx + m + bw + ui.dp(8), by, bw, bh, "Learn to play", Ui.ACCENT);
     }

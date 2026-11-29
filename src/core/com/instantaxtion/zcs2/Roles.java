@@ -15,7 +15,7 @@ public final class Roles extends Module {
             "Squad leader", "Police officer", "Survivor"};
     public static final String[] IDS = {"god", "president", "military", "incident", "precinct", "squad", "officer", "survivor"};
     public static final String[] DESC = {
-            "Every tool: paint the dead, place forces, strike, order anyone, decide everything.",
+            "Every tool: paint zombies, place forces, strike, order anyone, decide everything.",
             "The nation's decisions (alert level, martial law, mobilisation, curfews, quarantines, evacuations, strikes, bridges) and every formation.",
             "The army's formations, air strikes, artillery and bridges. The civil government decides the rest.",
             "One city: its police, the soldiers sent to it, its evacuation. Ask for the army when you need it.",
@@ -605,11 +605,11 @@ public final class Roles extends Module {
         if (g.equals("precinct") && target >= 0)
             return "Hold " + w.r.facilities.get(target).name + "'s district for " + days + ": keep the station, let no more than " + (100 - (int) (PRECINCT_KEEP * 100)) + "% of its people be caught (those you evacuate are safe), and leave no 911 call there unanswered for " + (int) w.c.rule("precinctCallWait", 90) + " minutes. Other stations won't answer them: they're yours. Cordon the district, evacuate it.";
         if (g.equals("evaccity") && target >= 0)
-            return "Get " + (int) (w.c.rule("evacNeed", 0.5f) * 100) + "% of " + w.r.settlements.get(target).name + "'s people inland within " + days + ", before the dead reach them. Ordering the evacuation is yours.";
+            return "Get " + (int) (w.c.rule("evacNeed", 0.5f) * 100) + "% of " + w.r.settlements.get(target).name + "'s people inland within " + days + ", before zombies reach them. Ordering the evacuation is yours.";
         if (g.equals("evacmil"))
             return "The civil government is getting the coast's people inland; keep them alive on the way: " + (int) (w.c.rule("evacNeed", 0.5f) * 100) + "% inland within " + days
                     + ", with no more than " + (int) (w.c.rule("evacLossMilitary", 0.03f) * 100) + "% of the coast's people caught. Hold the roads out, escort the columns, hunt the hordes.";
-        if (g.equals("squad")) return "Put down " + SQUAD_KILLS + " of the dead within " + days + " and keep at least half your squad alive (and the dead out of your streets).";
+        if (g.equals("squad")) return "Put down " + SQUAD_KILLS + " zombies within " + days + " and keep at least half your squad alive (and zombies out of your streets).";
         if (g.equals("patrol")) return "Answer " + CALLS_NEEDED + " 911 calls out on your beat (get to the scene, away from the station) within " + days + ", and stay alive.";
         if (g.equals("reach")) return "Get to safety within " + days + ": the army base, an evacuation point, a survivor settlement or the boats on the shore.";
         if (g.equals("survive")) return role == OFFICER ? "Stay alive with your patrol for " + days + "." : "Stay alive for " + days + ".";
@@ -705,7 +705,7 @@ public final class Roles extends Module {
             progressText = News.num(districtLost) + " of " + News.num(baseline) + " in " + name + "'s district caught (at most " + News.num(cap) + "); " + News.num(districtOut) + " got out"
                     + (worstWait > 0 ? "; longest unanswered call " + (int) worstWait + " of " + (int) wait + " min" : "");
             boolean station = target < 0 || w.strat.online(target);
-            if (!station) end(false, "Your station has fallen", "The dead took " + name + ", " + days() + " in.");
+            if (!station) end(false, "Your station has fallen", "Zombies took " + name + ", " + days() + " in.");
             else if (worstWait >= wait) end(false, "A call went unanswered", "Nobody went to a 911 call in " + name + "'s district for " + News.num((int) wait) + " minutes, " + days() + " in.");
             else if (districtLost > cap) end(false, "Your district has fallen", News.num(districtLost) + " of the " + News.num(baseline) + " people in " + name + "'s district were caught, " + days() + " in.");
             else if (late) end(true, "Your district held", "Only " + News.num(districtLost) + " of its " + News.num(baseline) + " people were caught in " + gd + (gd == 1 ? " day" : " days") + "; " + News.num(districtOut) + " got out.");
@@ -732,12 +732,12 @@ public final class Roles extends Module {
             int sec = w.r.sectorOfPx(p[0], p[1]);
             int zHere = w.sec.zIn[sec] + w.sp.secZ[sec];
             progress = Math.min(1, (float) (w.time / Math.max(1, deadline)));
-            progressText = s.n + " of " + baseline + " of your squad standing; " + s.kills + " of " + SQUAD_KILLS + " of the dead put down; " + News.num(zHere) + " in your streets";
+            progressText = s.n + " of " + baseline + " of your squad standing; " + s.kills + " of " + SQUAD_KILLS + " zombies put down; " + News.num(zHere) + " in your streets";
             lowT = zHere > 150 ? lowT + dt : Math.max(0, lowT - dt);
             if (s.alive && s.n * 2 < baseline) end(false, "Your squad is broken", "Only " + s.n + " of the " + baseline + " are left, " + days() + " in.");
-            else if (lowT >= 240) end(false, "Your sector is overrun", "The dead held your streets for four hours, " + days() + " in.");
-            else if (late && s.alive && s.kills >= SQUAD_KILLS) end(true, "Your squad held", s.n + " of the " + baseline + " made it through " + gd + (gd == 1 ? " day" : " days") + ", with " + s.kills + " of the dead put down.");
-            else if (late && s.alive) end(false, "Your squad sat it out", "Only " + s.kills + " of the " + SQUAD_KILLS + " of the dead needed were put down in " + gd + (gd == 1 ? " day" : " days") + ".");
+            else if (lowT >= 240) end(false, "Your sector is overrun", "Zombies held your streets for four hours, " + days() + " in.");
+            else if (late && s.alive && s.kills >= SQUAD_KILLS) end(true, "Your squad held", s.n + " of the " + baseline + " made it through " + gd + (gd == 1 ? " day" : " days") + ", with " + s.kills + " zombies put down.");
+            else if (late && s.alive) end(false, "Your squad sat it out", "Only " + s.kills + " of the " + SQUAD_KILLS + " zombies needed were put down in " + gd + (gd == 1 ? " day" : " days") + ".");
             return;
         }
         Region.Settlement cap = w.r.city();
@@ -779,10 +779,10 @@ public final class Roles extends Module {
             int goal = Math.max(300, baseline / 100);
             String name = campaignState >= 0 && campaignState < w.r.states.size() ? w.r.states.get(campaignState).name : "the state";
             progress = 1 - Math.min(1, zs / (float) baseline);
-            progressText = News.num(zs) + " of the dead left in " + name + " (bring them below " + News.num(goal) + ")";
+            progressText = News.num(zs) + " zombies left in " + name + " (bring them below " + News.num(goal) + ")";
             lowT = zs < goal ? lowT + dt : 0;
-            if (lowT >= 120) end(true, name + " is retaken", "The dead there are down to " + News.num(zs) + ", " + days() + " in.");
-            else if (late) end(false, "Out of time", News.num(zs) + " of the dead still walk " + name + ".");
+            if (lowT >= 120) end(true, name + " is retaken", "Zombies there are down to " + News.num(zs) + ", " + days() + " in.");
+            else if (late) end(false, "Out of time", News.num(zs) + " zombies still walk " + name + ".");
         } else if (g.equals("protectcap")) {
             float share = infestedShare(cap.id);
             int zc = w.stats.zBySettlement[cap.id];
@@ -791,9 +791,9 @@ public final class Roles extends Module {
             lowT = bad ? lowT + dt : Math.max(0, lowT - dt * 0.5f);
             progress = late ? 1 : (float) (w.time / Math.max(1, deadline));
             int left = (int) Math.ceil(Math.max(0, PROTECT_HOLD - lowT) / 60f);
-            progressText = (int) (share * 100) + "% of the capital's streets have the dead in them"
+            progressText = (int) (share * 100) + "% of the capital's streets have zombies in them"
                     + (bad ? " (too many: clear them " + (left <= 1 ? "within the hour" : "within " + left + " hours") + " or the capital is lost)" : "");
-            if (lowT >= PROTECT_HOLD) end(false, cap.name + " is overrun", "The dead held a fifth of the capital's streets for a whole day, " + days() + " in.");
+            if (lowT >= PROTECT_HOLD) end(false, cap.name + " is overrun", "Zombies held a fifth of the capital's streets for a whole day, " + days() + " in.");
             else if (late) end(true, cap.name + " stands", "The capital held for " + sc.days + " days.");
         }
     }

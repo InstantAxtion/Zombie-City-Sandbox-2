@@ -849,7 +849,7 @@ public final class Game {
         float rightX = land ? W * 0.38f + m * 0.5f : m;
         float rightW = land ? W * 0.31f - m : W - m * 2;
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(36), "Back", false, 13);
-        ui.title("New game", m + ui.dp(84), ui.dp(35));
+        ui.title("Custom game", m + ui.dp(84), ui.dp(35));
         y = ui.dp(56);
         float cw = (colW - ui.dp(6) * (TABS.length - 1)) / TABS.length;
         float tabTs = ui.rowSize(TABS, cw, 13);
