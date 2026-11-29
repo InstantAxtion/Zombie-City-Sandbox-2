@@ -274,7 +274,7 @@ public final class Game {
     }
     Forces.Formation inspFormation;
     private float msgT;
-    private String msg;
+    String msg;
     private float fps, frameAcc;
     private int frames;
     private boolean ended;

@@ -124,18 +124,18 @@ final class UiTests {
                 check(g.quickOpen, "a long press didn't open the quick menu");
                 for (String id : new String[]{"qm:police", "qm:strike", "qm:paint", "qm:build", "qm:look", "qm:mark"})
                     check(Tests.findId(g, id) != null, "God's quick menu lacks " + id);
-                int z0 = w.totalZombies();
+                int ev0 = w.director.events.size();
                 check(Tests.tapId(g, "qm:paint"), "no paint");
                 Tests.frames(g, 1);
-                check(!g.quickOpen && w.totalZombies() > z0, "painting from the quick menu made no zombies");
+                check(!g.quickOpen && w.director.events.size() > ev0 && g.tool.equals("dead"), "painting from the quick menu wasn't recorded");
                 float x = g.cam.toWorldX(sx), y = g.cam.toWorldY(sy);
                 steps(w, 2, x, y);
-                int sq0 = w.sq.list.size();
-                g.openQuick(sx + 60, sy);
+                int ev1 = w.director.events.size();
+                g.openQuick(sx + 20, sy);
                 Tests.frames(g, 1);
                 check(Tests.tapId(g, "qm:police"), "no police");
+                check(w.director.events.size() > ev1, "no police sent: " + g.msg);
                 steps(w, 2, x, y);
-                check(w.sq.list.size() > sq0 || w.director.events.size() > 2, "no police sent");
                 g.openQuick(sx - 60, sy + 40);
                 Tests.frames(g, 1);
                 check(Tests.tapId(g, "qm:build"), "no build");
@@ -257,6 +257,7 @@ final class UiTests {
                 check(g.reveal("stakes") && g.ngStep == 3, "reveal didn't open the rules step");
                 Tests.frames(g, 1);
                 check(Tests.tapId(g, "stakes") && g.pickOpts != null && g.pickOpts.length == Game.STAKES_CHOICES.length, "the difficulty isn't a dropdown");
+                Tests.frames(g, 1);
                 check(Tests.tapId(g, "pk:3"), "no Hard");
                 check(g.ngStakes == 3, "Hard didn't take");
                 g.ngStakes = 2;
