@@ -490,6 +490,14 @@ public final class Forces extends Module {
                     w.news.headline(f.name + " has been destroyed", f.hq.x, f.hq.y);
                     continue;
                 }
+                // (a national map: a broken formation with nobody out is withdrawn to refit, out of the country's
+                // count, so the army can raise a fresh one in its place: a war whose formations had all broken stood
+                // at the cap with a dozen units of a handful of men each, and the dead held their towns to the end)
+                if (f.state == BROKEN && f.deployed == 0 && f.outside && w.rule("brokenWithdraw", 0) > 0) {
+                    f.alive = false;
+                    w.news.count("withdrawn", "The " + f.name + " is withdrawn to refit|%d more broken unit{s} withdrawn to refit", 1, f.hq.x, f.hq.y);
+                    continue;
+                }
                 if (f.state != BROKEN && !travelling(f)) {
                     f.state = BROKEN;
                     // (said when it happens in a fight, not when a worn-out unit is back in barracks)
