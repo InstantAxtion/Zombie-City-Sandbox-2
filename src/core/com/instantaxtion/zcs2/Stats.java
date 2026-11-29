@@ -148,6 +148,7 @@ public final class Stats {
         // why, from their last seconds (the tracer), and a callout where they fell
         String why = rec.died(i, cause);
         rec.callout(w.e.kind[i] == Ents.COP ? "Officer down" : "Man down", w.e.x[i], w.e.y[i], Records.C_LOSS);
+        w.stakes.fell(i);
         if (fallen.size() > 500) return;
         fallen.add(w.clock() + "  " + w.nameOf(i) + ": " + why + " (" + w.unitOf(i).name + ", " + w.e.kills[i] + " kills)");
     }

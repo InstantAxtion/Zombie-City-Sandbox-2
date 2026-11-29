@@ -5,6 +5,17 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (1.4 is 140). The in-game "What's new" screen (`Texts.NOTES`)
 shows the same list; the dates are those of the commits that set each version.
 
+## 1.5 (2026-11-29)
+
+Stakes: your choices matter.
+
+- Choose Easy, Normal or Hard. Normal keeps zombies as they were.
+- Orders cost money, fuel, shells, reserve units, air strikes and trust. Run out, and orders are refused.
+- Decision cards at key moments: quarantines, bridges, the last reserve, martial law, evacuations, and the bomb. The news remembers what you chose.
+- Towns fall and stay fallen until retaken. Veterans are mourned by name. Low trust brings riots and resignations, and can cost the President the job.
+- A scorecard, objectives with deadlines, waves that build to a final push on the capital, a daily report and a final grade.
+- Game over screens say why, with Try again and Another role.
+
 ## 1.4 (2026-11-27, packaged for release 2026-11-29)
 
 The whole country, simpler to play.

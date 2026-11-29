@@ -68,6 +68,15 @@ public final class Tests {
         return Setup.newGame(content, size, RegionGen.COAST, seed, scenario == null ? null : content.scenario(scenario), threads);
     }
 
+    /** A small lab leak with stakes, played as this role, a second in. */
+    static World stakesGame(int role, int diff) {
+        World w = Setup.newGame(content, 768, RegionGen.COAST, 33, content.scenario("lab_leak"), 2, role, 60000);
+        Actions.stakes(w, diff);
+        camOver(w, Setup.originX, Setup.originY);
+        steps(w, 1);
+        return w;
+    }
+
     static void camOver(World w, float x, float y) {
         w.camX0 = x - 600;
         w.camX1 = x + 600;
@@ -1285,6 +1294,104 @@ public final class Tests {
     }
 
     private static void define() {
+        test("stakes: decisions replay exactly and survive a save", new T() {
+            public void run() throws Exception {
+                World w = stakesGame(Roles.PRESIDENT, Stakes.NORMAL);
+                int made = 0;
+                for (int k = 0; k < 20 * 200 && made < 3; k++) {
+                    w.step();
+                    if (w.stakes.card != null) {
+                        check(Actions.decide(w, w.stakes.card.id, made % w.stakes.card.opts.length), "the decision wasn't taken");
+                        made++;
+                    }
+                }
+                check(made >= 3, "only " + made + " decision cards came in the first hours");
+                check(w.stakes.decisions.size() == made, "decisions not remembered");
+                Actions.quarantine(w, w.r.city().id, true);
+                steps(w, 5);
+                Replay r = Replay.of(content, w, 1);
+                r.runTo(w.tick);
+                check(Audit.hash(r.w) == Audit.hash(w), "the replay with decisions came out different");
+                check(r.w.stakes.decisions.equals(w.stakes.decisions) && r.w.stakes.money == w.stakes.money, "the replay's stakes differ");
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                SaveIO.save(w, bo);
+                World l = SaveIO.load(content, new ByteArrayInputStream(bo.toByteArray()), 2);
+                check(l.stakes.on && l.stakes.decisions.equals(w.stakes.decisions), "stakes didn't come back from the save");
+                for (int k = 0; k < 20 * 30; k++) {
+                    w.step();
+                    l.step();
+                }
+                check(Audit.hash(l) == Audit.hash(w) && l.stakes.money == w.stakes.money, "diverged after loading");
+                w.shutdown();
+                l.shutdown();
+                r.w.shutdown();
+            }
+        });
+        test("stakes: running out of something blocks its orders", new T() {
+            public void run() {
+                World w = stakesGame(Roles.PRESIDENT, Stakes.NORMAL);
+                steps(w, 2);
+                Region.Settlement c = w.r.city();
+                w.stakes.strikes = 0;
+                int before = w.stats.airStrikes;
+                check(!Actions.strike(w, c.cx * 16f, c.cy * 16f), "a strike with none left went ahead");
+                check(w.stats.airStrikes == before && w.stakes.refused == 1, "the strike wasn't refused");
+                w.stakes.money = 0;
+                Actions.quarantine(w, c.id, true);
+                check(!w.roles.quarantined(c.id), "a quarantine with no money went ahead");
+                w.stakes.ammo = 0;
+                check(!Actions.artillery(w, c.cx * 16f, c.cy * 16f), "artillery with no shells fired");
+                w.stakes.money = 100;
+                w.stakes.strikes = 1;
+                float m = w.stakes.money;
+                Actions.quarantine(w, c.id, true);
+                check(w.roles.quarantined(c.id) && w.stakes.money < m, "a paid quarantine didn't happen or cost nothing");
+                w.shutdown();
+            }
+        });
+        test("stakes: trust collapse ends the President's game", new T() {
+            public void run() {
+                World w = stakesGame(Roles.PRESIDENT, Stakes.NORMAL);
+                for (int k = 0; k < 20 * 120 && !w.ended; k++) {
+                    w.gov.trust = 6;
+                    w.step();
+                    if (w.stakes.card != null) Actions.decide(w, w.stakes.card.id, 0);
+                }
+                check(w.ended && !w.won && "Removed from office".equals(w.endTitle), "not removed: " + w.endTitle);
+                check(w.stakes.grade >= 2, "a lost game graded " + w.stakes.grade);
+                w.shutdown();
+            }
+        });
+        test("stakes: a campaign can be won and lost at each difficulty", new T() {
+            public void run() {
+                for (int d = Stakes.EASY; d <= Stakes.HARD; d++) {
+                    for (int pass = 0; pass < 2; pass++) {
+                        World w = stakesGame(Roles.PRESIDENT, d);
+                        steps(w, 30);
+                        w.camDetail = false;
+                        w.setStrategic(true);
+                        for (int k = 0; k < 144 * 8 && !w.ended; k++) {
+                            if (w.stakes.card != null) Actions.decide(w, w.stakes.card.id, 0);
+                            if (pass == 0 && w.stakes.wave >= 3) {
+                                // a perfect response (test only): every zombie put down
+                                for (int st = 0; st < w.r.settlements.size(); st++) Tools.clear(w, Tools.CLEAR_TOWN, st);
+                                for (Strategic.Horde h : w.strat.hordes) h.count = 0;
+                                w.strat.latent.clear();
+                                for (int s = 0; s < w.sec.n; s++) w.sec.inf[s] = 0;
+                            }
+                            if (pass == 1 && k == 20) for (int st : w.stakes.towns) {
+                                Region.Settlement s = w.r.settlements.get(st);
+                                Tools.paintHorde(w, s.cx * 16f, s.cy * 16f, 40000);
+                            }
+                            w.step();
+                        }
+                        check(w.ended, Stakes.diffName(d) + " pass " + pass + ": never ended");
+                        check(w.won == (pass == 0), Stakes.diffName(d) + (pass == 0 ? " couldn't be won: " : " couldn't be lost: ") + w.endTitle);
+                        w.shutdown();
+                    }
+                }
+            }
+        });
         test("legible: the tracer says why a fighter died", new T() {
             public void run() {
                 World w = game(45, 768, "sandbox", 2);

@@ -138,6 +138,9 @@ public final class Game {
     /** The rules sheet over the New Game screen or the pause menu, and the rules picked for a new game. */
     boolean rulesSheet;
     final int[] ngRules = Rules.DEFAULTS.clone();
+    /** Stakes for the new game: 0 off, else Stakes.EASY..HARD + 1 (Normal by default). */
+    int ngStakes = 2;
+    static final String[] STAKES_CHOICES = {"Off (pure sandbox)", "Easy", "Normal", "Hard"};
     /** The last frame's drawing surface (the palette's rows wrap by their labels' widths). */
     private Gfx lastG;
     boolean hideUi;
@@ -1171,6 +1174,9 @@ public final class Game {
         ui.dropdown("size", rightX + bw + ui.dp(8), ry, bw, ui.dp(40), firstFit(g, bw, 11, ngSizeLabel(), ngSizeName(), ngNational > 0 ? "Test" : ngSizeName()));
         ui.button("seed", rightX + (bw + ui.dp(8)) * 2, ry, bw, ui.dp(40), "New map", false, 13);
         ry += ui.dp(46);
+        // difficulty: what your choices cost and how hard the zombies push
+        ui.button("stakes", rightX, ry, rightW, ui.dp(40), Ui.fit(g, "Difficulty: " + STAKES_CHOICES[ngStakes] + "  ▸", rightW - ui.dp(16), ui.dp(13), true), ngStakes != 2, 13);
+        ry += ui.dp(46);
         // the start, and the challenge code tucked above it
         float startH = ui.dp(52);
         float startY = H - startH - ui.dp(12);
@@ -1493,6 +1499,8 @@ public final class Game {
                     World nw = Setup.newGame(content, size, preset, seed, sc, settings.simThreads(), role, settings.maxIndividuals, pre);
                     // the rules sheet's choices, as recorded inputs (a replay plays by the same rules)
                     for (int r = 0; r < Rules.KEYS; r++) Actions.rule(nw, r, ngRules[r]);
+                    // stakes: what decisions cost and lead to (a recorded input, so a replay plays with them too)
+                    if (ngStakes > 0) Actions.stakes(nw, ngStakes - 1);
                     loadingText = "Putting everyone in place...";
                     startX = Setup.originX;
                     startY = Setup.originY;
@@ -1964,6 +1972,11 @@ public final class Game {
                 acc -= stepDt;
                 simulated += stepDt;
                 steps++;
+                if (w.stakes.card != null && replay == null) {
+                    // a decision to make: the game waits for it
+                    acc = 0;
+                    break;
+                }
                 if (w.stats.rec.alertSeq != alertSeen && takeAlerts()) {
                     // something the player asked to be stopped for: the rest of this frame's time is dropped
                     acc = 0;
@@ -2022,6 +2035,7 @@ public final class Game {
         } else {
             ui.button("showui", W - ui.dp(52), ui.dp(10), ui.dp(44), ui.dp(34), "UI", false, 12);
         }
+        if (!hideUi) stakesOverlay(g);
         if (w.ended && screen == S_PLAY && !hideUi) endPanel(g);
     }
 
@@ -2043,7 +2057,7 @@ public final class Game {
     /** Works out where the bars go this frame and tells the camera what's covered. */
     private void layout(int W, int H) {
         landscape = W > H * 1.15f;
-        topH = ui.dp(landscape ? 46 : 70) + (goalShown() ? ui.dp(GOAL_H) : 0);
+        topH = ui.dp(landscape ? 46 : 70) + (goalShown() ? ui.dp(GOAL_H) : 0) + (stakesShown() ? ui.dp(RES_H) : 0);
         float bottom = 0, left = 0, right = 0;
         boolean pal = palette() != null && !inspectorOpen();
         if (landscape) {
@@ -2369,7 +2383,7 @@ public final class Game {
     /** The goal's progress as a thin bar with what it means, across the bottom of the top bar. */
     private void goalLine(Gfx g, int W) {
         if (!goalShown()) return;
-        float m = ui.dp(10), y0 = topH - ui.dp(GOAL_H);
+        float m = ui.dp(10), y0 = topH - ui.dp(GOAL_H) - (stakesShown() ? ui.dp(RES_H) : 0);
         float ts = ui.dp(Ui.S), base = y0 + ui.dp(11);
         String days = goalDays();
         float dw = days.length() > 0 ? g.textWidth(days, ts, true) + ui.dp(10) : 0;
@@ -2437,6 +2451,7 @@ public final class Game {
         ui.area("topinfo", x - ui.dp(4), 0, sx - x - ui.dp(4), rowH);
         if (!landscape) ui.area("topinfo", 0, rowH, W, topH - rowH);
         goalLine(g, W);
+        resourceRow(g, W);
         if (topInfo) topInfoPanel(g, W);
     }
 
@@ -2725,6 +2740,8 @@ public final class Game {
         float x0 = freeL + m, x1 = freeR - m, y = freeB - h - m;
         ui.panel(x0, y, x1 - x0, h);
         String what = strikeMode.equals("bridge") ? "Blow this bridge?" : strikeMode.equals("art") ? "Artillery here?" : "Air strike here?";
+        String cost = w.stakes.costText(strikeMode.equals("bridge") ? Actions.BRIDGE : strikeMode.equals("art") ? Actions.ARTILLERY : Actions.STRIKE, null);
+        if (cost.length() > 0) what += " Costs " + cost + ".";
         g.color(Ui.TEXT);
         float bw = ui.dp(84);
         g.text(Ui.fit(g, what, x1 - x0 - bw * 2 - ui.dp(36), ui.dp(Ui.M), true), x0 + ui.dp(12), y + h / 2 + ui.dp(5), ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
@@ -2879,7 +2896,7 @@ public final class Game {
             case "build":
                 return buildPalette();
             case "strike":
-                return new String[][]{{"s:air", "Air strike" + (w.mil.strikesLeft >= 0 ? " (" + w.mil.strikesLeft + " left)" : ""), "s:art", "Artillery", "s:bridge", "Blow up bridge"}};
+                return new String[][]{{"s:air", "Air strike" + (w.stakes.on ? " · " + w.stakes.strikes + " left" : w.mil.strikesLeft >= 0 ? " (" + w.mil.strikesLeft + " left)" : ""), "s:art", "Artillery" + tag(Actions.ARTILLERY, null), "s:bridge", "Blow up bridge" + tag(Actions.BRIDGE, null)}};
             case "town": {
                 if (w.roles.role == Roles.INCIDENT)
                     return new String[][]{{"tm:info", "Look", "tm:evac", "Evacuate", "tm:army", "Ask for army"}};
@@ -2888,7 +2905,7 @@ public final class Game {
                 int lv = w.gov.level;
                 String[] row2 = {"curfew", w.gov.curfew ? "Lift curfew" : "Curfew", lv >= Gov.LEVELS.length - 1 ? "x:alert" : "n:alert", "Raise alert",
                         lv <= 0 ? "x:lower" : "n:lower", "Lower alert"};
-                String[] row3 = {"n:martial", lv >= 3 ? "Lift martial law" : "Martial law", "n:mobilise", lv >= 4 ? "End mobilisation" : "Mobilise",
+                String[] row3 = {"n:martial", lv >= 3 ? "Lift martial law" : "Martial law" + tag(Actions.LEVEL, new int[]{3}), "n:mobilise", lv >= 4 ? "End mobilisation" : "Mobilise" + tag(Actions.LEVEL, new int[]{4}),
                         "n:airport", w.services.airportClosed ? "Open airport" : "Close airport"};
                 String[] row4 = w.ferries == null ? new String[]{"tm:corr", "Guard road out", "tm:amb", "Bitten: hospital?"}
                         : new String[]{"tm:corr", "Guard road out", "tm:amb", "Bitten: hospital?", "n:ferries", w.ferries.allClosed() ? "Run ferries" : "Stop ferries"};
@@ -3640,10 +3657,10 @@ public final class Game {
             java.util.List<String> acts = new java.util.ArrayList<String>();
             if (town && mine && replay == null) {
                 acts.add("i:evac");
-                acts.add(w.gov.evacuating(s.id) ? "Stop evacuating" : "Evacuate");
+                acts.add(w.gov.evacuating(s.id) ? "Stop evacuating" : "Evacuate" + tag(Actions.EVAC, new int[]{s.id, 1}));
                 if (ro != Roles.INCIDENT) {
                     acts.add("i:quar");
-                    acts.add(w.roles.quarantined(s.id) ? "Lift quarantine" : "Quarantine");
+                    acts.add(w.roles.quarantined(s.id) ? "Lift quarantine" : "Quarantine" + tag(Actions.QUARANTINE, new int[]{s.id, 1}));
                 }
                 acts.add("i:army");
                 acts.add("Send army");
@@ -3819,6 +3836,10 @@ public final class Game {
     // ------------------------------------------------------------------ the end
 
     private void endPanel(Gfx g) {
+        if (w.stakes.on) {
+            stakesEnd(g);
+            return;
+        }
         int W = g.width(), H = g.height();
         float pw = Math.min(W - ui.dp(32), ui.dp(360));
         // a person's own end in a campaign: how the campaign stood, too
@@ -3837,6 +3858,267 @@ public final class Game {
         ui.button("report", x + ui.dp(16), y + ph - ui.dp(56), bw, ui.dp(40), "Report", false, 13);
         ui.button("watch", x + ui.dp(24) + bw, y + ph - ui.dp(56), bw, ui.dp(40), "Keep watching", false, 12);
         ui.button("tomenu", x + ui.dp(32) + bw * 2, y + ph - ui.dp(56), bw, ui.dp(40), "Menu", false, 13);
+    }
+
+    // ------------------------------------------------------------------ stakes: resources, decisions, the scorecard
+
+    /** The height of the resources row under the top bar, in dp. */
+    private static final float RES_H = 22;
+    /** The scorecard is open; the game was paused for a decision card (and starts again when it's answered). */
+    boolean scoreOpen, cardPaused;
+    private int fbSeen = -1;
+    private World fbWorld;
+    private float flashT;
+    private int flashCol;
+
+    /** The resources row is shown: a game with stakes, played by someone who gives orders. */
+    private boolean stakesShown() {
+        return w != null && w.stakes.on && w.roles.role <= Roles.PRECINCT;
+    }
+
+    /** An order's cost for a button's label (" ($5M)"), or "" without stakes. */
+    private String tag(int kind, int[] i) {
+        if (w == null || !w.stakes.on) return "";
+        String c = w.stakes.costText(kind, i);
+        if (c.length() == 0) return "";
+        int k = c.indexOf(", ");
+        return " (" + (k > 0 ? c.substring(0, k) : c) + ")";
+    }
+
+    /** One line across the bottom of the top bar: what there is to spend, red when it's nearly gone. Tap: the scorecard. */
+    private void resourceRow(Gfx g, int W) {
+        if (!stakesShown()) return;
+        Stakes s = w.stakes;
+        float h = ui.dp(RES_H), y0 = topH - h, m = ui.dp(10), ts = ui.dp(Ui.S);
+        g.color(0xFF18202A);
+        g.fillRect(0, y0, W, h);
+        String[] lab = {"$" + (int) s.money + "M", "Trust " + (int) w.gov.trust + "%", "Fuel " + (int) s.fuel, "Shells " + (int) s.ammo, "Units " + s.reserves, "Air " + s.strikes + "/" + s.strikesMax};
+        boolean[] low = {s.money < 6, w.gov.trust < 30, s.fuel < 10, s.ammo < 12, s.reserves < 1, s.strikes < 1};
+        String grade = Stakes.letter(gradeOf(s.score()));
+        String sl = W < ui.dp(380) ? grade : "Score " + grade;
+        float gw = g.textWidth(sl + " ▸", ts, true) + ui.dp(8);
+        float x = m, room = W - m * 2 - gw;
+        float total = 0;
+        for (String l : lab) total += g.textWidth(l, ts, true);
+        float gap = Math.max(ui.dp(4), (room - total) / (lab.length - 1));
+        boolean blink = ((int) (view.time * 2)) % 2 == 0;
+        for (int k = 0; k < lab.length; k++) {
+            if (x + g.textWidth(lab[k], ts, true) > W - m - gw) break;
+            g.color(low[k] ? (blink ? 0xFFFF6A5A : 0xFFB04030) : k == 1 && w.gov.trust < 45 ? Ui.WARN : 0xFFD8E0EA);
+            g.text(lab[k], x, y0 + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
+            x += g.textWidth(lab[k], ts, true) + gap;
+        }
+        g.color(0xFF8FB8FF);
+        g.text(sl + " ▸", W - m, y0 + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_RIGHT, true);
+        ui.area("scorecard", 0, y0, W, h);
+    }
+
+    private static int gradeOf(int score) {
+        return score >= 85 ? 0 : score >= 70 ? 1 : score >= 55 ? 2 : score >= 40 ? 3 : 4;
+    }
+
+    private static int gradeColor(int g) {
+        return g <= 0 ? Ui.GOOD : g == 1 ? 0xFF8FD070 : g == 2 ? Ui.WARN : g == 3 ? 0xFFE07030 : Ui.ACCENT;
+    }
+
+    /** Over the map: the flash and buzz when something goes well or badly, the scorecard, and a decision card. */
+    private void stakesOverlay(Gfx g) {
+        Stakes s = w.stakes;
+        if (!s.on) return;
+        int W = g.width(), H = g.height();
+        if (fbWorld != w) {
+            fbWorld = w;
+            fbSeen = s.fbSeq;
+        }
+        if (s.fbSeq != fbSeen) {
+            fbSeen = s.fbSeq;
+            if (replay == null) {
+                boolean bad = s.fbKind == Stakes.FB_BAD;
+                flashT = 0.7f;
+                flashCol = bad ? 0xFFE0302A : 0xFF40C060;
+                if (bad && settings.vibrate) pf.vibrate(40);
+                boolean isCard = s.card != null && s.fbText.equals(s.card.title);
+                if (!isCard && !w.ended) toast(s.fbText);
+            }
+        }
+        if (flashT > 0) {
+            float a = Math.min(1, flashT / 0.7f) * (settings.reduceMotion ? 0.15f : 0.35f);
+            float b = ui.dp(10);
+            g.color(MapPainter.alpha(flashCol, a));
+            g.fillRect(0, 0, W, b);
+            g.fillRect(0, H - b, W, b);
+            g.fillRect(0, 0, b, H);
+            g.fillRect(W - b, 0, b, H);
+            g.color(MapPainter.alpha(flashCol, a * 0.25f));
+            g.fillRect(0, 0, W, H);
+            flashT -= 0.016f;
+        }
+        if (scoreOpen && !w.ended) scorecard(g);
+        Stakes.Card c = s.card;
+        if (c != null && replay == null && !w.ended) {
+            if (!paused) {
+                paused = true;
+                cardPaused = true;
+            }
+            decisionCard(g, c);
+        }
+    }
+
+    /** A decision card: what's happening, and two or three choices, each with what it will cost and do. */
+    private void decisionCard(Gfx g, Stakes.Card c) {
+        int W = g.width(), H = g.height();
+        g.color(0xB0000000);
+        g.fillRect(0, 0, W, H);
+        ui.block(0, 0, W, H);
+        float m = ui.dp(16), pw = Math.min(W - ui.dp(24), ui.dp(420)), tw = pw - m * 2;
+        float ts = ui.dp(19), bs = ui.dp(13.5f), es = ui.dp(12);
+        int tl = Math.min(2, Ui.lines(g, c.title, tw, ts));
+        int bl = Math.min(6, Ui.lines(g, c.text, tw, bs));
+        float bh = ui.dp(46);
+        float[] eh = new float[c.opts.length];
+        float optsH = 0;
+        for (int k = 0; k < c.opts.length; k++) {
+            eh[k] = Math.min(3, Ui.lines(g, c.effects[k], tw - ui.dp(8), es)) * es * 1.3f;
+            optsH += bh + ui.dp(4) + eh[k] + ui.dp(10);
+        }
+        float ph = m + ui.dp(16) + tl * ts * 1.25f + ui.dp(6) + bl * bs * 1.3f + ui.dp(14) + optsH + m;
+        float x = (W - pw) / 2, y = Math.max(ui.dp(12), (H - ph) / 2);
+        ui.panel(x, y, pw, ph);
+        g.color(Ui.ACCENT);
+        g.fillRoundRect(x, y, ui.dp(5), ph, ui.dp(2));
+        float yy = y + m + ui.dp(4);
+        g.color(0xFFFF9A8A);
+        g.text("DECISION · DAY " + w.day(), x + m, yy + ui.dp(4), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
+        yy += ui.dp(12);
+        yy += ui.wrap(c.title, x + m, yy + ts, tw, ts, Ui.TEXT, 2) + ui.dp(6);
+        yy += ui.wrap(c.text, x + m, yy + bs, tw, bs, 0xFFD8E0EA, 6) + ui.dp(14);
+        for (int k = 0; k < c.opts.length; k++) {
+            ui.bigButton("dec:" + k, x + m, yy, tw, bh, c.opts[k], k == 0 ? 0xE0B03028 : k == c.opts.length - 1 ? 0xE0404850 : 0xE0305878);
+            yy += bh + ui.dp(4);
+            ui.wrap(c.effects[k], x + m + ui.dp(4), yy + es, tw - ui.dp(8), es, Ui.DIM, 3);
+            yy += eh[k] + ui.dp(10);
+        }
+        modal(y, y + ph);
+    }
+
+    /** The scorecard: lives, ground, trust, days, what you have, the objectives and their deadlines, your decisions. */
+    private void scorecard(Gfx g) {
+        Stakes s = w.stakes;
+        int W = g.width();
+        java.util.List<String> lines = new java.util.ArrayList<String>();
+        java.util.List<Integer> cols = new java.util.ArrayList<Integer>();
+        lines.add("Lives: " + fmt((int) Math.min(Integer.MAX_VALUE, s.saved)) + " alive where zombies came · " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " lost");
+        cols.add(Ui.TEXT);
+        lines.add("Towns: " + (s.towns.length - s.fallenNow - s.towns(Stakes.BOMBED)) + " of " + s.towns.length + " held · " + s.fallenNow + " fallen · " + s.retakenCount + " retaken");
+        cols.add(s.fallenNow > 0 ? 0xFFFF8A70 : Ui.TEXT);
+        lines.add("Trust " + (int) w.gov.trust + "% · Economy " + Math.round(s.economy * 100) + "% · Day " + w.day() + " · " + Stakes.diffName(s.diff));
+        cols.add(w.gov.trust < 30 ? 0xFFFF8A70 : Ui.TEXT);
+        lines.add(s.resourceLine().replace("  ·", " ·"));
+        cols.add(Ui.DIM);
+        if (s.mission && (w.roles.goal() == null || w.roles.goal().length() == 0)) {
+            lines.add("To win: contain the outbreak after the final wave, or hold until day " + (s.missionDays() + 1) + " with no more than " + s.fallLimit() / 2 + " towns fallen. Lose " + s.fallLimit() + " towns, the capital, or the public's trust, and it's over.");
+            cols.add(0xFF8FB8FF);
+        }
+        if (s.wave < 3) {
+            double left = s.waveAt[s.wave] - w.time;
+            lines.add("Coming: " + Stakes.WAVE_NAMES[s.wave].toLowerCase() + (left > 0 ? " in about " + Math.max(1, (int) Math.ceil(left / 60)) + " hours" : ""));
+            cols.add(Ui.WARN);
+        }
+        for (Stakes.Goal o : s.goals) {
+            double left = o.due - w.time;
+            String st = o.state == 1 ? "Done: " : o.state == 2 ? "Failed: " : "Goal: ";
+            lines.add(st + o.text + (o.state == 0 ? " (" + (left >= 1440 ? (int) Math.ceil(left / 1440) + " days" : Math.max(1, (int) Math.ceil(left / 60)) + " hours") + " left)" : ""));
+            cols.add(o.state == 1 ? Ui.GOOD : o.state == 2 ? 0xFFFF8A70 : Ui.TEXT);
+        }
+        for (int k = Math.max(0, s.decisions.size() - 4); k < s.decisions.size(); k++) {
+            lines.add("You " + s.decisions.get(k).replaceFirst("^Day (\\d+): ", "(day $1) "));
+            cols.add(0xFFC8D0DA);
+        }
+        if (s.veteransLost > 0) {
+            lines.add("Veterans lost: " + s.veteransLost + (s.honour.isEmpty() ? "" : ". Last: " + s.honour.get(s.honour.size() - 1)));
+            cols.add(0xFFFF8A70);
+        }
+        float m = ui.dp(14), pw = Math.min(W - ui.dp(24), ui.dp(420)), tw = pw - m * 2, ts = ui.dp(12.5f);
+        float h = ui.dp(48) + m;
+        int[] nl = new int[lines.size()];
+        for (int k = 0; k < lines.size(); k++) {
+            nl[k] = Math.min(4, Ui.lines(g, lines.get(k), tw, ts));
+            h += nl[k] * ts * 1.3f + ui.dp(5);
+        }
+        float x = (W - pw) / 2, y = freeT + ui.dp(8);
+        h = Math.min(h, freeB - y - ui.dp(8));
+        ui.panel(x, y, pw, h);
+        ui.block(x, y, pw, h);
+        int gr = gradeOf(s.score());
+        g.color(Ui.TEXT);
+        g.text("Scorecard", x + m, y + ui.dp(28), ui.dp(Ui.L), Gfx.ALIGN_LEFT, true);
+        g.color(gradeColor(gr));
+        g.text(Stakes.letter(gr) + "  " + s.score() + "/100", x + pw - ui.dp(54), y + ui.dp(28), ui.dp(Ui.L), Gfx.ALIGN_RIGHT, true);
+        ui.button("scorecard", x + pw - ui.dp(44), y + ui.dp(8), ui.dp(34), ui.dp(30), "✕", false, 13);
+        float yy = y + ui.dp(48);
+        g.save();
+        g.clip(x, y, pw, h);
+        for (int k = 0; k < lines.size(); k++) {
+            yy += ui.wrap(lines.get(k), x + m, yy + ts, tw, ts, cols.get(k), 4) + ui.dp(5);
+        }
+        g.restore();
+        modal(y, y + h);
+    }
+
+    /** The end with stakes: the cause, the grade, a short report card, and the way to try again or as someone else. */
+    private void stakesEnd(Gfx g) {
+        Stakes s = w.stakes;
+        int W = g.width(), H = g.height();
+        float m = ui.dp(16), pw = Math.min(W - ui.dp(24), ui.dp(400)), tw = pw - m * 2;
+        int gr = s.grade >= 0 ? s.grade : gradeOf(s.score());
+        String endText = w.endText == null ? "" : w.endText;
+        java.util.List<String> card = new java.util.ArrayList<String>();
+        card.add("Lives lost: " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " · alive where zombies came: " + fmt((int) Math.min(Integer.MAX_VALUE, s.saved)));
+        card.add("Towns fallen: " + s.fallenNow + " of " + s.towns.length + (s.retakenCount > 0 ? " · retaken: " + s.retakenCount : "") + (s.towns(Stakes.BOMBED) > 0 ? " · destroyed: " + s.towns(Stakes.BOMBED) : ""));
+        card.add("Trust: " + (int) w.gov.trust + "% · objectives met: " + s.goalsMet() + " of " + s.goals.size() + " · day " + w.day() + " · " + Stakes.diffName(s.diff));
+        if (s.veteransLost > 0) card.add("Veterans lost: " + s.veteransLost + (s.honour.isEmpty() ? "" : " (" + s.honour.get(0).split(",")[0] + (s.veteransLost > 1 ? " and others)" : ")")));
+        for (int k = Math.max(0, s.decisions.size() - 3); k < s.decisions.size(); k++) card.add("You " + s.decisions.get(k).replaceFirst("^Day (\\d+): ", "(day $1) "));
+        float ts = ui.dp(12), es = ui.dp(13);
+        int el = Math.min(4, Ui.lines(g, endText, tw - ui.dp(70), es));
+        float ch = 0;
+        int[] cl = new int[card.size()];
+        for (int k = 0; k < card.size(); k++) {
+            cl[k] = Math.min(2, Ui.lines(g, card.get(k), tw, ts));
+            ch += cl[k] * ts * 1.3f + ui.dp(4);
+        }
+        float ph = m + ui.dp(30) + Math.max(ui.dp(64), el * es * 1.3f + ui.dp(8)) + ui.dp(10) + ch + ui.dp(10) + ui.dp(44) * 2 + ui.dp(8) + m;
+        float x = (W - pw) / 2, y = Math.max(ui.dp(12), Math.min(H * 0.18f, H - ph - ui.dp(12)));
+        ui.panel(x, y, pw, ph);
+        g.color(w.won ? Ui.GOOD : Ui.ACCENT);
+        g.text(Ui.fit(g, w.endTitle == null ? "It's over" : w.endTitle, tw, ui.dp(20), true), x + m, y + m + ui.dp(18), ui.dp(20), Gfx.ALIGN_LEFT, true);
+        float gy = y + m + ui.dp(30);
+        // the grade, big, in a circle at the right
+        float gcx = x + pw - m - ui.dp(30), gcy = gy + ui.dp(32);
+        g.color(MapPainter.alpha(gradeColor(gr), 0.2f));
+        g.fillCircle(gcx, gcy, ui.dp(30));
+        g.color(gradeColor(gr));
+        g.strokeCircle(gcx, gcy, ui.dp(30), ui.dp(2.5f));
+        g.text(Stakes.letter(gr), gcx, gcy + ui.dp(12), ui.dp(34), Gfx.ALIGN_CENTER, true);
+        g.color(Ui.DIM);
+        g.text(s.score() + "/100", gcx, gcy + ui.dp(46), ui.dp(Ui.S), Gfx.ALIGN_CENTER, true);
+        ui.wrap(endText, x + m, gy + es, tw - ui.dp(70), es, Ui.TEXT, 4);
+        float yy = gy + Math.max(ui.dp(64), el * es * 1.3f + ui.dp(8)) + ui.dp(10);
+        g.color(0x30FFFFFF);
+        g.fillRect(x + m, yy - ui.dp(6), tw, 1);
+        g.color(0xFF8FB8FF);
+        g.text("REPORT CARD", x + m, yy + ui.dp(6), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
+        yy += ui.dp(10);
+        for (int k = 0; k < card.size(); k++) yy += ui.wrap(card.get(k), x + m, yy + ts, tw, ts, k >= 3 ? 0xFFC8D0DA : Ui.TEXT, 2) + ui.dp(4);
+        float by = y + ph - m - ui.dp(44) * 2 - ui.dp(8);
+        float b2 = (tw - ui.dp(8)) / 2;
+        ui.bigButton("retry", x + m, by, b2, ui.dp(44), "Try again", Ui.ACCENT);
+        ui.bigButton("otherrole", x + m + b2 + ui.dp(8), by, b2, ui.dp(44), "Another role", 0xE0305878);
+        float b3 = (tw - ui.dp(16)) / 3;
+        by += ui.dp(52);
+        ui.button("report", x + m, by, b3, ui.dp(40), "Report", false, 13);
+        ui.button("watch", x + m + b3 + ui.dp(8), by, b3, ui.dp(40), "Keep watching", false, 12);
+        ui.button("tomenu", x + m + (b3 + ui.dp(8)) * 2, by, b3, ui.dp(40), "Menu", false, 13);
+        modal(y, y + ph);
     }
 
     // ------------------------------------------------------------------ survival: the person's HUD
@@ -5371,6 +5653,15 @@ public final class Game {
             tut.onButton(id);
             return;
         }
+        if (id.startsWith("dec:")) {
+            Stakes.Card c = w == null ? null : w.stakes.card;
+            if (c != null && replay == null) {
+                Actions.decide(w, c.id, Integer.parseInt(id.substring(4)));
+                if (cardPaused) paused = false;
+                cardPaused = false;
+            }
+            return;
+        }
         switch (id) {
             case "new": screen = S_NEW; resetScroll(); return;
             case "play":
@@ -5494,6 +5785,10 @@ public final class Game {
                 resetScroll();
                 return;
             case "start": start(); return;
+            case "stakes": ngStakes = (ngStakes + 1) % STAKES_CHOICES.length; toast(ngStakes == 0 ? "No stakes: nothing costs anything and there is no way to lose" : Stakes.DIFF_DESC[ngStakes - 1]); return;
+            case "retry": paused = false; start(); return;
+            case "otherrole": autosave(); screen = S_NEW; roleSheet = true; resetScroll(); return;
+            case "scorecard": scoreOpen = !scoreOpen; return;
             case "preset": {
                 String[] names = new String[Data.presetCount()];
                 for (int k = 0; k < names.length; k++) names[k] = Data.presetName(k);

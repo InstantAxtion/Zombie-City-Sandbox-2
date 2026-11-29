@@ -2,7 +2,7 @@ package com.instantaxtion.zcs2;
 
 /** Help and patch notes (kept short). */
 final class Texts {
-    static final String VERSION = "1.4";
+    static final String VERSION = "1.5";
 
     static final String[] HELP = {
             "THE IDEA",
@@ -21,6 +21,13 @@ final class Texts {
             "The tools are along the bottom (on the left side when the phone is sideways). Look: tap things to learn about them. Zombies: paint zombies on the map. Police and Army: place squads. Build: barricades, walls and more. Strike: air strikes and artillery, aimed first and then confirmed. Orders: tap your squad, then where it should go. Town: evacuate, quarantine and other big decisions. Map: zoom out and see layers like infection or power. You only see the tools your role can use.",
             "YOUR ROLE",
             "God can do everything. The President makes the big decisions and commands the army. The Military commander runs the army. The Incident commander runs one city's police. The Precinct commander runs one police station. The Squad leader and the Police officer fight on the street. The Survivor just tries to stay alive.",
+            "STAKES AND DIFFICULTY",
+            "Pick Easy, Normal or Hard on the Custom game screen (Normal is the outbreak as it was meant to be). Orders cost something: money, fuel, shells, reserve units, air strikes (a few a day) and sometimes trust. The cost is on the button and in the box where you confirm. When something runs out, its orders are refused. Money and supplies come in every hour from the economy, which shrinks as towns fall and people die.",
+            "The line under the top bar shows what you have. Tap it for the scorecard: lives, towns held, trust, the day, your objectives with their deadlines, and what is coming next.",
+            "DECISION CARDS",
+            "At key moments the game stops and asks you to choose: send everything or keep it quiet, seal a town with healthy people inside, blow a bridge with refugees on it, send your last reserve to the capital or a town, martial law or trust, evacuate early or late, and at the very end, the bomb. Each choice changes the game and is remembered: days later the news comes back to it.",
+            "WHAT LASTS",
+            "Fallen towns stay fallen, marked with a red cross and a trail of lost ground, until you retake them. Veterans who die are named and gone. Low trust brings riots, ignored orders and resignations. If trust stays very low, the President is removed from office and the commanders are replaced: the game is over. Each day ends with a short report and a grade, and the game ends with a report card. Try again, or try another role.",
             "WHAT YOU SEE",
             "Close in, you see every person and car. Police are blue, soldiers are green-brown, zombies are grey-green with a red edge. Further out, people become dots, and from very high up the infection is a red stain over the map. Tap the key button on the map to see what every mark means.",
             "SURVIVING",
@@ -38,6 +45,14 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.5  Stakes: your choices matter",
+            "- Choose Easy, Normal or Hard. Normal keeps zombies as they were.",
+            "- Orders cost money, fuel, shells, reserve units, air strikes and trust. Run out, and orders are refused.",
+            "- Decision cards at key moments: quarantines, bridges, the last reserve, martial law, evacuations, and the bomb. The news remembers what you chose.",
+            "- Towns fall and stay fallen until retaken. Veterans are mourned by name. Low trust brings riots and resignations, and can cost the President the job.",
+            "- A scorecard, objectives with deadlines, waves that build to a final push on the capital, a daily report and a final grade.",
+            "- Game over screens say why, with Try again and Another role.",
+            "",
             "1.4  The whole country, simpler to play",
             "- Lists instead of tapping round: every choice (speed, map, rules, settings, the editor) opens a list of all its options.",
             "- Undo: take back your last few placements, paintings, orders and rule changes.",
