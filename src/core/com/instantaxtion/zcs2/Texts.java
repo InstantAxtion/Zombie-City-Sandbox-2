@@ -2,7 +2,7 @@ package com.instantaxtion.zcs2;
 
 /** Help and patch notes (kept short). */
 final class Texts {
-    static final String VERSION = "1.6";
+    static final String VERSION = "1.7";
 
     static final String[] HELP = {
             "THE IDEA",
