@@ -254,19 +254,40 @@ final class BaseTests {
         });
     }
 
-    /** The balance probe: java ... BaseTests [seeds] [maxWaves] */
+    /** The balance probe: java ... BaseTests [seeds] [maxWaves] [difficulties, e.g. 0,1,2] [starts, e.g. base_police,base_mall] */
     public static void main(String[] a) throws Exception {
         Tests.loadContent();
-        String[] scen = {"base_police", "base_farm", "base_mall", "base_prison"};
+        String[] scen = a.length > 3 ? a[3].split(",") : new String[]{"base_police", "base_farm", "base_mall", "base_prison"};
+        String[] diffs = a.length > 2 ? a[2].split(",") : new String[]{"1"};
         int n = a.length > 0 ? Integer.parseInt(a[0]) : 2, max = a.length > 1 ? Integer.parseInt(a[1]) : 16;
+        // for tuning: -Dbase.sup=3:160,4:250 and -Dbase.wave=3:1.6 try other numbers without a rebuild
+        for (String kv : System.getProperty("base.sup", "").split(",")) if (kv.contains(":")) Base.SITE_SUPPLIES[Integer.parseInt(kv.split(":")[0])] = Integer.parseInt(kv.split(":")[1]);
+        for (String kv : System.getProperty("base.wave", "").split(",")) if (kv.contains(":")) Base.SITE_WAVE[Integer.parseInt(kv.split(":")[0])] = Float.parseFloat(kv.split(":")[1]);
+        StringBuilder table = new StringBuilder();
         for (String s : scen)
-            for (int k = 0; k < n; k++) {
-                long t0 = System.currentTimeMillis();
-                World w = game(100 + k, s);
-                System.out.println(s + " seed " + (100 + k) + ":");
-                int held = BaseTests.run(w, max, true);
-                System.out.println(s + " seed " + (100 + k) + ": held " + held + " (" + (System.currentTimeMillis() - t0) / 1000 + " s)");
-                w.shutdown();
+            for (String ds : diffs) {
+                int d = Integer.parseInt(ds);
+                table.append(s).append(" ").append(BaseScreens.DIFFS[d]).append(":");
+                for (int k = 0; k < n; k++) {
+                    long t0 = System.currentTimeMillis();
+                    World w = game(100 + k, s);
+                    setDifficulty(w, d);
+                    System.out.println(s + " " + BaseScreens.DIFFS[d] + " seed " + (100 + k) + ":");
+                    int held = BaseTests.run(w, max, true);
+                    System.out.println(s + " " + BaseScreens.DIFFS[d] + " seed " + (100 + k) + ": held " + held + " (" + (System.currentTimeMillis() - t0) / 1000 + " s)");
+                    table.append(" ").append(held);
+                    w.shutdown();
+                }
+                table.append("\n");
             }
+        System.out.println("TABLE\n" + table);
+    }
+
+    /** The probe at another difficulty: as the Custom game's choice would have set it up. */
+    static void setDifficulty(World w, int d) {
+        Base b = w.base;
+        if (b.difficulty == d) return;
+        b.supplies = Math.round(b.supplies / Base.supplyMul(b.difficulty) * Base.supplyMul(d));
+        b.difficulty = d;
     }
 }

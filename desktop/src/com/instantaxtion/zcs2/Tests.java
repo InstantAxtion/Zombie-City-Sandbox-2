@@ -112,6 +112,11 @@ public final class Tests {
 
     static boolean tapId(Game g, String id) {
         float[] p = findId(g, id);
+        if (p == null && g.reveal(id)) {
+            // on another step or behind More: go there first, as a finger would
+            frames(g, 1);
+            p = findId(g, id);
+        }
         if (p == null) return false;
         g.touch(Game.DOWN, 0, p[0], p[1]);
         g.touch(Game.UP, 0, p[0], p[1]);
@@ -4317,6 +4322,7 @@ public final class Tests {
         ServicesTests.define();
         VehicleTests.define();
         BaseTests.define();
+        UiTests.define();
         ScrollTests.define();
         GuideTests.define();
         ReleaseTests.define();
