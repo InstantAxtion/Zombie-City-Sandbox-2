@@ -247,6 +247,19 @@ public final class Weather extends Module {
                 view.glow(g, view.glowWhite, x, y, s * (0.6f + Rng.unit(91, i, 3) * 0.6f), 0.5f * far);
             }
         }
+        if (wet() && cam.zoom > 0.3f && view.effects > 0) {
+            // splashes on the ground: little rings that spread and fade, each somewhere new each time
+            int m = state == STORM ? 90 : 50 * view.effects;
+            float rmax = Math.max(3 * dp, 5 * cam.zoom);
+            for (int i = 0; i < m; i++) {
+                float c = t * 2.2f + Rng.unit(78, i, 0);
+                int k = (int) c;
+                float ph = c - k;
+                float x = Rng.unit(79, i, k) * W, y = Rng.unit(80, i, k) * H;
+                g.color((int) ((1 - ph) * 110) << 24 | 0xD0E0F0);
+                g.strokeCircle(x, y, rmax * (0.2f + ph), Math.max(0.7f, 0.6f * dp));
+            }
+        }
         if (wet() || state == SNOW) {
             // streaks (or flakes) over the screen, slanted by the wind
             boolean snow = state == SNOW;
