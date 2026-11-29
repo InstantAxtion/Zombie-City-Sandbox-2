@@ -64,6 +64,9 @@ The country at its real size, your tools, and why things happened.
   heap start on the State map; a frame-time watchdog lowers effects, then 3D buildings and people in detail, when
   frames stay slow (Settings: Auto detail); screenshots shared without any storage permission; backup rules for the
   saves and settings.
+- The game no longer stalls for up to half a second behind the sound mixer (seen on the first emulator run): the
+  mixer takes requests through a queue the audio thread applies between buffers. The loading screen says which stage
+  a new game's build is at and for how long, with a Cancel button.
 - Store assets in `store/`: the feature graphic, the 512 px icon, phone screenshots, the descriptions and the
   privacy statement.
 

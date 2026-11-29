@@ -536,7 +536,10 @@ engines and rotors from the nearest vehicles of each kind, with Doppler; the tow
 rain, storms, fire, a panicking crowd, a horde's rumble, a fight off-screen) glide to the levels the director
 sets every quarter second. The score is seven stems in one key and tempo (24 s loops); a cue (calm, tension,
 battle, aftermath, strategic) is a mix of them, so changing cue is a cross-fade that stays in time. Everything is
-rendered once at start on a background thread (about 10 MB); until a buffer is ready it is simply skipped. On
+rendered once at start on a background thread (about 10 MB); until a buffer is ready it is simply skipped. The game's
+thread never waits for the audio thread: `Mixer` queues what it is asked (one-shots in a fixed ring, each bed's and
+the cue's latest values) under a lock held only to write a few numbers, and the audio thread copies them out and
+applies them at the start of each buffer, mixing on tables only it touches. Nothing is allocated while mixing. On
 the desktop `AudioDump` writes it all, and a captured game, to WAV files.
 
 The simulation steps inside the frame within a 28 ms budget; when a fast-forward speed is more than the phone can
