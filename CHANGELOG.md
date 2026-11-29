@@ -15,6 +15,10 @@ The whole country, simpler to play.
 - Learn to play: a short guided game, and a tip the first time you pick each tool.
 - Survive as one person: hide, search buildings for food and weapons, drive, and bring up to three friends.
 - More help in the fight: helicopters, ambulances, fire crews, engineers who build walls, and boats.
+- Boats you command: police patrol boats, army gunboats, landing craft and a navy fast boat. They stay on the water, land troops on islands, rescue people from the shore and can stop a ferry.
+- Trains you command: an armoured train with soldiers and guns, and evacuation trains that take a station's people to a safe city. A blown bridge stops them, and you can now blow railway bridges.
+- Busier streets: taxis, delivery vans, lorries, motorbikes and tractors on the farm roads. You can ride a motorbike as the Survivor.
+- Heavy army machines: a self-propelled gun, an armoured bulldozer that clears wrecks and rubble, an engineer vehicle, and attack jets you send on strafing runs.
 
 ## 1.3 (2026-11-26)
 

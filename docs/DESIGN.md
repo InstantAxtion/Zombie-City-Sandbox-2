@@ -197,6 +197,26 @@ makes none). The city's cars aren't parked where another road's lanes run, and a
 a minute (forty seconds for a squad's vehicle) gives up and pulls over; the squad goes on on foot. Nothing new is
 saved: the boxes come from the graph and who is in each from where the vehicles are.
 
+## Boats, trains and machines (Fleet)
+
+A vehicle type's content key `kind` (boat, train, artillery, dozer, engineer, strafe, bike) makes it more than a road
+vehicle. It is still an ordinary `Vehicles` entry (drawn, inspected, saved, placed from the palettes, which are
+built from content.ini), and `Fleet` carries on its orders, which come through `Actions.VEH_ORDER` and
+`Orders.orderVehicle` (recorded, so replays are exact). While a boat or train is under way, or a jet is on its run,
+the vehicle is in `V_SPECIAL` and `Fleet.move` steps it. Boats route over the water (`Sea.route` on a nation; on
+today's maps an A* over 2 x 2-tile cells of water or bridge, pulled straight where a margin of water allows) and
+never move to where the hull's middle, bow or stern would be off water; the stick drives them the same way. Trains
+follow the rail graph; each step looks ahead along the way for a dead rail edge (`Strategic.blowRailBridge`, also from
+the Strike tool's bridge mode) and stops short of it, and slows for a crowd of the dead on the line. Evacuation
+trains take people from the counts of the station's town and settle them in the safest other city's homes; those
+aboard count in `Audit.people`. Road machines drive by road and then work: the self-propelled gun deploys and fires
+shells (it also answers `Forces.fireMission` when no battery is near), the bulldozer and engineer vehicle clear
+rubble and wrecks round the target and build barricades or walls (`Engineers.wall`), the attack jet runs straight
+through the target killing the dead within 52 px of its track. Jobs and the blown rail edges are Fleet's module
+data (save version 9; a version 8 save has no such module and loads with none). A game without these vehicles never
+runs any of it. The city's traffic mix (content rule `lifeVariety`) picks taxis, vans, lorries, motorbikes and tractors
+for moving cars by a hash of the sector's kind of place; at 0 the state is the golden state from before it exactly.
+
 ## Drawing for a phone
 
 Everything that marks something on the map is sized in dp (`Camera.dp`), not world pixels, so a person, a car, a
