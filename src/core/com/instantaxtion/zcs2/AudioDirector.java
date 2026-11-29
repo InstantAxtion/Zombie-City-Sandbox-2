@@ -68,6 +68,10 @@ final class AudioDirector {
         def(Synth.RADIO2, 0, 0.22f, 3, 1, null);
         def(Synth.CARALARM, 1700, 0.4f, 3, 1, "Car alarm");
         def(Synth.HORN, 2600, 0.55f, 5, 1, "Fire engine horn");
+        def(Synth.SUB, 0, 0.75f, 6, 2, null);
+        def(Synth.CRACK, 0, 0.32f, 3, 3, null);
+        def(Synth.POP, 0, 0.45f, 9, 2, null);
+        def(Synth.FANFARE, 0, 0.5f, 10, 1, null);
     }
 
     // this frame's listener
@@ -370,10 +374,32 @@ final class AudioDirector {
                     ? rng.range(0.85f, 1.15f) : base == Synth.SCREAM || base == Synth.SCREAM2 ? rng.range(0.92f, 1.1f)
                     : base == Synth.BOOM || base == Synth.BIGBOOM ? rng.range(0.9f, 1.05f) : 1;
             mx.play(id, v, pan, pitch, PRIO[base], SAME[base]);
+            layer(id, base, v, pan);
             played++;
             react(base, v, x, y);
         }
         cN = 0;
+    }
+
+    /**
+     * 1.7: layers under a sound already playing (they don't take one of the frame's seven). A blast's sub-bass
+     * carries further than its crack (far off, the bass is most of what's left); a close shot gets its crack and the
+     * slap back off the buildings, so a firefight sounds like one rather than a row of pops.
+     */
+    private void layer(int id, int base, float v, float pan) {
+        if (base == Synth.BOOM || base == Synth.BIGBOOM) {
+            boolean far = id != base;
+            float k = (base == Synth.BIGBOOM ? 1f : 0.65f) * (far ? 0.8f : 1f);
+            mx.play(Synth.SUB, Math.min(1, v * k * VOL[Synth.SUB] / VOL[base] * 1.2f), pan * 0.4f, rng.range(0.9f, 1.05f), PRIO[Synth.SUB], SAME[Synth.SUB]);
+        } else if (base <= Synth.SNIPER && id == base && v > 0.18f) {
+            mx.play(Synth.CRACK, v * VOL[Synth.CRACK] / VOL[base], pan, rng.range(0.88f, 1.12f), PRIO[Synth.CRACK], SAME[Synth.CRACK]);
+        }
+    }
+
+    /** 1.7: an interface sound (a placement's pop, a fanfare): everywhere, in the middle. */
+    void cue(int id, float vol) {
+        if (mx == null || id < 0 || id >= Synth.COUNT) return;
+        mx.play(id, vol * VOL[id], 0, id == Synth.POP ? rng.range(0.92f, 1.1f) : 1, PRIO[id], SAME[id]);
     }
 
     /** A far variant's own sound. */

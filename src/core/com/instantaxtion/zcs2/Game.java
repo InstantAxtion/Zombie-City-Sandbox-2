@@ -2258,9 +2258,14 @@ public final class Game {
         float shX = settings.shake && !settings.reduceMotion ? audio.shakeX * ui.d / cam.zoom : 0, shY = settings.shake && !settings.reduceMotion ? audio.shakeY * ui.d / cam.zoom : 0;
         cam.cx += shX;
         cam.cy += shY;
+        view.juice.popups = settings.popups;
+        view.juice.reduceMotion = settings.reduceMotion;
+        view.juice.fast = skipping || SPEEDS[speedIdx] >= 60 || w.strategic;
         view.draw(g, cam, dt);
         cam.cx -= shX;
         cam.cy -= shY;
+        int juiceCue = view.juice.takeCue();
+        if (juiceCue >= 0) audio.cue(juiceCue, 1);
         if (!hideUi) {
             hud(g);
             audio.drawCaptions(g, ui.d, (freeL + freeR) / 2, freeB - ui.dp(40)); // above the radio line
@@ -2385,6 +2390,7 @@ public final class Game {
             if (cordonAX >= 0) view.flag(g, cam.toScreenX(cordonAX), cam.toScreenY(cordonAY), 0xFF60A0FF);
         }
         view.calloutsAll = settings.popups >= 2;
+        view.juice.hud(g, freeL, freeT, freeR, freeB, ui.d);
         view.zonesShown = tool.equals("town") ? -2 : inspSettle >= 0 ? inspSettle : -1;
         alertArrows(g);
         boolean goLive = outbreakMarker(g);
@@ -8127,6 +8133,18 @@ public final class Game {
         return brush <= 1 ? 6 : 14 + (float) Math.sqrt(brush) * 12;
     }
 
+    /** 1.7: what the player just placed or painted at (x, y) pops, with a ripple and a sound. */
+    private float popT = -9;
+
+    private void popAt(float x, float y, float rad, int col) {
+        view.juice.pop(x, y, rad, col);
+        // (a stroke of paint pops once in a while, not at every step of the drag)
+        if (view.time - popT > 0.12f) {
+            popT = view.time;
+            audio.cue(Synth.POP, 1);
+        }
+    }
+
     private void paint(float sx, float sy) {
         float x = cam.toWorldX(sx), y = cam.toWorldY(sy);
         if (x < 0 || y < 0 || x > w.r.px() || y > w.r.px()) return;
@@ -8157,6 +8175,7 @@ public final class Game {
                 return;
             }
             int ind = Actions.mass(w, x, y, brush, zType);
+            if (ind > 0) popAt(x, y, brushRadius() * 3, 0xFFE04040);
             toast(fmt(brush) + " zombies: " + (ind < brush ? "only " + fmt(ind) + " placed as individuals, the rest counted in the streets" : "all placed"));
             view.brushColor = 0xC0E04040;
             return;
@@ -8168,11 +8187,13 @@ public final class Game {
             }
             if (cam.zoom < 0.3f) Actions.horde(w, x, y, brush);
             else Actions.paint(w, x, y, brush, brushRadius(), zType);
+            popAt(x, y, brushRadius() * 2, 0xFFE04040);
             toast("A horde of " + fmt(brush));
             return;
         }
         int made = Actions.paint(w, x, y, brush, brushRadius(), zType);
         if (made == 0 && brush > 1) toast("Nowhere to stand there");
+        if (made > 0) popAt(x, y, brushRadius(), 0xFFE04040);
         view.brushColor = 0xC0E04040;
     }
 
@@ -8200,9 +8221,12 @@ public final class Game {
                 if (buildItem.startsWith("bu:")) {
                     Content.Unit u = w.c.unit(buildItem.substring(3));
                     int n = u != null && u.weapon != null ? 3 : 6;
-                    toast(Actions.people(w, buildItem.substring(3), n, x, y) ? n + " " + u.name.toLowerCase() + (n > 1 ? "s" : "") + " placed" : "They can't stand there");
+                    boolean ok = Actions.people(w, buildItem.substring(3), n, x, y);
+                    if (ok) popAt(x, y, 24, 0xFF80D0FF);
+                    toast(ok ? n + " " + u.name.toLowerCase() + (n > 1 ? "s" : "") + " placed" : "They can't stand there");
                 } else if (buildItem.startsWith("bv:")) {
                     int v = Actions.vehicle(w, buildItem.substring(3), x, y);
+                    if (v >= 0) popAt(w.veh.x[v], w.veh.y[v], 30, 0xFF80D0FF);
                     toast(v >= 0 ? w.c.vtype(buildItem.substring(3)).name + " placed" : "No road near there");
                 } else if (buildItem.equals("bd:house")) {
                     if (Actions.build(w, Tools.B_HOUSE, x, y) == 0) toast("A house needs open ground, off the road");
@@ -8218,7 +8242,10 @@ public final class Game {
                     int kind = -1;
                     for (int d = 0; d < Defences.KINDS; d++) if (Defences.IDS[d].equals(k)) kind = d;
                     if (kind >= 0) {
-                        if (Actions.defence(w, kind, x, y)) ping(x, y);
+                        if (Actions.defence(w, kind, x, y)) {
+                            ping(x, y);
+                            popAt(x, y, 24, 0xFFE0C060);
+                        }
                         else toast("It can't go there");
                     }
                 }
@@ -8238,14 +8265,17 @@ public final class Game {
             case "army": {
                 if (placeTemplate != null) {
                     Squads.Squad s = Actions.template(w, placeTemplate, x, y);
+                    if (s != null) popAt(x, y, 40, tool.equals("police") ? 0xFF7FA8FF : 0xFFD8CC88);
                     toast(s != null ? s.label + " placed" + (s.vehicle >= 0 ? " with its " + w.veh.type(s.vehicle).name.toLowerCase() : "") : "They can't stand there");
                 } else if (placeVehicle != null) {
                     int v = Actions.vehicle(w, placeVehicle, x, y);
+                    if (v >= 0) popAt(w.veh.x[v], w.veh.y[v], 30, tool.equals("police") ? 0xFF7FA8FF : 0xFFD8CC88);
                     toast(v >= 0 ? w.c.vtype(placeVehicle).name + " placed" : "No road near there");
                 } else {
                     Content.Unit u = w.c.unit(placeUnit);
                     int n = placeUnit.equals("sniper") || placeUnit.equals("marksman") ? 2 : placeUnit.equals("swat") || placeUnit.equals("riot") || placeUnit.equals("guard") || placeUnit.equals("rifleman") ? 8 : 4;
                     Squads.Squad s = Actions.squad(w, placeUnit, n, x, y);
+                    if (s != null) popAt(x, y, 30, tool.equals("police") ? 0xFF7FA8FF : 0xFFD8CC88);
                     toast(s != null ? n + " " + u.name.toLowerCase() + (n > 1 ? "s" : "") + " placed" : "They can't stand there");
                 }
                 return;

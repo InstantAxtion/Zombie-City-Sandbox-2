@@ -3923,6 +3923,52 @@ public final class Tests {
                 b.shutdown();
             }
         });
+        test("juice: the fight's sparks, blasts and pops stay within their caps and never touch the world", new T() {
+            public void run() {
+                World a = game(8, 1024, "sandbox", 1), b = game(8, 1024, "sandbox", 1);
+                Region.Settlement c = a.r.city();
+                float x = c.cx * 16f + 300, y = c.cy * 16f + 200;
+                DesktopPlatform pf = new DesktopPlatform(new java.io.File("build/test-juice"));
+                WorldView view = new WorldView(a, pf);
+                view.effects = 2;
+                Camera cam = new Camera();
+                cam.setScreen(540, 900, a.r.px());
+                cam.cx = x;
+                cam.cy = y;
+                cam.zoom = 0.8f;
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(540, 900, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                DesktopGfx g = new DesktopGfx(img.createGraphics(), 540, 900);
+                for (World w : new World[]{a, b}) {
+                    camOver(w, x, y);
+                    Tools.paintZombies(w, x, y, 60, 120, w.c.ztype("walker").index);
+                    Actions.squad(w, "rifleman", 8, x - 150, y);
+                }
+                view.juice.popups = 2;
+                int most = 0;
+                for (int k = 0; k < 20 * 40; k++) {
+                    a.step();
+                    b.step();
+                    if (k == 100) {
+                        a.combat.blast(x, y, 120, 50, -1, Ents.SOLDIER);
+                        b.combat.blast(x, y, 120, 50, -1, Ents.SOLDIER);
+                    }
+                    if (k % 50 == 0) view.juice.pop(x, y, 30, 0xFFE04040);
+                    view.draw(g, cam, World.DT);
+                    most = Math.max(most, view.juice.particles());
+                    check(view.juice.particles() <= Juice.cap(2), "more particles than the cap: " + view.juice.particles());
+                }
+                check(most > 20, "a fight and a blast threw almost nothing: " + most);
+                check(view.juice.decals() > 0, "no scorch or stains on the ground");
+                long ha = 0, hb = 0;
+                for (int i = 0; i < a.e.top; i++) {
+                    ha = ha * 31 + Float.floatToIntBits(a.e.x[i]) + a.e.kind[i];
+                    hb = hb * 31 + Float.floatToIntBits(b.e.x[i]) + b.e.kind[i];
+                }
+                check(a.e.top == b.e.top && ha == hb && a.rng.state() == b.rng.state(), "drawing the juice changed the world");
+                a.shutdown();
+                b.shutdown();
+            }
+        });
         test("armed: the wounded fall back while the others cover", new T() {
             public void run() {
                 World w = game(41, 768, "sandbox", 2);

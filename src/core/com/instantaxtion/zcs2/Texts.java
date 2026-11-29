@@ -59,6 +59,9 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.7  More punch",
+            "- Juicier fights: sparks, debris, shockwaves, scorch marks, smoke columns, jet contrails, falling zombies, deeper booms, and a pop when you place things.",
+            "",
             "1.6  Calmer screen, better map",
             "- Big-map saves fixed: no more save error on the largest country.",
             "- No pop-ups while playing. News and tips go to the alerts bell. Change it in Settings.",

@@ -104,6 +104,8 @@ public final class WorldView {
 
     /** Particle detail: 0 low, 1 normal, 2 high. */
     public int effects = 1;
+    /** 1.7: sparks, debris, rings, scorch, smoke columns and the player's feedback: only reads the world. */
+    final Juice juice = new Juice();
     /** Names under formations' symbols. */
     public boolean unitNames = true;
 
@@ -389,7 +391,10 @@ public final class WorldView {
         float x0 = cam.x0() - 80, y0 = cam.y0() - 80, x1 = cam.x1() + 80, y1 = cam.y1() + 80;
         smoothLines(g, cam, x0, y0, x1, y1);
         prof(1);
+        juice.v_blood = blood;
+        juice.update(w, cam, dt, this);
         if (z >= 0.3f && blood) decals(g, cam, x0, y0, x1, y1);
+        juice.ground(g, cam);
         prof(2);
         if (z >= 0.3f) bodies(g, cam, x0, y0, x1, y1);
         if (z >= 0.18f && z < 0.6f) crowd.draw(g, cam);
@@ -407,6 +412,7 @@ public final class WorldView {
         else vehicleDots(g, cam);
         prof(6);
         effects(g, cam, x0, y0, x1, y1);
+        juice.draw(g, cam, this);
         prof(8);
         lqN = 0;
         deferLabels = true;
@@ -582,25 +588,39 @@ public final class WorldView {
         }
     }
 
+    /** A zombie's body: the game seconds it lies (Combat.killZombie), how long it takes to fall, and to fade at the end. */
+    private static final float ZOMBIE_BODY_T = 40, FALL_T = 0.3f, FADE_T = 3;
+    /** The alpha the next corpse is drawn at (1.7: a body fading before it's cleared). */
+    private float corpseA = 1;
+
+    private static float ease(float t) {
+        t = Math.max(0, Math.min(1, t));
+        return 1 - (1 - t) * (1 - t);
+    }
+
+    private void cc(Gfx g, int c) {
+        g.color(corpseA >= 1 ? c : ((int) ((c >>> 24) * corpseA) << 24) | (c & 0xFFFFFF));
+    }
+
     /** One of the dead lying at (sx, sy), facing (fx, fy): s and lw its size, c its clothes, ha and hb how it's flung. */
     private void corpse(Gfx g, float sx, float sy, float s, float lw, float fx, float fy, int c, boolean zed, boolean detail, int ha, int hb) {
         float dx = fx * s, dy = fy * s, nx = -fy * s, ny = fx * s;
         // the pool under them
-        g.color(zed ? 0x80281A10 : 0x90500808);
+        cc(g, zed ? 0x80281A10 : 0x90500808);
         g.fillCircle(sx + dx * 0.2f, sy + dy * 0.2f, lw * 1.5f);
         if (detail) {
             // sprawled: limbs flung out, the head turned
             float sa = ha / 7f - 0.5f, sb = hb / 7f - 0.5f;
-            g.color(MapPainter.shade(c, 0.75f));
+            cc(g, MapPainter.shade(c, 0.75f));
             g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f + nx * (0.9f + sa) + dx * 0.4f, sy + dy * 0.4f + ny * (0.9f + sa) + dy * 0.4f, lw * 0.45f);
             g.line(sx + dx * 0.4f, sy + dy * 0.4f, sx + dx * 0.4f - nx * (0.9f + sb) + dx * sa, sy + dy * 0.4f - ny * (0.9f + sb) + dy * sa, lw * 0.45f);
-            g.color(zed ? 0xFF2A2E2C : MapPainter.shade(c, 0.5f));
+            cc(g, zed ? 0xFF2A2E2C : MapPainter.shade(c, 0.5f));
             g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.4f + nx * 0.35f, sy - dy * 1.4f + ny * 0.35f, lw * 0.5f);
             g.line(sx - dx * 0.4f, sy - dy * 0.4f, sx - dx * 1.3f - nx * 0.4f * (1 + sa), sy - dy * 1.3f - ny * 0.4f * (1 + sa), lw * 0.5f);
         }
-        g.color(c);
+        cc(g, c);
         g.line(sx - dx * 0.6f, sy - dy * 0.6f, sx + dx * 0.6f, sy + dy * 0.6f, lw);
-        g.color(zed ? 0xFF7A8A86 : 0xFFD8B08C);
+        cc(g, zed ? 0xFF7A8A86 : 0xFFD8B08C);
         g.fillCircle(sx + dx * 1.05f, sy + dy * 1.05f, lw * 0.42f);
     }
 
@@ -626,6 +646,18 @@ public final class WorldView {
             int h = e.uid[i] * 0x9E3779B1;
             int ha = (h >> 4) & 7, hb = (h >> 9) & 7;
             int sprite = -1;
+            // 1.7: one of the dead put down falls (a moment of toppling over) and, before it's cleared away, fades
+            if (zed && (e.flags[i] & Ents.F_RISES) == 0) {
+                float fresh = ZOMBIE_BODY_T - e.timer[i];
+                if (fresh < 0.6f) juice.died(e.uid[i], x, y);
+                if (fresh < FALL_T || e.timer[i] < FADE_T) {
+                    float k = fresh < FALL_T ? 0.45f + 0.55f * ease(fresh / FALL_T) : 1;
+                    corpseA = e.timer[i] < FADE_T ? Math.max(0, e.timer[i] / FADE_T) : 1;
+                    corpse(g, sx, sy, s * k, lw, (float) Math.cos(a), (float) Math.sin(a), c, zed, detail, ha, hb);
+                    corpseA = 1;
+                    continue;
+                }
+            }
             if (cache) {
                 int ab = Math.round(a / (float) (2 * Math.PI) * ANGLES);
                 ab = ((ab % ANGLES) + ANGLES) % ANGLES;
@@ -2121,7 +2153,8 @@ public final class WorldView {
     /** A person's (and one of the dead's) radius in world px at their real size: 0.5 m across. */
     static final float PERSON_R = 1;
     private int k9Squad = -2, trafficSquad = -2;
-    private float frameDt, windX, windY;
+    private float frameDt;
+    float windX, windY;
 
     private static float angleTo(float from, float to, float k) {
         float d = to - from;

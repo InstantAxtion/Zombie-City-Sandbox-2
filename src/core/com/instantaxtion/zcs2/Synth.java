@@ -27,13 +27,16 @@ public final class Synth {
     public static final int L_SIREN_POLICE = 34, L_SIREN_FIRE = 35, L_SIREN_AMB = 36, L_ENGINE = 37, L_TRUCK = 38,
             L_TRACKS = 39, L_ROTOR = 40, L_AIRCRAFT = 41, L_CITY = 42, L_WIND = 43, L_BIRDS = 44, L_CRICKETS = 45,
             L_RAIN = 46, L_STORM = 47, L_FIRE = 48, L_CROWD = 49, L_HORDE = 50, L_BATTLE = 51;
-    public static final int COUNT = 52;
+    // 1.7: one-shots layered on others (an explosion's sub-bass, a close shot's crack and slap) and the interface's
+    // feedback (a placement's pop, a short fanfare for a town retaken or a horde wiped out)
+    public static final int SUB = 52, CRACK = 53, POP = 54, FANFARE = 55;
+    public static final int COUNT = 56;
     public static final String[] NAMES = {"pistol", "rifle", "mg", "shotgun", "sniper", "cannon", "boom", "bigboom",
             "pistol_far", "rifle_far", "mg_far", "shotgun_far", "sniper_far", "cannon_far", "boom_far", "bigboom_far",
             "scream", "scream2", "hurt", "bite", "groan", "groan2", "groan3", "moan", "jet", "news", "click", "whistle",
             "thunder", "thunder2", "radio", "radio2", "caralarm", "horn", "siren_police", "siren_fire", "siren_ambulance",
             "engine", "truck", "tracks", "rotor", "aircraft", "city", "wind", "birds", "crickets", "rain", "storm", "fire",
-            "crowd", "horde", "battle"};
+            "crowd", "horde", "battle", "sub", "crack", "pop", "fanfare"};
 
     // the score: stems that share one tempo and one chord grid, so any mix of them is in key and in time
     public static final int ST_CALM = 0, ST_DARK = 1, ST_PULSE = 2, ST_DRUMS = 3, ST_STRINGS = 4, ST_AFTER = 5,
@@ -60,7 +63,7 @@ public final class Synth {
     }
 
     public static boolean isLoop(int id) {
-        return id >= L_SIREN_POLICE;
+        return id >= L_SIREN_POLICE && id <= L_BATTLE;
     }
 
     /** Is this one kept at half rate (low, dark sounds)? */
@@ -119,7 +122,7 @@ public final class Synth {
             L_WIND, SNIPER, CANNON, BIGBOOM, L_SIREN_POLICE, L_ENGINE, GROAN2, GROAN3, MOAN, BITE, RADIO, L_BIRDS,
             L_CRICKETS, L_RAIN, PISTOL_FAR, RIFLE_FAR, MG_FAR, SHOTGUN_FAR, BOOM_FAR, L_BATTLE, L_HORDE, L_TRUCK,
             L_SIREN_FIRE, L_ROTOR, JET, SCREAM2, L_FIRE, L_CROWD, L_STORM, THUNDER, THUNDER2, WHISTLE, L_TRACKS,
-            L_AIRCRAFT, L_SIREN_AMB, CARALARM, HORN, RADIO2, SNIPER_FAR, CANNON_FAR, BIGBOOM_FAR};
+            L_AIRCRAFT, L_SIREN_AMB, CARALARM, HORN, RADIO2, SNIPER_FAR, CANNON_FAR, BIGBOOM_FAR, SUB, CRACK, POP, FANFARE};
 
     /** Makes everything (call off the game's thread). The score's first stems come early so music starts soon. */
     public void prerenderAll() {
@@ -191,8 +194,74 @@ public final class Synth {
             case L_CROWD: return loopOut(crowd(r), 0.2f);
             case L_HORDE: return loopOut(half(horde(r)), 0.22f);
             case L_BATTLE: return loopOut(half(battle(r)), 0.2f);
+            case SUB: return out(sub(r), 0.95f);
+            case CRACK: return out(crack(r), 0.8f);
+            case POP: return out(pop(), 0.6f);
+            case FANFARE: return out(fanfare(), 0.6f);
             default: return new short[2];
         }
+    }
+
+    /** An explosion's weight felt more than heard: a falling sine from 62 Hz to 30, with a soft thump at its start. */
+    private float[] sub(Rng r) {
+        float len = 1.8f;
+        float[] x = buf(len);
+        float ph = 0;
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE;
+            ph += (30 + 32 * exp(-t * 3.2f)) / RATE;
+            float env = Math.min(1, t / 0.008f) * exp(-t * 2.4f) * Math.min(1, (len - t) / 0.25f);
+            x[i] = (sn(ph) + 0.25f * sn(ph * 2)) * env + noise(r) * exp(-t * 90) * 0.15f;
+        }
+        lowpass(x, 400, RATE);
+        return x;
+    }
+
+    /** A close shot's supersonic crack and the slap back off the buildings, layered on the gun itself. */
+    private float[] crack(Rng r) {
+        float len = 0.42f;
+        float[] x = buf(len);
+        Svf hi = svf(5200, 0.9f), slap = svf(1400, 1.2f);
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE, nz = noise(r);
+            float c = hi.bp(nz) * exp(-t * 180) * 1.4f;
+            float s = t > 0.07f ? slap.bp(nz) * exp(-(t - 0.07f) * 26) * 0.55f : 0;
+            float s2 = t > 0.16f ? slap.bp(nz) * exp(-(t - 0.16f) * 30) * 0.25f : 0;
+            x[i] = (c + s + s2) * Math.min(1, (len - t) / 0.04f);
+        }
+        return x;
+    }
+
+    /** A soft, round pop: something placed. */
+    private float[] pop() {
+        float len = 0.16f;
+        float[] x = buf(len);
+        float ph = 0;
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE;
+            ph += (300 + 900 * exp(-t * 40)) / RATE;
+            x[i] = sn(ph) * Math.min(1, t / 0.002f) * exp(-t * 28) * Math.min(1, (len - t) / 0.03f);
+        }
+        return x;
+    }
+
+    /** Three rising notes and a held chord, bright and short: a town retaken, a horde wiped out. */
+    private float[] fanfare() {
+        float len = 1.5f;
+        float[] x = buf(len);
+        float[] notes = {523.25f, 659.25f, 783.99f, 1046.5f};
+        float[] at = {0, 0.11f, 0.22f, 0.36f};
+        for (int k = 0; k < notes.length; k++) {
+            int i0 = (int) (at[k] * RATE);
+            float f = notes[k], hold = k == 3 ? 1.1f : 0.5f;
+            for (int i = i0; i < x.length; i++) {
+                float t = (i - i0) / (float) RATE;
+                float e = Math.min(1, t / 0.01f) * exp(-t * (3f / hold));
+                float v = sn(f * t) + 0.45f * sn(f * 2 * t) + 0.2f * sn(f * 3 * t) + 0.1f * sn(f * 4.01f * t);
+                x[i] += v * e * 0.3f * Math.min(1, (len - (i / (float) RATE)) / 0.12f);
+            }
+        }
+        return reverb(x, RATE, 0.5f, 0.6f, 0.3f, 0.2f);
     }
 
     // ------------------------------------------------------------------ building blocks
