@@ -1720,7 +1720,7 @@ public final class Game {
         bottomBars(g);
         if (replayBarShown()) dir.replayBar(g, freeL, freeB, freeR - freeL, dir.replayBarH(landscape));
         if (stickOn()) joystick(g);
-        survTop = survActX = -1;
+        survTop = survActX = survCardB = -1;
         if (survOn()) survivalHud(g);
         if (replay == null && (w.orders.possessing || w.orders.driven >= 0) && !w.surv.enabled) {
             // God's person or vehicle: the way back to watching, over the stick
@@ -2081,6 +2081,8 @@ public final class Game {
             ry = Math.min(ry, survTop - ui.dp(4));
         }
         if (survActX >= 0) x1 = Math.min(x1, survActX - m);
+        // sideways the card reaches down to the radio's lines: they go beside it
+        if (survCardB >= 0 && survCardB > ry - ui.dp(3 * 22 + 50)) x0 = Math.max(x0, survCardR + m);
         stackX0 = x0;
         stackX1 = x1;
         if (view.aimX >= 0) ry -= ui.dp(60);
@@ -2754,7 +2756,8 @@ public final class Game {
                 if (row.length > 2) labelW = Math.max(labelW, g.textWidth(row[i + 1], ts, true) + ui.dp(18));
         float availH = H - topH - ui.dp(8) - ui.dp(22) - ui.dp(10);
         String cap = paletteCaption();
-        float best = base;
+        float best = base, lastCapH = 0;
+        int lastLines = 1, lastGroups = 0;
         for (int cols = 2; cols <= 4; cols++) {
             float wdt = Math.max(cols == 2 ? base : 0, cols * labelW + (cols - 1) * ui.dp(8) + ui.dp(16));
             if (wdt > W * 0.5f && cols > 2) break;
@@ -2773,7 +2776,12 @@ public final class Game {
                 best = Math.min(wdt, W * 0.5f);
                 if (capH + lines * (bh + gap) + Math.max(0, groups - 1) * ui.dp(SIDE_GROUP) <= availH) return best;
             }
+            lastCapH = capH;
+            lastLines = Math.max(1, lines);
+            lastGroups = groups;
         }
+        // nothing fits down even at the lower height: lower still, so the last option isn't under the screen's edge
+        sideBh = Math.max(ui.dp(28), (availH - lastCapH - Math.max(0, lastGroups - 1) * ui.dp(SIDE_GROUP)) / lastLines - ui.dp(4));
         return best;
     }
 
@@ -3191,6 +3199,8 @@ public final class Game {
     private double survNoteSeen = -1;
     /** The top of the survival card and the left edge of its buttons (the radio keeps clear of both). */
     private float survTop = -1, survActX = -1;
+    /** The survival card's right edge and foot this frame (-1 without one): the radio keeps beside it if it reaches down. */
+    private float survCardR, survCardB = -1;
     /** Where the survival card goes: under the key's and the numbers' buttons, top left, clear of the person in the middle. */
     private float survCardY = -1;
 
@@ -3303,6 +3313,8 @@ public final class Game {
         g.fillRoundRect(x, y, cw, ch, ui.dp(10));
         ui.block(x, y, cw, ch);
         keepHud(x, y, x + cw, y + ch);
+        survCardR = x + cw;
+        survCardB = y + ch;
         float yy = y + pad + bh / 2;
         float iw = cw - pad * 2;
         needBar(g, "Health", e.hp[p] / Math.max(1, e.maxHp[p]), 0xFFE05A50, x + pad, yy, iw);
