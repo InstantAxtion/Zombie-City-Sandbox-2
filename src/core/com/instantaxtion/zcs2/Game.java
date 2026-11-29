@@ -3594,10 +3594,11 @@ public final class Game {
         float h = ui.dp(RES_H), y0 = topH - h, m = ui.dp(10), ts = ui.dp(Ui.S);
         g.color(0xFF18202A);
         g.fillRect(0, y0, W, h);
-        String[] lab = {"$" + (int) s.money + "M", "Fuel " + (int) s.fuel, "Shells " + (int) s.ammo, "Units " + s.reserves, "Air " + s.strikes + "/" + s.strikesMax, "Trust " + (int) w.gov.trust + "%"};
-        boolean[] low = {s.money < 6, s.fuel < 10, s.ammo < 12, s.reserves < 1, s.strikes < 1, w.gov.trust < 30};
+        String[] lab = {"$" + (int) s.money + "M", "Trust " + (int) w.gov.trust + "%", "Fuel " + (int) s.fuel, "Shells " + (int) s.ammo, "Units " + s.reserves, "Air " + s.strikes + "/" + s.strikesMax};
+        boolean[] low = {s.money < 6, w.gov.trust < 30, s.fuel < 10, s.ammo < 12, s.reserves < 1, s.strikes < 1};
         String grade = Stakes.letter(gradeOf(s.score()));
-        float gw = g.textWidth("Score " + grade + " ▸", ts, true) + ui.dp(8);
+        String sl = W < ui.dp(380) ? grade : "Score " + grade;
+        float gw = g.textWidth(sl + " ▸", ts, true) + ui.dp(8);
         float x = m, room = W - m * 2 - gw;
         float total = 0;
         for (String l : lab) total += g.textWidth(l, ts, true);
@@ -3605,12 +3606,12 @@ public final class Game {
         boolean blink = ((int) (view.time * 2)) % 2 == 0;
         for (int k = 0; k < lab.length; k++) {
             if (x + g.textWidth(lab[k], ts, true) > W - m - gw) break;
-            g.color(low[k] ? (blink ? 0xFFFF6A5A : 0xFFB04030) : k == 5 && w.gov.trust < 45 ? Ui.WARN : 0xFFD8E0EA);
+            g.color(low[k] ? (blink ? 0xFFFF6A5A : 0xFFB04030) : k == 1 && w.gov.trust < 45 ? Ui.WARN : 0xFFD8E0EA);
             g.text(lab[k], x, y0 + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
             x += g.textWidth(lab[k], ts, true) + gap;
         }
         g.color(0xFF8FB8FF);
-        g.text("Score " + grade + " ▸", W - m, y0 + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_RIGHT, true);
+        g.text(sl + " ▸", W - m, y0 + h / 2 + ts * 0.36f, ts, Gfx.ALIGN_RIGHT, true);
         ui.area("scorecard", 0, y0, W, h);
     }
 
@@ -3639,7 +3640,7 @@ public final class Game {
                 flashCol = bad ? 0xFFE0302A : 0xFF40C060;
                 if (bad && settings.vibrate) pf.vibrate(40);
                 boolean isCard = s.card != null && s.fbText.equals(s.card.title);
-                if (!isCard) toast(s.fbText);
+                if (!isCard && !w.ended) toast(s.fbText);
             }
         }
         if (flashT > 0) {
@@ -3819,6 +3820,7 @@ public final class Game {
         ui.button("report", x + m, by, b3, ui.dp(40), "Report", false, 13);
         ui.button("watch", x + m + b3 + ui.dp(8), by, b3, ui.dp(40), "Keep watching", false, 12);
         ui.button("tomenu", x + m + (b3 + ui.dp(8)) * 2, by, b3, ui.dp(40), "Menu", false, 13);
+        modal(y, y + ph);
     }
 
     // ------------------------------------------------------------------ survival: the person's HUD
