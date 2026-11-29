@@ -50,7 +50,7 @@ public final class Base extends Module {
      * station's armoury and cells, a mall's walls), so every start lands near the same number of waves held. The
      * extra grows from the fourth wave to the ninth, so the first nights are as gentle everywhere.
      */
-    static final float[] SITE_WAVE = {1f, 1f, 1f, 2.0f, 1.25f, 1f, 1f};
+    static final float[] SITE_WAVE = {1f, 1f, 1f, 5.0f, 1.25f, 1f, 1f};
 
     /** Wave n's size at this place against the formula's. */
     float siteWave(int n) {
