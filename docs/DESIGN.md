@@ -262,7 +262,8 @@ small roles play for goals of their own (`Roles.goal`), each needing the player 
 alive at home or evacuated, and its station held (its levers: answering the district's calls, a police cordon on
 the district's edge that turns the counted dead back, and evacuating the district door to door); a squad that puts
 down sixty of the dead and stays at least half alive; an officer who reaches the scene of four 911 calls and lives;
-a survivor who reaches safety (the army base, an evacuation point, a survivor settlement or the coast guard's boats,
+a survivor who reaches safety (the army base, an evacuation point, a survivor settlement, the coast guard's boats, or on
+national maps the rescue helicopter the radio promises about 2 km off, which waits there from 4 hours in,
 `Strategic.safePoints`). The officer is an armed police entity the
 stick moves (`ArmedAI` hands it to `Combat.playerThink`), with its patrol kept close each second. A person can't
 be fast-forwarded (that would fold them into the counts); instead, while none of the dead are near, "Skip ahead"
