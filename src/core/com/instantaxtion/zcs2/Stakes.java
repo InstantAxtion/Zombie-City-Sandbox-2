@@ -233,6 +233,17 @@ public final class Stakes extends Module {
             case Actions.VEHICLE: return new float[]{1, 0, 1, 0, 0, 0};
             case Actions.AIRPORT: case Actions.FERRIES: return i != null && i.length > 0 && i[0] != 0 ? new float[]{5 * d, 0, 0, 0, 0, 0} : null;
             case Actions.CORRIDOR: return new float[]{3 * d, 0, 2, 0, 0, 0};
+            case Actions.TOOL:
+                if (i == null || i.length == 0) return null;
+                switch (i[0]) {
+                    case Arsenal.T_NUKE: return new float[]{40 * d, 0, 0, 0, 0, 20};
+                    case Arsenal.T_CARPET: return new float[]{12 * d, 0, 20, 0, 2, 2};
+                    case Arsenal.T_GAS: return new float[]{6 * d, 0, 0, 0, 0, 4};
+                    case Arsenal.T_EMP: return new float[]{8 * d, 0, 0, 0, 0, 1};
+                    case Arsenal.T_SUPPLY: return new float[]{3 * d, 0, 5, 0, 0, 0};
+                    case Arsenal.T_EXTRACT: return new float[]{4 * d, 0, 8, 0, 0, 0};
+                    default: return new float[]{1, 0, 0, 0, 0, 0};
+                }
             default: return null;
         }
     }

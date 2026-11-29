@@ -68,6 +68,14 @@ final class AudioDirector {
         def(Synth.RADIO2, 0, 0.22f, 3, 1, null);
         def(Synth.CARALARM, 1700, 0.4f, 3, 1, "Car alarm");
         def(Synth.HORN, 2600, 0.55f, 5, 1, "Fire engine horn");
+        def(Synth.FLAME, 1400, 0.55f, 5, 3, "Flamethrower");
+        def(Synth.SHRIEK, 3200, 0.7f, 7, 2, "Shriek");
+        def(Synth.BURST, 900, 0.6f, 6, 2, "Something bursts");
+        def(Synth.EMP, 6000, 0.8f, 8, 1, "EMP");
+        def(Synth.FLARE, 3000, 0.55f, 6, 2, "Flare");
+        def(Synth.ROCKET, 4000, 0.7f, 7, 3, "Rockets");
+        def(Synth.NUKE, 0, 1f, 10, 1, "Nuclear blast");
+        def(Synth.GAS, 1600, 0.5f, 5, 1, "Gas");
     }
 
     // this frame's listener

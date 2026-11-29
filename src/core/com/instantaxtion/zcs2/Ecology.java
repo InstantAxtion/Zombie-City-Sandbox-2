@@ -164,6 +164,8 @@ public final class Ecology extends Module {
     /** The weight of a zombie type for the dead coming out in sector s. */
     public float weight(Content.ZType z, int s) {
         if (z.placedOnly) return 0;
+        // 1.7: after a mutation wave the new dead come out with the rest
+        if (z.weight == 0 && w.arsenal.mutated && (z.burst || z.scream || z.hides || z.plated || z.wade || z.sprint)) return 6;
         int st = s >= 0 ? strain[s] : w.strat.strain;
         if (z.strain > st) return z.weight;
         if (z.strain > 0) return (z.night && !w.night()) ? 0 : (z.strain == st ? 30 : 10);

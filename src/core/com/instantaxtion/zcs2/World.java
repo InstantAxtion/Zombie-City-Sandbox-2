@@ -85,6 +85,8 @@ public final class World {
     public final Services services;
     /** What decisions cost and lead to (Stakes): a module only once a game is started with it (Actions.STAKES). */
     public final Stakes stakes;
+    /** 1.7's big tools and world events (Arsenal): a module only once one is used (enableArsenal). */
+    public final Arsenal arsenal;
     /** Systems plugged in (updated, saved and drawn in this order). */
     public final List<Module> modules = new ArrayList<Module>();
     /** Strategic fast-forward: everything as numbers, ten game seconds a step. */
@@ -219,6 +221,7 @@ public final class World {
         surv = new Survival(this);
         stakes = new Stakes(this);
         base = new Base(this);
+        arsenal = new Arsenal(this);
         combat = new Combat(this);
         par = new Parallel(threads);
     }
@@ -552,11 +555,11 @@ public final class World {
         float sl = Tile.slow(r.tileAtPx(x, y));
         float nx = x + vx * DT * sl, ny = y + vy * DT * sl;
         // (a page off the active set is a wall: the move phase must stay in the active chunks; today's maps have every page)
-        if (!r.walkableResidentPx(nx, ny)) {
-            if (r.walkableResidentPx(nx, y)) {
+        if (!r.walkableResidentPx(nx, ny) && !Arsenal.wades(this, i, nx, ny)) {
+            if (r.walkableResidentPx(nx, y) || Arsenal.wades(this, i, nx, y)) {
                 ny = y;
                 vy = 0;
-            } else if (r.walkableResidentPx(x, ny)) {
+            } else if (r.walkableResidentPx(x, ny) || Arsenal.wades(this, i, x, ny)) {
                 nx = x;
                 vx = 0;
             } else {
@@ -565,7 +568,7 @@ public final class World {
                 vx = vy = 0;
                 // stuck inside something (a building fell on them, or put down inside one): out to the nearest
                 // open ground, looking further each ring
-                if (!r.walkablePx(x, y)) {
+                if (!r.walkablePx(x, y) && !Arsenal.wades(this, i, x, y)) {
                     boolean out = false;
                     for (int ring = 1; ring <= 12 && !out; ring++) {
                         int dirs = 8 + ring * 4;
@@ -677,6 +680,12 @@ public final class World {
     public void enableSurvival() {
         if (!modules.contains(surv)) modules.add(surv);
         surv.enabled = true;
+    }
+
+    /** The arsenal joins the modules (last). Once; a save with its part calls it too. */
+    public void enableArsenal() {
+        if (!modules.contains(arsenal)) modules.add(arsenal);
+        arsenal.enabled = true;
     }
 
     /** The base joins the modules (last: it reads what the step did). Once; a save with its part calls it too. */

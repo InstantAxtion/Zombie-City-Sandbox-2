@@ -331,6 +331,14 @@ public final class Region {
         return walkablePx(x, y);
     }
 
+    /** The tile at a point, or -1 for a page that isn't resident (as walkableResidentPx: safe in the think phase). */
+    public int tileResidentPx(float x, float y) {
+        int tx = (int) Math.floor(x / Tile.SIZE), ty = (int) Math.floor(y / Tile.SIZE);
+        if (tx < 0 || ty < 0 || tx >= W || ty >= H) return Tile.DEEP;
+        if (!store.resident((ty >> 6) * pw + (tx >> 6))) return -1;
+        return t(tx, ty);
+    }
+
     /** True when the tile and its eight neighbours can all be walked on (room to stand a few people). */
     private boolean openAround(int tx, int ty) {
         for (int dy = -1; dy <= 1; dy++)

@@ -27,13 +27,15 @@ public final class Synth {
     public static final int L_SIREN_POLICE = 34, L_SIREN_FIRE = 35, L_SIREN_AMB = 36, L_ENGINE = 37, L_TRUCK = 38,
             L_TRACKS = 39, L_ROTOR = 40, L_AIRCRAFT = 41, L_CITY = 42, L_WIND = 43, L_BIRDS = 44, L_CRICKETS = 45,
             L_RAIN = 46, L_STORM = 47, L_FIRE = 48, L_CROWD = 49, L_HORDE = 50, L_BATTLE = 51;
-    public static final int COUNT = 52;
+    // 1.7's one-shots (after the loops, so no id before them moved)
+    public static final int FLAME = 52, SHRIEK = 53, BURST = 54, EMP = 55, FLARE = 56, ROCKET = 57, NUKE = 58, GAS = 59;
+    public static final int COUNT = 60;
     public static final String[] NAMES = {"pistol", "rifle", "mg", "shotgun", "sniper", "cannon", "boom", "bigboom",
             "pistol_far", "rifle_far", "mg_far", "shotgun_far", "sniper_far", "cannon_far", "boom_far", "bigboom_far",
             "scream", "scream2", "hurt", "bite", "groan", "groan2", "groan3", "moan", "jet", "news", "click", "whistle",
             "thunder", "thunder2", "radio", "radio2", "caralarm", "horn", "siren_police", "siren_fire", "siren_ambulance",
             "engine", "truck", "tracks", "rotor", "aircraft", "city", "wind", "birds", "crickets", "rain", "storm", "fire",
-            "crowd", "horde", "battle"};
+            "crowd", "horde", "battle", "flame", "shriek", "burst", "emp", "flare", "rocket", "nuke", "gas"};
 
     // the score: stems that share one tempo and one chord grid, so any mix of them is in key and in time
     public static final int ST_CALM = 0, ST_DARK = 1, ST_PULSE = 2, ST_DRUMS = 3, ST_STRINGS = 4, ST_AFTER = 5,
@@ -60,13 +62,13 @@ public final class Synth {
     }
 
     public static boolean isLoop(int id) {
-        return id >= L_SIREN_POLICE;
+        return id >= L_SIREN_POLICE && id <= L_BATTLE;
     }
 
     /** Is this one kept at half rate (low, dark sounds)? */
     public static boolean halfRate(int id) {
         return id == L_ENGINE || id == L_TRUCK || id == L_AIRCRAFT || id == L_CITY || id == L_WIND || id == L_HORDE
-                || id == L_BATTLE || id == BOOM_FAR || id == BIGBOOM_FAR || id == THUNDER;
+                || id == L_BATTLE || id == BOOM_FAR || id == BIGBOOM_FAR || id == THUNDER || id == NUKE;
     }
 
     /** Samples of the buffer per output sample at normal pitch. */
@@ -191,8 +193,103 @@ public final class Synth {
             case L_CROWD: return loopOut(crowd(r), 0.2f);
             case L_HORDE: return loopOut(half(horde(r)), 0.22f);
             case L_BATTLE: return loopOut(half(battle(r)), 0.2f);
+            case FLAME: return out(flame(r), 0.8f);
+            case SHRIEK: return out(scream(r, 1.3f, 900, 1500, 700, true), 0.9f);
+            case BURST: return out(burst(r), 0.85f);
+            case EMP: return out(emp(r), 0.8f);
+            case FLARE: return out(flare(r), 0.7f);
+            case ROCKET: return out(rocket(r), 0.85f);
+            case NUKE: return out(half(boom(r, 7f, 22, 2.4f)), 0.98f);
+            case GAS: return out(gas(r), 0.7f);
             default: return new short[2];
         }
+    }
+
+    // ------------------------------------------------------------------ 1.7
+
+    /** A flamethrower: a roaring, crackling rush of burning fuel. */
+    private float[] flame(Rng r) {
+        float len = 0.9f;
+        float[] x = buf(len);
+        Svf roar = svf(500, 0.8f), hiss = svf(3000, 1.2f);
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE, nz = noise(r);
+            float env = Math.min(1, t / 0.05f) * Math.min(1, (len - t) / 0.25f);
+            float crackle = r.nextFloat() < 0.004f ? r.range(0.5f, 1f) : 0;
+            x[i] = (roar.lp(nz) * 2.2f + hiss.bp(nz) * 0.4f + crackle) * env;
+        }
+        return x;
+    }
+
+    /** A bloater bursting: a wet thump and a spatter. */
+    private float[] burst(Rng r) {
+        float len = 0.7f;
+        float[] x = buf(len);
+        Svf lp = svf(260, 1.2f), sp = svf(1800, 2);
+        float ph = 0;
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE, nz = noise(r);
+            ph += (70 + 90 * exp(-t * 20)) / RATE;
+            float thump = sn(ph) * exp(-t * 14) * 0.9f + lp.lp(nz) * exp(-t * 9) * 1.4f;
+            float spat = sp.bp(nz) * (r.nextFloat() < 0.02f * exp(-t * 4) ? 3 : 0.2f) * exp(-t * 5);
+            x[i] = thump + spat;
+        }
+        return reverb(x, RATE, 0.3f, 0.5f, 0.5f, 0.2f);
+    }
+
+    /** An EMP: a falling electric zap and a hum that dies. */
+    private float[] emp(Rng r) {
+        float len = 1.6f;
+        float[] x = buf(len);
+        float ph = 0, hp = 0;
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE;
+            ph += (2400 * exp(-t * 3) + 60) / RATE;
+            hp += 50f / RATE;
+            float zap = saw(ph - (float) Math.floor(ph), 0.05f) * exp(-t * 2.5f) * 0.5f;
+            float hum = sn(hp) * 0.4f * exp(-t * 1.5f) + noise(r) * 0.15f * exp(-t * 6);
+            x[i] = (zap + hum) * Math.min(1, (len - t) / 0.3f);
+        }
+        return x;
+    }
+
+    /** A decoy flare: a pop, then a long fizzing hiss. */
+    private float[] flare(Rng r) {
+        float len = 2.2f;
+        float[] x = buf(len);
+        Svf hiss = svf(4200, 1.5f);
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE, nz = noise(r);
+            float pop = nz * exp(-t * 60) * 1.2f;
+            float fizz = hiss.bp(nz) * Math.min(1, t / 0.1f) * Math.min(1, (len - t) / 0.5f) * (0.8f + 0.2f * sn(t * 9));
+            x[i] = pop + fizz;
+        }
+        return x;
+    }
+
+    /** A rocket leaving its tube: a whoosh that falls away. */
+    private float[] rocket(Rng r) {
+        float len = 1.1f;
+        float[] x = buf(len);
+        Svf bp = svf(900, 1.4f);
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE, nz = noise(r);
+            if ((i & 31) == 0) bp.set(1600 * exp(-t * 1.5f) + 300, 1.4f, RATE);
+            x[i] = (bp.bp(nz) * 2.4f * Math.min(1, t / 0.02f) * exp(-t * 2.8f) + nz * exp(-t * 40) * 0.8f) * Math.min(1, (len - t) / 0.2f);
+        }
+        return x;
+    }
+
+    /** Gas let out: a long low hiss from canisters. */
+    private float[] gas(Rng r) {
+        float len = 2.4f;
+        float[] x = buf(len);
+        Svf bp = svf(1400, 0.9f);
+        for (int i = 0; i < x.length; i++) {
+            float t = i / (float) RATE;
+            x[i] = bp.bp(noise(r)) * 1.3f * Math.min(1, t / 0.2f) * Math.min(1, (len - t) / 0.8f);
+        }
+        return x;
     }
 
     // ------------------------------------------------------------------ building blocks

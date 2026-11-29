@@ -59,6 +59,14 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.7  New zombies, units and big tools",
+            "- Six new zombies: Sprinters run in packs, Bloaters burst and infect, Screamers call the horde, Riot-gear zombies shrug off pistols, Crawlers hide until you're close, Swimmers wade across shallow water.",
+            "- New troops: flamethrowers, heavy snipers, hazmat troopers (safe from gas), and town volunteers.",
+            "- New vehicles: attack helicopter, rescue helicopter, river patrol boat, MRAP and a rocket launcher.",
+            "- New squads: flame squad, sniper team, hazmat team, combat engineers, National Guard, supply convoy, medevac.",
+            "- Strike, More weapons: nuke, carpet bomb, gas, EMP, supply drop, rescue helicopter, decoy flare. They cost and run out unless you play God.",
+            "- Zombies, World event: prison break, base overrun, refugee convoy, mutation wave, stadium outbreak.",
+            "",
             "1.6  Calmer screen, better map",
             "- Big-map saves fixed: no more save error on the largest country.",
             "- No pop-ups while playing. News and tips go to the alerts bell. Change it in Settings.",

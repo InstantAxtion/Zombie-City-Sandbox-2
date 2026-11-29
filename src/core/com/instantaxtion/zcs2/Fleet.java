@@ -1019,24 +1019,27 @@ public final class Fleet extends Module {
         }
         vh.aim[v] = (float) Math.atan2(j.y - vh.y[v], j.x - vh.x[v]);
         vh.aimT[v] = (float) w.time + 10;
-        if (j.t < 5) return;
+        // (a rocket launcher: a ripple of rockets a second and a half apart, spread wider, then it's empty)
+        boolean rockets = t.weapon != null && t.weapon.blast > 0;
+        if (j.t < (rockets ? 1.5f : 5)) return;
         j.t = 0;
-        Content.Weapon gun = w.c.weapon("tank_gun");
-        float ox = (Rng.unit(w.seed, vh.uid[v] * 31L + j.shots, 1) - 0.5f) * 220, oy = (Rng.unit(w.seed, vh.uid[v] * 31L + j.shots, 2) - 0.5f) * 220;
+        Content.Weapon gun = rockets ? t.weapon : w.c.weapon("tank_gun");
+        float spread = rockets ? 320 : 220;
+        float ox = (Rng.unit(w.seed, vh.uid[v] * 31L + j.shots, 1) - 0.5f) * spread, oy = (Rng.unit(w.seed, vh.uid[v] * 31L + j.shots, 2) - 0.5f) * spread;
         float tx = j.x + ox, ty = j.y + oy;
         j.shots++;
         w.fx.add(Effects.FLASH, vh.x[v], vh.y[v], vh.aim[v], 0, 0.12f);
-        w.fx.sound("cannon", vh.x[v], vh.y[v]);
+        w.fx.sound(rockets ? "rocket" : "cannon", vh.x[v], vh.y[v]);
         w.fx.noise(vh.x[v], vh.y[v], 50, 6);
         w.stats.shots++;
         // (never on our own people: the round is checked off a spot with the living)
         if (w.sp.livingNear(w.e, tx, ty, 80, 1) == 0) {
             w.fx.sound("whistle", tx, ty);
             int before = w.stats.zombieKills;
-            w.combat.blast(tx, ty, 70, gun != null ? gun.blastDmg : 400, -1, Ents.SOLDIER);
+            w.combat.blast(tx, ty, rockets ? gun.blast : 70, gun != null ? gun.blastDmg : 400, -1, Ents.SOLDIER);
             vh.kills[v] += (short) (w.stats.zombieKills - before);
         }
-        if (j.shots >= (int) w.rule("spGunShells", 12)) {
+        if (j.shots >= (rockets ? 16 : (int) w.rule("spGunShells", 12))) {
             w.stats.artillery++;
             w.news.radio(t.name + ": fire mission complete", vh.x[v], vh.y[v], News.UNIT);
             jobs.remove(j);

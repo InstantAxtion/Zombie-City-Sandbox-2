@@ -11,7 +11,7 @@ package com.instantaxtion.zcs2;
  * (Split into small methods so the JIT compiles each well: one big method was markedly slower.)
  */
 final class ZombieAI {
-    static final int I_BITE = 1, I_CLAW = 2, I_BREAKIN = 3, I_SMASH = 4, I_SLAM = 5, I_SHOVE = 6, I_ROAR = 7;
+    static final int I_BITE = 1, I_CLAW = 2, I_BREAKIN = 3, I_SMASH = 4, I_SLAM = 5, I_SHOVE = 6, I_ROAR = 7, I_SCREAM = 8;
     // where the parts of a think leave their answer in the thread's scratch (f[0] and f[1] are the scent's)
     private static final int DX = 2, DY = 3, SPEED = 4, PRESS = 5, CLOSE = 6;
     private final World w;
@@ -153,13 +153,13 @@ final class ZombieAI {
                 e.intentArg[i] = t;
             }
             speed = 4;
-        } else speed = zt.run * surge(i) * mul;
+        } else speed = zt.run * surge(i) * mul * (zt.sprint && d > 40 ? 1.25f : 1);
         float dirX, dirY;
         if (u.phase(i) == Undead.P_LUNGE) {
             // a lunge goes where it was aimed
             dirX = u.dirX[i];
             dirY = u.dirY[i];
-        } else if (!straight && d > 40 && w.flow.downhill(x, y, f) != Flow.INF && (f[0] != 0 || f[1] != 0) && !w.nav.straightWalkable(x, y, e.x[t], e.y[t])) {
+        } else if (!straight && !zt.wade && d > 40 && w.flow.downhill(x, y, f) != Flow.INF && (f[0] != 0 || f[1] != 0) && !w.nav.straightWalkable(x, y, e.x[t], e.y[t])) {
             // round corners with the scent field, straight when in the open
             dirX = f[0];
             dirY = f[1];
@@ -169,6 +169,12 @@ final class ZombieAI {
         }
         if (speed == 0) e.face[i] = World.fastAtan2(dy, dx);
         e.timer[i] = 5;
+        // a screamer shrieks when it has someone (often: soon after it first sees them, then every 9 to 13 s), and the
+        // dead from far round come
+        if (zt.scream && e.intent[i] == 0 && (now >= u.roarAt[i] || u.roarAt[i] - now > 13)) {
+            e.intent[i] = I_SCREAM;
+            u.roarAt[i] = now + 9 + 4 * Rng.unit(w.seed, e.uid[i], w.tick);
+        }
         // the alpha roars when it has someone, and the dead round about come
         if (e.intent[i] == 0 && u.isLeader(i) && now >= u.roarAt[i]) {
             e.intent[i] = I_ROAR;
@@ -187,6 +193,12 @@ final class ZombieAI {
         float[] f = s.f;
         int dist = w.flow.downhill(e.x[i], e.y[i], f);
         boolean scent = dist != Flow.INF && (f[0] != 0 || f[1] != 0);
+        if (zt.hides && heard < 0 && (!scent || dist > 6)) {
+            // a crawler lies still in the rubble and waits for someone to come close
+            way(f, 0, 0, 0, false);
+            e.timer[i] = 3;
+            return;
+        }
         if (scent && dist <= 10) {
             // the living are close: everyone for themselves
             way(f, f[0], f[1], zt.run * surge(i) * w.undead.speedMul(i), true);
@@ -341,7 +353,8 @@ final class ZombieAI {
         if (len > 0) {
             dirX /= len;
             dirY /= len;
-            if (!Tile.walkable(tileAt(x + dirX * 10, y + dirY * 10))) {
+            int ahead = tileAt(x + dirX * 10, y + dirY * 10);
+            if (!Tile.walkable(ahead) && !(zt.wade && ahead == Tile.WATER)) {
                 if (f[PRESS] != 0 && zt.smashPower > 0 && e.intent[i] == 0 && e.aimT[i] <= 0 && smash(i, zt, dirX, dirY)) {
                     // pressing on a barricade, fence or wall: beat on it (a crowd wears it down)
                     speed *= 0.3f;

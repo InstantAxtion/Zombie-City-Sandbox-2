@@ -3031,8 +3031,10 @@ public final class Game {
         float m = ui.dp(8), h = ui.dp(52);
         float x0 = freeL + m, x1 = freeR - m, y = freeB - h - m;
         ui.panel(x0, y, x1 - x0, h);
-        String what = strikeMode.equals("bridge") ? "Blow this bridge?" : strikeMode.equals("art") ? "Artillery here?" : "Air strike here?";
-        String cost = w.stakes.costText(strikeMode.equals("bridge") ? Actions.BRIDGE : strikeMode.equals("art") ? Actions.ARTILLERY : Actions.STRIKE, null);
+        int big = bigTool();
+        String what = big >= 0 ? Arsenal.TOOL_NAMES[big] + " here?" : strikeMode.equals("bridge") ? "Blow this bridge?" : strikeMode.equals("art") ? "Artillery here?" : "Air strike here?";
+        String cost = big >= 0 ? w.stakes.costText(Actions.TOOL, new int[]{big})
+                : w.stakes.costText(strikeMode.equals("bridge") ? Actions.BRIDGE : strikeMode.equals("art") ? Actions.ARTILLERY : Actions.STRIKE, null);
         g.color(Ui.TEXT);
         float bw = ui.dp(84), tw = x1 - x0 - bw * 2 - ui.dp(36);
         String one = cost.length() > 0 ? what + " Costs " + cost + "." : what;
@@ -3199,7 +3201,7 @@ public final class Game {
                     types.add(t.name.startsWith("Zombie ") ? Character.toUpperCase(t.name.charAt(7)) + t.name.substring(8) : t.name);
                 }
                 String[] sizes = {"b:1", "1", "b:10", "10", "b:50", "50", "b:250", "250", "b:2000", "2k", "b:10000", "10k", "b:50000", "50k", "b:250000", "250k"};
-                return new String[][]{types.toArray(new String[0]), sizes};
+                return new String[][]{types.toArray(new String[0]), sizes, {"ev:pick", eventPick >= 0 ? Arsenal.EVENT_NAMES[eventPick] + ": tap the map" : "World event\u2026"}};
             }
             case "police":
             case "army":
@@ -3207,7 +3209,8 @@ public final class Game {
             case "build":
                 return baseUi.on() ? baseUi.buildPalette() : buildPalette();
             case "strike":
-                return new String[][]{{"s:air", "Air strike" + (w.stakes.on ? " · " + w.stakes.strikes + " left" : w.mil.strikesLeft >= 0 ? " (" + w.mil.strikesLeft + " left)" : ""), "s:art", "Artillery" + tag(Actions.ARTILLERY, null), "s:bridge", "Blow up bridge" + tag(Actions.BRIDGE, null)}};
+                return new String[][]{{"s:air", "Air strike" + (w.stakes.on ? " · " + w.stakes.strikes + " left" : w.mil.strikesLeft >= 0 ? " (" + w.mil.strikesLeft + " left)" : ""), "s:art", "Artillery" + tag(Actions.ARTILLERY, null), "s:bridge", "Blow up bridge" + tag(Actions.BRIDGE, null)},
+                        {"tw:pick", toolPickLabel()}};
             case "town": {
                 if (w.roles.role == Roles.INCIDENT)
                     return new String[][]{{"tm:info", "Look", "tm:evac", "Evacuate", "tm:army", "Ask for army"}};
@@ -3313,6 +3316,48 @@ public final class Game {
     }
 
     private String strikeMode = "air";
+    /** The world event picked (Arsenal.E_*), set off at the next tap with the Zombies tool; -1 for none. */
+    int eventPick = -1;
+
+    /** The big tool picked, or -1 (strikeMode "t:3" is the EMP). */
+    private int bigTool() {
+        return strikeMode.startsWith("t:") ? Integer.parseInt(strikeMode.substring(2)) : -1;
+    }
+
+    /** The dropdown's button: the big tool picked, or an invitation. */
+    private String toolPickLabel() {
+        int t = bigTool();
+        if (t < 0) return "More weapons\u2026";
+        return toolLabel(t);
+    }
+
+    /** A big tool's name, with what's left of it or what it costs. */
+    private String toolLabel(int t) {
+        int left = w.arsenal.left(t);
+        return Arsenal.TOOL_NAMES[t] + (left >= 0 ? " (" + left + " left)" : "") + tag(Actions.TOOL, new int[]{t});
+    }
+
+    /** The big tools in a dropdown: a nuke, carpet bombs, gas, an EMP, supplies, a rescue helicopter, a flare. */
+    private void openToolPick() {
+        String[] names = new String[Arsenal.TOOLS];
+        for (int k = 0; k < names.length; k++) names[k] = toolLabel(k);
+        openPick("Weapons and help", names, Math.max(0, bigTool()), new Pick() {
+            public void pick(int k) {
+                strikeMode = "t:" + k;
+                toast(Arsenal.TOOL_HELP[k] + " Tap where.");
+            }
+        });
+    }
+
+    /** The world events in a dropdown (God's Zombies tool): set off nearest the next tap. */
+    private void openEventPick() {
+        openPick("World event", Arsenal.EVENT_NAMES, Math.max(0, eventPick), new Pick() {
+            public void pick(int k) {
+                eventPick = k;
+                toast(Arsenal.EVENT_NAMES[k] + ": tap the map near where");
+            }
+        });
+    }
     String sendTemplate = "patrol";
 
     /** A placing tool's open category. */
@@ -3505,6 +3550,8 @@ public final class Game {
         if (id.startsWith("vo:") && id.length() <= 5 && Character.isDigit(id.charAt(id.length() - 1))) return ordVeh >= 0 && Integer.parseInt(id.substring(3)) == vehMode;
         if (id.equals("vo:drive")) return ordVeh >= 0 && w.orders.drives(ordVeh);
         if (id.startsWith("s:")) return id.substring(2).equals(strikeMode);
+        if (id.equals("tw:pick")) return strikeMode.startsWith("t:");
+        if (id.equals("ev:pick")) return eventPick >= 0;
         if (id.startsWith("tm:")) return id.substring(3).equals(townMode);
         if (id.startsWith("send:")) return id.substring(5).equals(sendTemplate);
         if (id.startsWith("ov:")) return view != null && Integer.parseInt(id.substring(3)) == view.overlay;
@@ -7297,6 +7344,8 @@ public final class Game {
             placeVehicle = null;
         } else if (id.startsWith("v:")) placeVehicle = id.substring(2);
         else if (id.startsWith("s:")) strikeMode = id.substring(2);
+        else if (id.equals("tw:pick")) openToolPick();
+        else if (id.equals("ev:pick")) openEventPick();
         else if (id.startsWith("set:")) setting(id.substring(4));
         else if (id.startsWith("rolepick:")) {
             ngRole = Integer.parseInt(id.substring(9));
@@ -8145,6 +8194,15 @@ public final class Game {
             else Actions.build(w, buildKind(), x, y);
             return;
         }
+        if (tool.equals("dead") && eventPick >= 0) {
+            int ev = eventPick;
+            eventPick = -1;
+            if (Actions.event(w, ev, x, y)) {
+                ping(x, y);
+                toast(Arsenal.EVENT_NAMES[ev] + "!");
+            }
+            return;
+        }
         // a horde goes down once a stroke, not again at every step of the drag
         if (brush >= 2000 && tool.equals("dead")) {
             if (strokeMass) return;
@@ -8258,7 +8316,7 @@ public final class Game {
                 }
                 view.aimX = x;
                 view.aimY = y;
-                view.aimR = strikeMode.equals("bridge") ? 60 : strikeMode.equals("art") ? 110 : 160;
+                view.aimR = strikeMode.equals("bridge") ? 60 : strikeMode.equals("art") ? 110 : bigTool() >= 0 ? Math.max(40, Arsenal.REACH[bigTool()]) : 160;
                 return;
             }
             case "send": {
@@ -8471,6 +8529,12 @@ public final class Game {
     private void fireAimed() {
         float x = view.aimX, y = view.aimY;
         view.aimX = -1;
+        int big = bigTool();
+        if (big >= 0) {
+            if (Actions.tool(w, big, x, y)) ping(x, y);
+            else toast(w.arsenal.whyNot != null ? w.arsenal.whyNot : "It can't be done now");
+            return;
+        }
         if (strikeMode.equals("bridge")) {
             int e = Tools.bridgeAt(w, x, y);
             int re = e < 0 ? Tools.railBridgeAt(w, x, y) : -1;

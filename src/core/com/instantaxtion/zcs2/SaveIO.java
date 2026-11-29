@@ -503,6 +503,7 @@ public final class SaveIO {
             // (stakes too: a module only in games started with them)
             if (id.equals(w.stakes.id()) && !w.modules.contains(w.stakes)) w.modules.add(w.stakes);
             if (id.equals(w.base.id())) w.enableBase();
+            if (id.equals(w.arsenal.id())) w.enableArsenal();
             for (Module m : w.modules)
                 if (m.id().equals(id)) m.load(new DataInputStream(new java.io.ByteArrayInputStream(data)));
         }

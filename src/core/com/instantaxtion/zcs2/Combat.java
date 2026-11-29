@@ -22,6 +22,7 @@ final class Combat {
             case ZombieAI.I_SMASH: w.undead.smash(i, arg); break;
             case ZombieAI.I_SHOVE: shove(i, arg); break;
             case ZombieAI.I_ROAR: w.undead.roar(i); break;
+            case ZombieAI.I_SCREAM: Arsenal.scream(w, i); break;
             case I_SHOOT: shoot(i, arg, false); break;
             case ArmedAI.I_GRENADE: shoot(i, arg, true); break;
             case ZombieAI.I_CLAW: w.veh.claw(arg, i); e.aimT[i] = 1.2f; break;
@@ -155,6 +156,12 @@ final class Combat {
         w.fx.noise(x, y, wp.blast > 0 ? 40 : 30, 6);
         w.stats.shots++;
         int faction = e.kind[i];
+        if (wp.fire) {
+            // a flamethrower: the dead in its tongue burn, riot plates or not
+            w.fx.add(Effects.TRACER, x, y, tx, ty, 0.2f);
+            flame(tx, ty, wp.blast, wp.blastDmg, i, faction);
+            return;
+        }
         if (wp.blast > 0) {
             // aim at the middle of the pack
             if (w.sp.zombieCentroid(e, tx, ty, 50, tmp)) {
@@ -171,6 +178,8 @@ final class Combat {
         byte doc = armed ? ai.doctrine(i) : ArmedAI.D_NONE;
         float hit = Math.min(0.97f, (0.45f + 0.55f * aim) * (0.55f + 0.45f * near) * crowd * (armed ? w.rules.force() : 1));
         boolean hits = w.rng.chance(hit);
+        // a crawler lying still is hard to make out from afar
+        if (hits && d > 50 && Arsenal.hidden(w, t)) hits = false;
         float ex = tx, ey = ty;
         if (!hits) {
             ex += (w.rng.nextFloat() - 0.5f) * 24;
@@ -184,14 +193,17 @@ final class Combat {
         // police and SWAT training: aimed shots to the head up close
         if ((doc == ArmedAI.D_POLICE || doc == ArmedAI.D_SWAT) && d < 60) head *= 1 + (doc == ArmedAI.D_SWAT ? 0.5f : 0.35f) * (1 - d / 60);
         if (w.rng.chance(head)) {
-            if ((e.flags[t] & Ents.F_HELMET) != 0) {
+            if ((e.flags[t] & Ents.F_HELMET) != 0 && !wp.pierce) {
                 e.flags[t] &= ~Ents.F_HELMET;
                 w.fx.add(Effects.SPARK, tx, ty, 0, 0, 0.15f);
                 return;
             }
             killZombie(t, i, faction, CAUSE_GUN);
         } else {
-            e.hp[t] -= wp.dmg * 0.2f * (0.8f + w.rng.nextFloat() * 0.4f);
+            float body = wp.dmg * 0.2f * (0.8f + w.rng.nextFloat() * 0.4f);
+            // riot plates: small-arms rounds do a third
+            if (wp.dmg < 60 && !wp.pierce && w.ztypeOf(t).plated) body *= 0.33f;
+            e.hp[t] -= body;
             // a hit staggers (police rounds and training: stopping power, it can't bite for a moment)
             boolean stop = doc == ArmedAI.D_POLICE || doc == ArmedAI.D_SWAT;
             e.vx[t] *= stop ? 0.1f : 0.3f;
@@ -283,10 +295,34 @@ final class Combat {
         }
     }
 
+    /** A flamethrower's tongue: the dead within rad burn (plates don't help), the living close by are singed, and now and then a building catches. */
+    void flame(float x, float y, float rad, float dmg, int killer, int faction) {
+        Ents e = w.e;
+        w.fx.add(Effects.FLASH, x, y, 0, 0, 0.1f);
+        w.fx.add(Effects.SMOKE, x, y, rad, 0, 2f);
+        for (int o = 0; o < e.top; o++) {
+            if (e.loc[o] != Ents.FREE || o == killer) continue;
+            float dx = e.x[o] - x, dy = e.y[o] - y, d2 = dx * dx + dy * dy;
+            if (d2 > rad * rad) continue;
+            if (e.kind[o] == Ents.ZOMBIE) {
+                e.hp[o] -= dmg * (1 - (float) Math.sqrt(d2) / rad * 0.5f);
+                e.vx[o] *= 0.4f;
+                e.vy[o] *= 0.4f;
+                if (e.hp[o] <= 0) killZombie(o, killer, faction, CAUSE_BLAST);
+            } else if (d2 < rad * rad * 0.25f) {
+                e.hp[o] -= dmg * 0.15f;
+                if (e.hp[o] <= 0) kill(o, CAUSE_BLAST, -1);
+            }
+        }
+        if (w.rng.chance(0.04f)) w.fires.blast(x, y, 48);
+    }
+
     void killZombie(int t, int killer, int faction, int cause) {
         Ents e = w.e;
         if (e.loc[t] != Ents.FREE) return;
         e.die(t, e.x[t], e.y[t], false);
+        // a bloater bursts as it goes down (a body already: it can't burst twice)
+        if (w.ztypeOf(t).burst) Arsenal.burst(w, t);
         w.director.died(e.x[t], e.y[t]);
         e.timer[t] = 40;
         w.fx.blood(e.x[t], e.y[t], 3);
