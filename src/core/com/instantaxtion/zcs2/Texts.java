@@ -65,6 +65,7 @@ final class Texts {
             "- Medals and a Records screen with your best stars.",
             "- Side missions in the sandbox: rescue a bus, hold a hospital, clear a highway.",
             "- Juicier fights: sparks, shockwaves, smoke, jet contrails, falling zombies, deeper booms.",
+            "- Natural countryside: curving roads, dirt farm tracks, smaller fields, hedges with gaps.",
             "- 6 new zombies: sprinters, bloaters that burst, screamers, riot-gear, crawlers, swimmers.",
             "- New troops and vehicles: flamethrowers, snipers, hazmat, attack and rescue helicopters, patrol boat, rocket launcher.",
             "- Big tools under Strike: nuke, carpet bomb, gas, EMP, supply drop, rescue helicopter, decoy flare.",
