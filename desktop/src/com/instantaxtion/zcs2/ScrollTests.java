@@ -167,6 +167,7 @@ final class ScrollTests {
                 Tests.check(g.screen() == Game.S_MENU, "a tap with a small wobble didn't press Back");
                 // the New Game cards: a fling, then a tap on a card picks it (and the tap that stops a fling doesn't)
                 g.onButton("new");
+                g.onButton("ngnext"); // the second step: how it starts
                 frames(g, 10);
                 float[] c = g.ui.find("scen:0");
                 Tests.check(c != null, "no scenario card");

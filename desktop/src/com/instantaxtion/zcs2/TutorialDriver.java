@@ -53,6 +53,11 @@ final class TutorialDriver {
 
     void tap(String id) {
         float[] p = game.ui.find(id);
+        if (p == null && game.reveal(id)) {
+            // on another step of the Custom game: go there first, as a finger would
+            frames(1);
+            p = game.ui.find(id);
+        }
         if (p == null) throw new IllegalStateException("no button " + id + " on screen " + game.screen() + " (tutorial step " + game.tut.step + ")");
         tapAt(p[0], p[1]);
     }
