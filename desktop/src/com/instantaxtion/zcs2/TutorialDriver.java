@@ -465,7 +465,11 @@ final class TutorialDriver {
         for (int k = 0; k < 300; k++) frames(1);
         tap("pause");
         frames(1);
+        tap("pmore");
+        frames(1);
         tap("savereplay");
+        frames(1);
+        tap("pmore");
         frames(1);
         tap("tomenu");
         frames(1);

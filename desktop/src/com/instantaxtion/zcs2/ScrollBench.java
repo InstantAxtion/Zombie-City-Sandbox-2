@@ -54,6 +54,8 @@ public final class ScrollBench {
         for (int k = 0; k < 600; k++) frames(1);
         tap("pause");
         frames(2);
+        tap("pmore");
+        frames(1);
         tap("radio");
         frames(2);
         bench("Radio log", n, H / 2f);

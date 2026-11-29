@@ -46,6 +46,35 @@ public final class Names {
         return last[Rng.hashInt(seed, id, 2, last.length)];
     }
 
+    // the police radio alphabet, for the callsigns as the player reads them
+    private static final String[] COP_WORDS = {"Adam", "Boy", "Charles", "David", "Edward", "Frank", "George", "Henry", "Ida", "John", "King",
+            "Lincoln", "Mary", "Nora", "Ocean", "Paul", "Queen", "Robert", "Sam", "Tom", "Union", "Victor", "William", "X-ray", "Young", "Zebra"};
+
+    /**
+     * A text as the player reads it: the police callsigns ("Unit 12-A", which read like placeholders) said the way
+     * a dispatcher would ("Adam 12"). Display only: the names kept in the game don't change.
+     */
+    public static String readable(String s) {
+        if (s == null || s.indexOf("Unit ") < 0) return s;
+        StringBuilder b = new StringBuilder(s.length());
+        int i = 0, n = s.length();
+        while (i < n) {
+            int k = s.indexOf("Unit ", i);
+            // "Unit " then two digits, a dash and a capital letter, standing alone
+            if (k < 0 || k + 9 > n || !Character.isDigit(s.charAt(k + 5)) || !Character.isDigit(s.charAt(k + 6)) || s.charAt(k + 7) != '-'
+                    || s.charAt(k + 8) < 'A' || s.charAt(k + 8) > 'Z' || (k + 9 < n && Character.isLetterOrDigit(s.charAt(k + 9)))
+                    || (k > 0 && Character.isLetterOrDigit(s.charAt(k - 1)))) {
+                int e = k < 0 ? n : k + 5;
+                b.append(s, i, e);
+                i = e;
+                continue;
+            }
+            b.append(s, i, k).append(COP_WORDS[s.charAt(k + 8) - 'A']).append(' ').append(s, k + 5, k + 7);
+            i = k + 9;
+        }
+        return b.toString();
+    }
+
     /** A radio callsign for a squad or vehicle. */
     public static String callsign(int faction, int id) {
         if (faction == Content.COP) return "Unit " + (10 + id % 90) + "-" + (char) ('A' + (id / 90) % 26);

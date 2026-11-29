@@ -627,7 +627,7 @@ public final class Game {
     private float toastAge;
 
     void toast(String s) {
-        msg = s;
+        msg = Names.readable(s);
         toastTool = null;
         toastAge = 0;
         // long enough to read
@@ -1879,7 +1879,7 @@ public final class Game {
             g.fillRoundRect(x0, y + m * 0.5f, ui.dp(4), hh, ui.dp(2));
             g.color(MapPainter.alpha(0xFFFFEDE6, a));
             float ts = ui.dp(12.5f);
-            g.text(Ui.fit(g, hl.text, x1 - x0 - ui.dp(20), ts, true), x0 + ui.dp(12), y + m * 0.5f + hh / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
+            g.text(Ui.fit(g, Names.readable(hl.text), x1 - x0 - ui.dp(20), ts, true), x0 + ui.dp(12), y + m * 0.5f + hh / 2 + ts * 0.36f, ts, Gfx.ALIGN_LEFT, true);
             ui.area("radio", x0, y + m * 0.5f, x1 - x0, hh);
             keepHud(x0, y + m * 0.5f, x1, y + m * 0.5f + hh);
             y += hh + m * 0.5f;
@@ -2407,7 +2407,7 @@ public final class Game {
             if (routine) routineShown = true;
             float a = (float) Math.max(0, Math.min(1, ((routine ? 12 : 30) - age) / 5)) * (routine ? 0.75f : 1);
             int col = it.kind == News.LOSS ? 0xFFFF8A7A : it.kind == News.COMMAND ? 0xFFFFD87A : it.kind == News.CALL ? 0xFF9EC4FF : 0xFFD8DCE0;
-            String t = Ui.fit(g, it.text, x1 - x0 - ui.dp(18), ts, false);
+            String t = Ui.fit(g, Names.readable(it.text), x1 - x0 - ui.dp(18), ts, false);
             float tw = g.textWidth(t, ts, false) + ui.dp(16);
             ry -= lh;
             g.color(MapPainter.alpha(0xFF0C0F14, a * 0.8f));
@@ -2552,7 +2552,7 @@ public final class Game {
                 if (inspFormation != null && inspFormation.alive)
                     return Forces.shortName(inspFormation) + " (" + inspFormation.strength() + "): " + (underGeneral(inspFormation) ? "the general has it; tap where to send it to take it back"
                             : fpMode == Orders.FP_ATTACK ? "tap where to attack" : fpMode == Orders.FP_DEFEND ? "tap where to defend" : fpMode == Orders.FP_SCREEN ? "tap where to screen" : "tap where to hold");
-                if (inspSquad != null && inspSquad.alive) return inspSquad.name + ": " + orderCaption();
+                if (inspSquad != null && inspSquad.alive) return Names.readable(inspSquad.name) + ": " + orderCaption();
                 if (generalToggle()) return w.forces.generalCommands ? "The general leads the army. Tap a unit to take it back" : "Tap a unit, then where it should go";
                 return w.roles.commandsFormations() ? "Tap a unit, then where it should go" : "Tap your squad, then where it should go";
             default: return null;
@@ -2987,7 +2987,21 @@ public final class Game {
     }
 
     /** Scrolls the strip that holds this option so it is in view (scripted taps; a picked option kept in sight). */
+    /** The pause menu shows its less used items. */
+    boolean pauseMore;
+    private static final String PAUSE_MORE = ",radio,timelapse,savereplay,sharecode,players,shot,hideui,rules,";
+
     boolean reveal(String id) {
+        if (screen == S_PAUSE && PAUSE_MORE.contains("," + id + ",")) {
+            // an item behind More: open it, as a finger would
+            if (pauseMore) return false;
+            pauseMore = true;
+            return true;
+        }
+        if (screen == S_PAUSE && pauseMore && (",report,save,loadp,settings,tomenu,".contains("," + id + ","))) {
+            pauseMore = false;
+            return true;
+        }
         String key = stripOfItem.get(id);
         float[] it = stripItem.get(id);
         if (key == null || it == null) return false;
@@ -3227,7 +3241,7 @@ public final class Game {
                 if ((e.flags[i] & Ents.F_INFECTED) != 0) body.append("Bitten and infected. ");
                 if (e.squad[i] >= 0) {
                     Squads.Squad s = w.sq.get(e.squad[i]);
-                    body.append(s.name).append(" (").append(s.label).append("): ").append(Squads.ORDER_NAMES[s.order]).append(". ");
+                    body.append(Names.readable(s.name)).append(" (").append(s.label).append("): ").append(Squads.ORDER_NAMES[s.order]).append(". ");
                 }
                 if (e.kind[i] == Ents.CIV && i != w.playerEnt) {
                     String[] st = {"Out and about", "Fleeing", "Heading for shelter", "Evacuating", "Going home", ""};
@@ -3266,7 +3280,7 @@ public final class Game {
             Content.VType t = vs.type(v);
             inspIcon = t.faction.equals("police") ? "police" : t.faction.equals("army") ? "army" : "send";
             inspIconCol = t.faction.equals("police") ? 0xFF7FA8FF : t.faction.equals("army") ? WorldView.C_ARMY : 0xFFE3B21F;
-            title = t.name + " " + Names.callsign(t.faction.equals("police") ? Ents.COP : Ents.SOLDIER, vs.uid[v]);
+            title = Names.readable(t.name + " " + Names.callsign(t.faction.equals("police") ? Ents.COP : Ents.SOLDIER, vs.uid[v]));
             sub = Vehicles.STATE_NAMES[vs.state[v]] + (vs.siren[v] ? ", lights and siren" : "");
             float cond = Math.max(0, vs.hp[v]) / t.hp;
             bar("Condition", cond, healthCol(cond), (int) (cond * 100) + "%");
@@ -3275,7 +3289,7 @@ public final class Game {
             if (vs.kills[v] > 0) body.append(vs.kills[v]).append(vs.kills[v] == 1 ? " kill. " : " kills. ");
             if (vs.squad[v] >= 0) {
                 Squads.Squad s = w.sq.get(vs.squad[v]);
-                body.append(s.name).append(": ").append(Squads.ORDER_NAMES[s.order]).append(". ");
+                body.append(Names.readable(s.name)).append(": ").append(Squads.ORDER_NAMES[s.order]).append(". ");
             }
             if (w.roles.role == Roles.GOD && replay == null && vs.usable(v)) {
                 Orders.VOrder vo = w.orders.vorder(v);
@@ -3396,7 +3410,7 @@ public final class Game {
                 inspSquad = null;
                 return;
             }
-            title = s.name + " (" + s.label + ")";
+            title = Names.readable(s.name) + " (" + s.label + ")";
             inspIcon = s.faction == Ents.COP ? "police" : "army";
             inspIconCol = s.faction == Ents.COP ? 0xFF7FA8FF : WorldView.C_ARMY;
             sub = Squads.ORDER_NAMES[s.order] + ", " + s.n + (s.faction == Ents.COP ? " officers" : " soldiers");
@@ -3821,10 +3835,12 @@ public final class Game {
         boolean land = W > H * 1.15f;
         float pw = Math.min(W - ui.dp(32), ui.dp(land ? 560 : 380));
         float bh = ui.dp(44), gap = ui.dp(8);
-        String[][] items = {{"report", "Report"}, {"radio", "Radio log"}, {"save", "Save"}, {"loadp", "Load"},
-                {"timelapse", "Timelapse"}, {"savereplay", "Save replay"}, {"sharecode", "Challenge code"}, {"players", "Players"},
-                {"settings", "Settings"}, {"shot", "Screenshot"}, {"hideui", "Hide buttons"}, {"tomenu", "Quit to the menu"}};
-        if (w.roles.role == Roles.GOD && replay == null) {
+        // the everyday ones; the rest behind More
+        String[][] items = pauseMore
+                ? new String[][]{{"radio", "Messages"}, {"timelapse", "Timelapse"}, {"savereplay", "Save replay"}, {"sharecode", "Share challenge"},
+                        {"players", "Players"}, {"shot", "Screenshot"}, {"hideui", "Hide buttons"}, {"help", "Help"}, {"pmore", "Less"}}
+                : new String[][]{{"report", "Report"}, {"save", "Save"}, {"loadp", "Load"}, {"settings", "Settings"}, {"pmore", "More..."}, {"tomenu", "Quit to menu"}};
+        if (pauseMore && w.roles.role == Roles.GOD && replay == null) {
             // God changes the rules as the game goes (each change recorded)
             String[][] more = new String[items.length + 1][];
             more[0] = new String[]{"rules", w.rules.isDefault() ? "Rules" : "Rules (changed)"};
@@ -3888,7 +3904,7 @@ public final class Game {
             boolean quit = items[k][0].equals("tomenu");
             // the last one alone on its line takes the whole line (no hole beside it)
             float bw = k == items.length - 1 && k % cols == 0 ? iw : cw;
-            ui.button(items[k][0], ix + (k % cols) * (cw + gap), yy + (k / cols) * (bh + gap), bw, bh, items[k][1], false, 13);
+            ui.button(items[k][0], ix + (k % cols) * (cw + gap), yy + (k / cols) * (bh + gap), bw, bh, items[k][1], false, 14);
             if (quit) {
                 g.color(0x60E0453A);
                 g.fillRect(ix + (k % cols) * (cw + gap) + ui.dp(6), yy + (k / cols) * (bh + gap) + bh - ui.dp(2), bw - ui.dp(12), ui.dp(2));
@@ -4129,7 +4145,7 @@ public final class Game {
         for (int i = log.size() - 1; i >= 0; i--) {
             News.Item it = log.get(i);
             // each message whole, wrapped over as many lines as it needs (up to four)
-            int nl = Math.min(4, Ui.lines(g, it.text, tw, ts));
+            int nl = Math.min(4, Ui.lines(g, Names.readable(it.text), tw, ts));
             float rh = ui.dp(30) + nl * ts * 1.3f + ui.dp(6);
             if (y > -rh && y < H) {
                 int col = it.kind == News.HEADLINE ? 0xFFFFC890 : it.kind == News.LOSS ? 0xFFFF8A7A : it.kind == News.COMMAND ? 0xFFFFD87A : it.kind == News.CALL ? 0xFF9EC4FF : Ui.TEXT;
@@ -4144,7 +4160,7 @@ public final class Game {
                 String kind = it.kind == News.HEADLINE ? "News" : it.kind == News.LOSS ? "Loss" : it.kind == News.COMMAND ? "Command" : it.kind == News.CALL ? "911" : "Units";
                 g.color(Ui.DIM);
                 g.text(clockAt(it.time) + "  ·  " + kind + (go ? "  ·  tap to go there" : ""), m + ui.dp(6), y + ui.dp(15), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
-                ui.wrap(it.text, m + ui.dp(6), y + ui.dp(32), tw, ts, col, 4);
+                ui.wrap(Names.readable(it.text), m + ui.dp(6), y + ui.dp(32), tw, ts, col, 4);
             }
             y += rh;
         }
@@ -5136,9 +5152,10 @@ public final class Game {
                 else do ngSize = (ngSize + 1) % Nation.SIZES.length; while (!sizeOffered(ngSize));
                 return;
             case "seed": ngSeed = (ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
-            case "pause": screen = S_PAUSE; return;
+            case "pause": screen = S_PAUSE; pauseMore = false; topInfo = false; return;
             case "playpause": paused = !paused; return;
             case "topinfo": topInfo = !topInfo; return;
+            case "pmore": pauseMore = !pauseMore; return;
             case "speed": skipping = false; speedIdx = speedIdx >= maxSpeedIdx() ? 0 : speedIdx + 1; paused = false; achieved = 0; return;
             case "skip":
                 if (skipping) {
@@ -5230,7 +5247,7 @@ public final class Game {
                 Actions.route(w, inspSquad, pts);
                 routePts.clear();
                 orderMode = "move";
-                toast(inspSquad.name + " on the route");
+                toast(Names.readable(inspSquad.name) + " on the route");
                 return;
             }
             case "o:undo":
@@ -5378,7 +5395,7 @@ public final class Game {
             if (inspSquad != null) {
                 int st = Integer.parseInt(id.substring(3));
                 Actions.stance(w, inspSquad, st);
-                toast(inspSquad.name + ": " + Squads.STANCE_NAMES[st].toLowerCase());
+                toast(Names.readable(inspSquad.name) + ": " + Squads.STANCE_NAMES[st].toLowerCase());
             }
         } else if (id.startsWith("fp:")) fpMode = Integer.parseInt(id.substring(3));
         else if (id.startsWith("vo:")) vehMode = Integer.parseInt(id.substring(3));
@@ -6211,7 +6228,7 @@ public final class Game {
                     inspSquad = w.sq.get(w.roles.target);
                 if (inspSquad != null && inspSquad.alive) {
                     if (!w.roles.canOrder(inspSquad)) {
-                        toast(inspSquad.name + " isn't yours to command");
+                        toast(Names.readable(inspSquad.name) + " isn't yours to command");
                         inspSquad = null;
                         return;
                     }
