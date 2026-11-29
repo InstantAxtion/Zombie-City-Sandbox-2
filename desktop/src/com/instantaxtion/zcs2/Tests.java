@@ -1389,7 +1389,9 @@ public final class Tests {
                 // transport plane's), or has no such rule yet (tactical moves, evacuation per highway exit)
                 List<String> only = java.util.Arrays.asList("formationSpeed", "formationTactical", "warshipSpeed", "airliftSpeed", "evacPerHourPerExit", "airSpeed",
                         // the airport waits for the reports, rescues by air, the survivor's needs, the sweeps on the last nests
-                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus");
+                        "closeAirportReported", "closeAirportDelay", "rescueByAir", "rescueRoadMax", "survThirstDays", "survStarve", "sweepFocus",
+                        // the army's vehicle park and spacing, the survivor's rescue helicopter, long supply trips, the last sweeps
+                        "armyPark", "holdSpacing", "survRescueDist", "survRescueAfter", "routeWeight", "sweepFocusAll", "brokenWithdraw", "strikeCounts", "streetSpeed", "streetWalk");
                 java.util.Map<String, Float> was = new java.util.HashMap<String, Float>();
                 for (int k = 0; k < old.length; k += 2) was.put((String) old[k], (Float) old[k + 1]);
                 List<String> keys = content.nationalRuleKeys();
@@ -4259,6 +4261,38 @@ public final class Tests {
         test("life: a normal morning round the camera, everyone counted, all folded back when it leaves (1024)", new T() {
             public void run() {
                 lifeFolds(1024);
+            }
+        });
+        test("strikes: a jet called on a national map arrives within a game minute and kills the dead there, the player's and the AI's", new T() {
+            public void run() throws Exception {
+                for (int who = 0; who < 2; who++) {
+                    World w = game(3, 28672, "sandbox", 2);
+                    Region.Settlement c = w.r.city();
+                    // a mass of the dead in a street 3 km out of the centre, the camera on it
+                    float x = c.cx * 16f + 12000, y = c.cy * 16f;
+                    camOver(w, x, y);
+                    play(w, 1, false);
+                    Tools.paintZombies(w, x, y, 1500, 250, -1);
+                    play(w, 1, false);
+                    int s = w.r.sectorOfPx(x, y);
+                    int before = w.totalZombies(), strikes0 = w.stats.airStrikes;
+                    boolean ok = who == 0 ? Actions.strike(w, x, y) : w.mil.callStrike(x, y, false);
+                    check(ok, "the strike was refused: " + w.mil.strikeWhyNot);
+                    check(w.mil.strikeEta > 0 && w.mil.strikeEta < 60, "jet on its way, " + w.mil.strikeEta + " s");
+                    int steps = 0;
+                    while (w.stats.airStrikes == strikes0 && steps < 20 * 60) {
+                        w.step();
+                        steps++;
+                    }
+                    check(w.stats.airStrikes > strikes0, (who == 0 ? "player's" : "AI's") + " strike never arrived (a game hour)");
+                    check(steps / 20f <= w.mil.strikeEta + 2, "arrived in " + steps / 20f + " s, said " + w.mil.strikeEta);
+                    play(w, 3, false);
+                    int after = w.totalZombies();
+                    System.out.println("    " + (who == 0 ? "player" : "AI") + ": arrived after " + steps / 20f + " s (said " + w.mil.strikeEta + "), dead " + before + " -> " + after
+                            + ", individuals near " + w.sp.zombiesNear(w.e, x, y, 300, 5000) + ", counted in the street " + w.sec.zIn[s] + ", active " + w.act.activePx(x, y));
+                    check(after < before - 50, "the strike killed " + (before - after) + " of " + before);
+                    w.shutdown();
+                }
             }
         });
         test("life: a normal morning in a national capital folds back exactly (8192)", new T() {
