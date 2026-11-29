@@ -3931,6 +3931,19 @@ public final class Game {
         ui.button("report", x + ui.dp(16), y + ph - ui.dp(56), bw, ui.dp(40), "Report", false, 13);
         ui.button("watch", x + ui.dp(24) + bw, y + ph - ui.dp(56), bw, ui.dp(40), "Keep watching", false, 12);
         ui.button("tomenu", x + ui.dp(32) + bw * 2, y + ph - ui.dp(56), bw, ui.dp(40), "Menu", false, 13);
+        bestBadge(g, x + pw / 2, y);
+        modal(y, y + ph);
+    }
+
+    /** "Personal best" on the end card's top edge, when this game set one. */
+    private void bestBadge(Gfx g, float cx, float top) {
+        if (bestWorld != w) return;
+        String t = "\u2605 A personal best";
+        float tw = g.textWidth(t, ui.dp(Ui.S), true) + ui.dp(16), h = ui.dp(22);
+        g.color(0xFF2E7D3E);
+        g.fillRoundRect(cx - tw / 2, top - h / 2, tw, h, h / 2);
+        g.color(0xFFFFFFFF);
+        g.text(t, cx, top + ui.dp(4.5f), ui.dp(Ui.S), Gfx.ALIGN_CENTER, true);
     }
 
     // ------------------------------------------------------------------ stakes: resources, decisions, the scorecard
@@ -3986,7 +3999,13 @@ public final class Game {
         ui.area("scorecard", 0, y0, W, h);
     }
 
-    private static int gradeOf(int score) {
+    /** The people kept alive where zombies came; before they reach any town, says so instead of "0". */
+    String savedText(Stakes s) {
+        if (s.saved <= 0) return "no town reached by zombies yet";
+        return fmt((int) Math.min(Integer.MAX_VALUE, s.saved)) + " alive where zombies came";
+    }
+
+    static int gradeOf(int score) {
         return score >= 85 ? 0 : score >= 70 ? 1 : score >= 55 ? 2 : score >= 40 ? 3 : 4;
     }
 
@@ -4080,7 +4099,7 @@ public final class Game {
         int W = g.width();
         java.util.List<String> lines = new java.util.ArrayList<String>();
         java.util.List<Integer> cols = new java.util.ArrayList<Integer>();
-        lines.add("Lives: " + fmt((int) Math.min(Integer.MAX_VALUE, s.saved)) + " alive where zombies came · " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " lost");
+        lines.add("Lives: " + savedText(s) + " · " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " lost");
         cols.add(Ui.TEXT);
         lines.add("Towns: " + (s.towns.length - s.fallenNow - s.towns(Stakes.BOMBED)) + " of " + s.towns.length + " held · " + s.fallenNow + " fallen · " + s.retakenCount + " retaken");
         cols.add(s.fallenNow > 0 ? 0xFFFF8A70 : Ui.TEXT);
@@ -4146,7 +4165,7 @@ public final class Game {
         int gr = s.grade >= 0 ? s.grade : gradeOf(s.score());
         String endText = w.endText == null ? "" : w.endText;
         java.util.List<String> card = new java.util.ArrayList<String>();
-        card.add("Lives lost: " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " · alive where zombies came: " + fmt((int) Math.min(Integer.MAX_VALUE, s.saved)));
+        card.add("Lives lost: " + fmt((int) Math.min(Integer.MAX_VALUE, s.lost)) + " · " + savedText(s));
         card.add("Towns fallen: " + s.fallenNow + " of " + s.towns.length + (s.retakenCount > 0 ? " · retaken: " + s.retakenCount : "") + (s.towns(Stakes.BOMBED) > 0 ? " · destroyed: " + s.towns(Stakes.BOMBED) : ""));
         card.add("Trust: " + (int) w.gov.trust + "% · objectives met: " + s.goalsMet() + " of " + s.goals.size() + " · day " + w.day() + " · " + Stakes.diffName(s.diff));
         if (s.veteransLost > 0) card.add("Veterans lost: " + s.veteransLost + (s.honour.isEmpty() ? "" : " (" + s.honour.get(0).split(",")[0] + (s.veteransLost > 1 ? " and others)" : ")")));
@@ -4191,6 +4210,7 @@ public final class Game {
         ui.button("report", x + m, by, b3, ui.dp(40), "Report", false, 13);
         ui.button("watch", x + m + b3 + ui.dp(8), by, b3, ui.dp(40), "Keep watching", false, 12);
         ui.button("tomenu", x + m + (b3 + ui.dp(8)) * 2, by, b3, ui.dp(40), "Menu", false, 13);
+        bestBadge(g, x + pw / 2, y);
         modal(y, y + ph);
     }
 
@@ -4654,12 +4674,30 @@ public final class Game {
         ui.clipHits(0, ui.dp(54), W, H - ui.dp(54));
         float y = top - scroll, x = m;
         int col = 0;
-        float colTop = y;
+        float colTop = y, leftEnd = 0;
+        // sideways: two columns, split at the section heading that makes them most nearly the same height
+        int split = -1;
+        if (land) {
+            float all2 = 0;
+            for (String[] r : rows) all2 += r[0].equals("#") ? ui.dp(8) + sh : rh;
+            float left = 0, bestDiff = Float.MAX_VALUE;
+            for (int k = 0; k < rows.length; k++) {
+                if (k > 0 && rows[k][0].equals("#")) {
+                    float diff = Math.max(left, all2 - left);
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        split = k;
+                    }
+                }
+                left += rows[k][0].equals("#") ? ui.dp(8) + sh : rh;
+            }
+        }
         for (int k = 0; k < rows.length; k++) {
             String[] r = rows[k];
-            if (land && col == 0 && r[0].equals("#") && k > rows.length / 3 && rows[k][1].equals("On the screen")) {
+            if (land && col == 0 && k == split) {
                 col = 1;
                 x = m * 2 + colW;
+                leftEnd = y;
                 y = colTop;
             }
             if (r[0].equals("#")) {
@@ -4684,7 +4722,7 @@ public final class Game {
             else ui.button(r[0], x + colW - ui.dp(128), y + ui.dp(5), ui.dp(120), rh - ui.dp(14), r[2], false, 13);
             y += rh;
         }
-        y += ui.dp(6);
+        y = Math.max(y, leftEnd) + ui.dp(6);
         float ny = ui.wrap("More people up close looks better but is slower on old phones.", m, y + ui.dp(16), W - m * 2, ui.dp(12), Ui.DIM, 3);
         if (dir.modMsg != null) ny += ui.dp(8) + ui.wrap(dir.modMsg, m, y + ny + ui.dp(30), W - m * 2, ui.dp(12.5f), dir.modOk ? Ui.GOOD : 0xFFFF8A70, 8);
         g.restore();
@@ -5175,20 +5213,28 @@ public final class Game {
         if (alertText == null || alertShow <= 0) return y;
         alertShow -= 0.016f;
         float m = ui.dp(8), x0 = freeL + m, x1 = freeR - m, h = ui.dp(44), top = y + m * 0.5f;
+        float bw = ui.dp(84), cw = ui.dp(30), ts = ui.dp(12.5f), tw = x1 - x0 - bw - cw - ui.dp(28);
+        // a long alert goes onto a second line rather than being cut short
+        String[] al = Ui.wrapped(g, alertText, tw * 0.94f, ts).lines;
+        boolean two = al.length > 1;
+        if (two) h = ui.dp(44) + ts * 1.3f;
         float a = Math.min(1, alertShow / 0.5f);
         g.color(MapPainter.alpha(0xF0201810, a));
         g.fillRoundRect(x0, top, x1 - x0, h, ui.dp(10));
         g.color(MapPainter.alpha(0xFFFFB040, a));
         g.fillRoundRect(x0, top, ui.dp(4), h, ui.dp(2));
-        float bw = ui.dp(84), cw = ui.dp(30);
         g.color(MapPainter.alpha(0xFFFFC070, a));
         g.text("SLOWED TO 1x FOR", x0 + ui.dp(12), top + ui.dp(16), ui.dp(Ui.S), Gfx.ALIGN_LEFT, true);
         g.color(MapPainter.alpha(0xFFFFFFFF, a));
-        float ts = ui.dp(12.5f);
-        g.text(Ui.fit(g, alertText, x1 - x0 - bw - cw - ui.dp(28), ts, true), x0 + ui.dp(12), top + ui.dp(34), ts, Gfx.ALIGN_LEFT, true);
+        if (two) {
+            String rest = alertText.substring(Math.min(alertText.length(), al[0].length())).trim();
+            g.text(Ui.fit(g, al[0], tw, ts, true), x0 + ui.dp(12), top + ui.dp(34), ts, Gfx.ALIGN_LEFT, true);
+            g.text(Ui.fit(g, rest, tw, ts, true), x0 + ui.dp(12), top + ui.dp(34) + ts * 1.3f, ts, Gfx.ALIGN_LEFT, true);
+        } else g.text(Ui.fit(g, alertText, tw, ts, true), x0 + ui.dp(12), top + ui.dp(34), ts, Gfx.ALIGN_LEFT, true);
         ui.block(x0, top, x1 - x0, h);
-        ui.button("alertgo", x1 - bw - cw - ui.dp(10), top + ui.dp(6), bw, h - ui.dp(12), "Go there", true, 12);
-        ui.button("alertx", x1 - cw - ui.dp(4), top + ui.dp(7), cw, h - ui.dp(14), "✕", false, 12);
+        float bh = ui.dp(32), by = top + (h - bh) / 2;
+        ui.button("alertgo", x1 - bw - cw - ui.dp(10), by, bw, bh, "Go there", true, 12);
+        ui.button("alertx", x1 - cw - ui.dp(4), by + ui.dp(1), cw, bh - ui.dp(2), "✕", false, 12);
         keepHud(x0, top, x1, top + h);
         return top + h;
     }
@@ -5576,11 +5622,16 @@ public final class Game {
         // game with the time of another)
         if (loss < bestLoss || loss == bestLoss && t < bestTime) {
             pf.setPref(key, loss + "," + t);
-            toast("A personal best for this challenge");
+            // at the end the end card says it (a note in the middle would cover the card)
+            bestWorld = w;
+            if (!w.ended) toast("A personal best for this challenge");
         }
     }
 
     // ------------------------------------------------------------------ results to compare with friends
+
+    /** The world in which this play set a personal best (the end card shows a badge for it). */
+    World bestWorld;
 
     String playerName() {
         return pf.pref("playerName", "You");
