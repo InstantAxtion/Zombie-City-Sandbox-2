@@ -381,6 +381,35 @@ public final class RoadGraph {
     // ------------------------------------------------------------------ national maps
     // Everything below is used only by national maps (NationGen); today's maps never call it.
 
+    /**
+     * Drops the edges marked in 'drop' (before finish(): a national graph being built), keeping the others in order.
+     * Returns each old edge's new id (-1 if dropped).
+     */
+    public int[] removeEdges(boolean[] drop) {
+        int[] map = new int[edgeCount];
+        int k = 0;
+        for (int e = 0; e < edgeCount; e++) {
+            if (drop[e]) {
+                map[e] = -1;
+                continue;
+            }
+            map[e] = k;
+            ea[k] = ea[e];
+            eb[k] = eb[e];
+            elen[k] = elen[e];
+            epen[k] = epen[e];
+            ekind[k] = ekind[e];
+            ebridge[k] = ebridge[e];
+            ealive[k] = ealive[e];
+            ehalf[k] = ehalf[e];
+            k++;
+        }
+        edgeCount = k;
+        dup = null;
+        version++;
+        return map;
+    }
+
     /** Shrinks every array to exactly what is used (a national graph is built once and then only read). */
     public void trim() {
         nx = Arrays.copyOf(nx, Math.max(1, nodeCount));

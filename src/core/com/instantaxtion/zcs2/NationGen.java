@@ -119,6 +119,7 @@ public final class NationGen {
         g.famousBridge();
         g.lap("joinIslands");
         g.railways();
+        g.crossings();
         g.lap("railways");
         g.landUse();
         g.lap("landUse");
@@ -3639,6 +3640,125 @@ public final class NationGen {
             pts.add(pts.size() - 1, new float[]{n.rails.nx[b] / 16 + (n.rails.nx[b] < fb.x ? -12 : 12), n.rails.ny[b] / 16});
         }
         layRoad(n.rails, pts, a, b, RoadGraph.HIGHWAY, 16, 160, railNodeAt, (short) -1);
+    }
+
+    /**
+     * Where a railway or a highway meets a town's streets at a slant, the town's minor streets stop either side of it
+     * (the grid bends round the line; the avenues still cross); a road between places that runs across a town's
+     * streets meets each of them at a junction instead of passing through. Nothing that was joined comes apart.
+     */
+    private void crossings() {
+        RoadGraph g = roads;
+        int ne = g.edgeCount;
+        // the town's streets by sector
+        java.util.HashMap<Integer, List<Integer>> bySec = new java.util.HashMap<Integer, List<Integer>>();
+        for (int e = 0; e < ne; e++) {
+            if (g.ekind[e] == RoadGraph.HIGHWAY || g.ebridge[e] || g.nset[g.ea[e]] < 0 || g.nset[g.eb[e]] < 0) continue;
+            for (int s : sectorsAlong(g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]])) {
+                List<Integer> l = bySec.get(s);
+                if (l == null) bySec.put(s, l = new ArrayList<Integer>());
+                l.add(e);
+            }
+        }
+        boolean[] drop = new boolean[ne];
+        // what crosses: the railways, the highways, and the roads between places (avenues off the lattice)
+        List<float[]> lines = new ArrayList<float[]>();
+        RoadGraph r = n.rails;
+        for (int e = 0; e < r.edgeCount; e++) lines.add(new float[]{r.nx[r.ea[e]], r.ny[r.ea[e]], r.nx[r.eb[e]], r.ny[r.eb[e]], -1, 0});
+        for (int e = 0; e < ne; e++) {
+            boolean hw = g.ekind[e] == RoadGraph.HIGHWAY, link = !hw && !g.ebridge[e] && (g.nset[g.ea[e]] < 0 || g.nset[g.eb[e]] < 0) && latOf(g.ea[e]) < 0 | latOf(g.eb[e]) < 0;
+            if (hw || link) lines.add(new float[]{g.nx[g.ea[e]], g.ny[g.ea[e]], g.nx[g.eb[e]], g.ny[g.eb[e]], e, hw ? 0 : 1});
+        }
+        // splits: per crossed edge, the points (along it) where a road between places meets it
+        java.util.TreeMap<Integer, List<float[]>> splits = new java.util.TreeMap<Integer, List<float[]>>();
+        for (float[] ln : lines) {
+            int self = (int) ln[4];
+            boolean link = ln[5] == 1;
+            java.util.HashSet<Integer> seen = new java.util.HashSet<Integer>();
+            for (int s : sectorsAlong(ln[0], ln[1], ln[2], ln[3])) {
+                if (!n.built(s)) continue;
+                List<Integer> l = bySec.get(s);
+                if (l == null) continue;
+                for (int f : l) {
+                    if (f == self || drop[f] || !seen.add(f)) continue;
+                    if (self >= 0 && (g.ea[f] == g.ea[self] || g.ea[f] == g.eb[self] || g.eb[f] == g.ea[self] || g.eb[f] == g.eb[self])) continue;
+                    float ax = g.nx[g.ea[f]], ay = g.ny[g.ea[f]], bx = g.nx[g.eb[f]], by = g.ny[g.eb[f]];
+                    float[] t = cross(ln[0], ln[1], ln[2], ln[3], ax, ay, bx, by);
+                    if (t == null) continue;
+                    if (link) {
+                        // (both edges split there: a junction)
+                        addSplit(splits, f, t[1], ax + (bx - ax) * t[1], ay + (by - ay) * t[1], g.nset[g.ea[f]]);
+                        addSplit(splits, self, t[0], ax + (bx - ax) * t[1], ay + (by - ay) * t[1], g.nset[g.ea[f]]);
+                    } else if (g.ekind[f] == RoadGraph.STREET) drop[f] = true;
+                }
+            }
+        }
+        // the splits: an edge cut at its points into pieces, joined at shared junctions
+        java.util.HashMap<Long, Integer> at = new java.util.HashMap<Long, Integer>();
+        for (java.util.Map.Entry<Integer, List<float[]>> en : splits.entrySet()) {
+            int e = en.getKey();
+            if (drop[e]) continue;
+            List<float[]> pts = en.getValue();
+            java.util.Collections.sort(pts, new java.util.Comparator<float[]>() {
+                public int compare(float[] p, float[] q) {
+                    return Float.compare(p[0], q[0]);
+                }
+            });
+            int prev = g.ea[e];
+            for (float[] p : pts) {
+                long key = (long) Math.round(p[1] * 4) << 32 | (Math.round(p[2] * 4) & 0xFFFFFFFFL);
+                Integer node = at.get(key);
+                if (node == null) at.put(key, node = g.addNode(p[1], p[2], (int) p[3]));
+                if (node != prev) g.addEdge(prev, node, g.ekind[e], g.ehalf[e]);
+                prev = node;
+            }
+            if (prev != g.eb[e]) g.addEdge(prev, g.eb[e], g.ekind[e], g.ehalf[e]);
+            drop[e] = true;
+        }
+        drop = Arrays.copyOf(drop, g.edgeCount);
+        // a dropped street that held two parts together comes back
+        int[] parent = new int[g.nodeCount];
+        for (int i = 0; i < parent.length; i++) parent[i] = i;
+        for (int e = 0; e < g.edgeCount; e++) if (!drop[e]) union(parent, g.ea[e], g.eb[e]);
+        boolean[] split = new boolean[g.edgeCount];
+        for (int e : splits.keySet()) split[e] = true;
+        for (int e = 0; e < ne; e++)
+            if (drop[e] && !split[e] && find(parent, g.ea[e]) != find(parent, g.eb[e])) {
+                drop[e] = false;
+                union(parent, g.ea[e], g.eb[e]);
+            }
+        int[] map = g.removeEdges(drop);
+        for (Nation.Landmark l : n.landmarks) if (l.edge >= 0) l.edge = map[l.edge];
+    }
+
+    private static void addSplit(java.util.TreeMap<Integer, List<float[]>> splits, int e, float t, float x, float y, int set) {
+        List<float[]> l = splits.get(e);
+        if (l == null) splits.put(e, l = new ArrayList<float[]>());
+        l.add(new float[]{t, x, y, set});
+    }
+
+    /** Where segments a-b and c-d cross strictly inside both: {t along a-b, u along c-d}, else null. */
+    private static float[] cross(float ax, float ay, float bx, float by, float cx, float cy, float dx, float dy) {
+        float rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy, den = rx * sy - ry * sx;
+        if (Math.abs(den) < 1e-6f) return null;
+        float t = ((cx - ax) * sy - (cy - ay) * sx) / den, u = ((cx - ax) * ry - (cy - ay) * rx) / den;
+        if (t <= 0.001f || t >= 0.999f || u <= 0.001f || u >= 0.999f) return null;
+        return new float[]{t, u};
+    }
+
+    /** The sectors a segment (px) passes through. */
+    private List<Integer> sectorsAlong(float ax, float ay, float bx, float by) {
+        List<Integer> out = new ArrayList<Integer>();
+        float sp = Nation.SECT * 16;
+        int st = (int) (Math.max(Math.abs(bx - ax), Math.abs(by - ay)) / (sp / 4)) + 1;
+        int last = -1;
+        for (int i = 0; i <= st; i++) {
+            int x = clamp((int) ((ax + (bx - ax) * i / st) / sp), 0, SW - 1), y = clamp((int) ((ay + (by - ay) * i / st) / sp), 0, SW - 1);
+            int s = y * SW + x;
+            if (s != last && !out.contains(s)) out.add(s);
+            last = s;
+        }
+        return out;
     }
 
     /** Each station's two throats: where its yard's tracks gather, west and east. */
