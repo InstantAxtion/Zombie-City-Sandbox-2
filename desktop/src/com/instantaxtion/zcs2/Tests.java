@@ -1269,7 +1269,8 @@ public final class Tests {
         define();
         String only = System.getenv("ONLY");
         if (args.length > 0) only = args[0];
-        for (int i = 0; i < tests.size(); i++) {
+        int from = Integer.getInteger("from", 0); // (-Dfrom=N: resume a long run at the Nth test)
+        for (int i = from; i < tests.size(); i++) {
             String n = names.get(i);
             if (only != null && !n.startsWith(only)) continue;
             long t0 = System.currentTimeMillis();
