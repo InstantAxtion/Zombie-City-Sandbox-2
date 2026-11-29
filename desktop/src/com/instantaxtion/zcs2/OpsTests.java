@@ -190,6 +190,61 @@ final class OpsTests {
                 w.shutdown();
             }
         });
+        Tests.add("ops: the Scenarios dropdown, briefing, tracker, end card and records draw and work", new Tests.T() {
+            public void run() throws Exception {
+                DesktopPlatform pf = UiTests.platform("test-ops");
+                Game g = new Game(pf);
+                g.screen = Game.S_MENU;
+                Tests.frames(g, 2);
+                check(Tests.tapId(g, "ops:menu"), "no Scenarios button on the menu");
+                Tests.frames(g, 1);
+                check(g.pickOpts != null && g.pickOpts.length == Ops.SCENARIOS.length, "the dropdown doesn't list the scenarios");
+                check(Tests.tapId(g, "pk:3"), "couldn't pick a scenario");
+                Tests.frames(g, 2);
+                check(g.screen == Game.S_OPS && g.opsUi.pick == 3, "no briefing for the scenario picked");
+                javax.imageio.ImageIO.write(Tests.SCREEN, "png", new java.io.File("build/ops-brief.png")); // (to look at)
+                check(Tests.findId(g, "ops:go") != null && Tests.findId(g, "ops:mods") != null, "no Start or Challenges on the briefing");
+                check(Tests.tapId(g, "ops:mods"), "no Challenges button");
+                Tests.frames(g, 1);
+                check(Tests.tapId(g, "pk:2"), "couldn't toggle a challenge");
+                check(g.opsUi.mods == Ops.M_FAST, "the challenge wasn't toggled: " + g.opsUi.mods);
+                check(Tests.tapId(g, "pk:0"), "no Done");
+                g.opsUi.mods = 0;
+                // a scenario game on the screen: the tracker, a medal's note to the bell, the end card
+                World w = game("ops_night_hordes", 47);
+                g.w = w;
+                g.view = new WorldView(w, pf);
+                g.screen = Game.S_PLAY;
+                g.paused = true;
+                g.cam.cx = w.ops.tx;
+                g.cam.cy = w.ops.ty;
+                g.cam.zoom = 0.4f;
+                Tests.frames(g, 2);
+                javax.imageio.ImageIO.write(Tests.SCREEN, "png", new java.io.File("build/ops-hud.png")); // (to look at)
+                check(Tests.findId(g, "ops:fly:-1") != null, "no objective tracker over the map");
+                int bell = g.alerts.unread();
+                w.ops.award(Ops.MD_HUNDRED);
+                Tests.frames(g, 1);
+                check(w.ops.notes.isEmpty() && g.alerts.unread() > bell, "the medal's note didn't go to the bell (pop-ups: important only)");
+                wipe(w);
+                w.ops.start -= w.ops.def.limit;
+                play(w, 2);
+                check(w.ended && w.won, "didn't win");
+                Tests.frames(g, 3);
+                javax.imageio.ImageIO.write(Tests.SCREEN, "png", new java.io.File("build/ops-end.png")); // (to look at)
+                check(Tests.findId(g, "report") != null && Tests.findId(g, "tomenu") != null, "no end card");
+                check(pf.pref("ops.best.ops_night_hordes", "").startsWith(w.ops.stars + ","), "the best wasn't kept: " + pf.pref("ops.best.ops_night_hordes", ""));
+                check(pf.pref("ops.medal." + Ops.MD_HUNDRED, "").equals("1"), "the medal wasn't counted");
+                g.w = null;
+                g.screen = Game.S_MENU;
+                Tests.frames(g, 1);
+                check(Tests.tapId(g, "ops:records"), "no Records button");
+                Tests.frames(g, 2);
+                javax.imageio.ImageIO.write(Tests.SCREEN, "png", new java.io.File("build/ops-records.png")); // (to look at)
+                check(g.screen == Game.S_OPS && g.opsUi.records, "no records screen");
+                w.shutdown();
+            }
+        });
         Tests.add("ops: a scenario saves, loads and replays exactly", new Tests.T() {
             public void run() throws Exception {
                 World a = game("ops_night_hordes", 45);

@@ -59,6 +59,14 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.7  Scenarios, challenges and medals",
+            "- Scenarios on the menu: 12 hand-made missions, each with a short intro, a clear goal and a clock. Patient Zero, Last Ferry, Hold the Bridge, Night of the Hordes, Capital Under Siege, Containment Breach, Convoy Escort, Outbreak at the Stadium, Blackout, Survive 7 Days, Festival Panic and Prison Break.",
+            "- Each one builds up quietly, then the threat rises, then the final waves come. Win for 1 to 3 stars, with a victory screen.",
+            "- Challenges for any game: fast zombies, no air support, fog, double hordes, one life (no undo) and budget cuts.",
+            "- Medals for feats, such as Saved 1M, No town lost and Bridge holder. They show on the end card.",
+            "- Records on the menu: your best stars and time for each scenario, and your medals. Only a record: everything is open from the start.",
+            "- Side missions in the open sandbox: rescue a stranded bus, hold a hospital, clear a highway. They show in a small tracker at the top. Their notes go to the alerts bell unless Pop-ups is set to All.",
+            "",
             "1.6  Calmer screen, better map",
             "- Big-map saves fixed: no more save error on the largest country.",
             "- No pop-ups while playing. News and tips go to the alerts bell. Change it in Settings.",
