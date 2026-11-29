@@ -88,6 +88,7 @@ public final class NationGen {
         g.interstatePaths();
         g.lap("interstatePaths");
         g.placeTowns();
+        g.islandTowns();
         g.lap("placeTowns");
         g.placeSites();
         g.lap("placeSites");
@@ -363,10 +364,10 @@ public final class NationGen {
                 }
             } else {
                 // in the band of sea along the coast, clear of the mainland
-                rad = (i < 2 ? r.range(0.045f, 0.065f) : r.range(0.02f, 0.04f)) * CW;
+                rad = (i < 3 ? r.range(0.05f, 0.07f) : r.range(0.028f, 0.045f)) * CW; // (big enough to see from the whole country)
                 float along = r.range(0.1f, 0.9f), out;
                 for (int t = 0; ; t++) {
-                    out = r.range(0.06f, 0.2f);
+                    out = r.range(0.07f, 0.24f);
                     along = r.range(0.1f, 0.9f);
                     float[] p = coastPoint(along, out);
                     x = p[0];
@@ -846,6 +847,24 @@ public final class NationGen {
         return distanceField(w);
     }
 
+    /** Every island big enough has a town: one at its middle if the towns placed so far left it empty. */
+    private void islandTowns() {
+        for (int j = 0; j < isl.length; j += 3) {
+            float rad = isl[j + 2] * Nation.CELL;
+            if (rad < 0.025f * W) continue;
+            int x = (int) (isl[j] * Nation.CELL), y = (int) (isl[j + 1] * Nation.CELL);
+            if (x < 400 || y < 400 || x > W - 400 || y > W - 400 || Nation.wet(n.coverAt(x, y))) continue;
+            boolean has = false;
+            for (Region.Settlement s : n.settlements) {
+                float dx = s.cx - x, dy = s.cy - y;
+                if (dx * dx + dy * dy < rad * rad) has = true;
+            }
+            if (has) continue;
+            int pop = (int) rng.range(5000f, 16000f);
+            addSettlement(Region.S_TOWN, x, y, radiusFor(pop, 2600), pop);
+        }
+    }
+
     private void placeTowns() {
         int towns = Math.round(50 * scaleArea() * (biome == Data.B_DESERT ? 0.6f : biome == Data.B_FROZEN ? 0.8f : 1));
         int[] pops = new int[towns];
@@ -1181,14 +1200,22 @@ public final class NationGen {
                 case Nation.D_DENSE: pv = ph = 0.82f; break;
                 case Nation.D_MIXED: pv = ph = 0.72f; break;
                 case Nation.D_SUBURB: {
-                    boolean ns = Rng.unit(seed, c / SW / 3, 0x61) < 0.5f;
-                    pv = ns ? 0.95f : 0.25f;
-                    ph = ns ? 0.25f : 0.95f;
-                    break;
+                    // a neighbourhood's streets run one way, evenly spaced; now and then one cross street
+                    boolean ns = streetsRunNS(c);
+                    pv = ns ? 1 : 0;
+                    ph = ns ? 0 : 1;
+                    int m = ns ? 7 : 7 << 3;
+                    if (Rng.unit(seed, c, 0x2C5) < 0.3f) m |= ns ? 2 << 3 : 2;
+                    n.lines[c] = (byte) m;
+                    continue;
                 }
                 case Nation.D_INDUSTRIAL: pv = ph = 0.15f; break;
                 case Nation.D_CAMPUS: pv = 0; ph = 0.25f; break;
-                case Nation.D_RURAL: pv = ph = 0.3f; break;
+                case Nation.D_RURAL: { // the fringe: a lane through the middle, the neighbourhood's way, or none
+                    boolean ns = streetsRunNS(c);
+                    n.lines[c] = (byte) (Rng.unit(seed, c, 0x2C6) < 0.75f ? (ns ? 2 : 2 << 3) : 0);
+                    continue;
+                }
                 default: pv = ph = 0;
             }
             int m = 0;
@@ -1198,6 +1225,11 @@ public final class NationGen {
             }
             n.lines[c] = (byte) m;
         }
+    }
+
+    /** True if a neighbourhood's (3 x 3 sectors') residential streets run north-south. */
+    private boolean streetsRunNS(int c) {
+        return Rng.unit(seed, (c % SW) / 3 * 7919L + (c / SW) / 3, 0x61) < 0.5f;
     }
 
     private static long latKey(int X, int Y) {
@@ -1287,6 +1319,8 @@ public final class NationGen {
         }
     }
 
+    private float[] cornerA; // cornerAmp at every sector corner (fixed once the street styles are)
+
     /** The bend at a sector corner: the weakest of the built sectors round it (none built: 0). */
     private float cornerAmp(int CX, int CY) {
         float a = Float.MAX_VALUE;
@@ -1313,7 +1347,12 @@ public final class NationGen {
         }
         int sx = Math.min(SW - 1, X / Nation.SECT), sy = Math.min(SW - 1, Y / Nation.SECT);
         float fx = (X - sx * Nation.SECT) / (float) Nation.SECT, fy = (Y - sy * Nation.SECT) / (float) Nation.SECT;
-        float a = cornerAmp(sx, sy), b = cornerAmp(sx + 1, sy), c = cornerAmp(sx, sy + 1), d = cornerAmp(sx + 1, sy + 1);
+        if (cornerA == null) {
+            cornerA = new float[(SW + 1) * (SW + 1)];
+            for (int j = 0; j <= SW; j++) for (int i = 0; i <= SW; i++) cornerA[j * (SW + 1) + i] = cornerAmp(i, j);
+        }
+        int ci = sy * (SW + 1) + sx;
+        float a = cornerA[ci], b = cornerA[ci + 1], c = cornerA[ci + SW + 1], d = cornerA[ci + SW + 2];
         if (a == 0 && b == 0 && c == 0 && d == 0) return 0;
         // smoothstep across the sector, so the bend's strength has no kink at a sector's edge
         fx = fx * fx * (3 - 2 * fx);
@@ -1366,10 +1405,47 @@ public final class NationGen {
     private int lat0, latEnd; // the junctions the lattice made
     private int candN;
 
+    /** Per sector: 1 + the side (0 top, 1 left, 2 bottom, 3 right) a loop street leaves and rejoins, or 0. */
+    private byte[] loopSide;
+    private java.util.HashMap<Integer, List<Integer>> loopEdges;
+
+    private boolean loopOn(int s, int side) {
+        return loopSide != null && loopSide[s] == side + 1;
+    }
+
+    /**
+     * Crescents and loops: in about one interior suburb sector in five, a street that leaves the road along one side
+     * and comes back to it in one smooth arc, instead of the sector's own streets. The road along that side stays,
+     * split where the loop meets it.
+     */
+    private void planLoops() {
+        loopSide = new byte[SW * SW];
+        for (int c = 0; c < SW * SW; c++) {
+            if (n.organic[c] != Nation.O_SUBURB || reserved[c] != 0) continue;
+            int x = c % SW, y = c / SW;
+            if (x < 1 || y < 1 || x >= SW - 1 || y >= SW - 1) continue;
+            if (!n.built(c - 1) || !n.built(c + 1) || !n.built(c - SW) || !n.built(c + SW)) continue;
+            if (Rng.unit(seed, c, 0x100B) >= 0.2f) continue;
+            // the loop's road: across the neighbourhood's streets (a distributor), whichever of the two the hash says
+            boolean ns = streetsRunNS(c);
+            int side = ns ? (Rng.unit(seed, c, 0x100C) < 0.5f ? 0 : 2) : (Rng.unit(seed, c, 0x100C) < 0.5f ? 1 : 3);
+            // not where a neighbour's loop shares the road, nor on an arterial
+            int line = side == 0 ? y * Nation.SECT : side == 2 ? (y + 1) * Nation.SECT : side == 1 ? x * Nation.SECT : (x + 1) * Nation.SECT;
+            if (line % Nation.ARTERIAL == 0) continue;
+            int across = side == 0 ? c - SW : side == 2 ? c + SW : side == 1 ? c - 1 : c + 1;
+            if (loopSide[across] == ((side + 2) % 4) + 1) continue;
+            loopSide[c] = (byte) (side + 1);
+            // the road's split points where the loop meets it (16 and 48 tiles along), seen by whichever sector draws it
+            int m = n.lines[c];
+            n.lines[c] = (byte) (side == 0 || side == 2 ? (m & ~7) | 5 : (m & ~(7 << 3)) | (5 << 3));
+        }
+    }
+
     private void lattice() {
         lat = new RoadGraph.LongIntMap(1 << 18);
         lat0 = roads.nodeCount;
         organicPlan();
+        planLoops();
         candN = 0;
         for (int s = 0; s < SW * SW; s++) {
             if (!n.built(s)) continue;
@@ -1387,6 +1463,7 @@ public final class NationGen {
             if (!right) vLine(X0 + Nation.SECT, Y0, mh, set, true, edgeDrop(s, -1, X0 + Nation.SECT, 3));
             int st = n.organic[s];
             float ends = st == Nation.O_SUBURB ? 0.3f : st == Nation.O_FRINGE ? 0.4f : st == Nation.O_OLD ? 0.12f : 0;
+            if (loopSide[s] != 0) mh = mv = 0; // (the loop instead)
             for (int i = 0; i < 3; i++) {
                 if ((mh >> i & 1) != 0) hLine(X0, Y0 + Nation.STREET * (i + 1), mv, set, false, ends <= 0 ? 0 : endDrop(s, i, ends));
                 if ((mv >> i & 1) != 0) vLine(X0 + Nation.STREET * (i + 1), Y0, mh, set, false, ends <= 0 ? 0 : endDrop(s, 3 + i, ends));
@@ -1406,11 +1483,27 @@ public final class NationGen {
         }
         raggedSec = -1;
         keepConnected();
+        pruneStubs();
+        keepConnected(); // (a pruned piece some other piece still hung on is put back)
+        dropLoneBridges();
         for (int k = 0; k < candN; k++) {
             int o = k * SEG_INTS;
             if ((cand[o + 5] & SEG_DROP) != 0) continue;
             segment(cand[o], cand[o + 1], cand[o + 2], cand[o + 3], cand[o + 4], (cand[o + 5] & SEG_AVENUE) != 0, (cand[o + 5] & SEG_BRIDGE) != 0);
         }
+        loopEdges = new java.util.HashMap<Integer, List<Integer>>();
+        for (int c = 0; c < SW * SW; c++)
+            if (loopSide[c] != 0)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) loopEdges.put(c + dy * SW + dx, new ArrayList<Integer>());
+        for (int e = 0; e < roads.edgeCount; e++)
+            for (int end = 0; end < 2; end++) {
+                int nd = end == 0 ? roads.ea[e] : roads.eb[e];
+                List<Integer> l = loopEdges.get(secAt(roads.nx[nd] / 16, roads.ny[nd] / 16));
+                if (l != null && (l.isEmpty() || l.get(l.size() - 1) != e)) l.add(e);
+            }
+        for (int c = 0; c < SW * SW; c++) if (loopSide[c] != 0) loop(c, loopSide[c] - 1);
+        loopEdges = null;
         cand = null;
         latEnd = roads.nodeCount;
         for (int s = 0; s < SW * SW; s++) {
@@ -1432,11 +1525,15 @@ public final class NationGen {
         if (line % Nation.ARTERIAL == 0) return 0;
         int a = n.organic[s], b = t >= 0 ? n.organic[t] : -1;
         if (a == Nation.O_GRID || b == Nation.O_GRID) return 0;
+        if (loopOn(s, side) || t >= 0 && loopOn(t, (side + 2) % 4)) return 0;
         float p;
+        boolean vertical = side == 1 || side == 3;
+        boolean parallel = vertical == streetsRunNS(s);
         if (b < 0) p = a == Nation.O_PARK ? 0.95f : a == Nation.O_OLD ? 0.4f : 0.8f;
         else if (a == Nation.O_PARK && b == Nation.O_PARK) p = 0.96f;
         else if (a == Nation.O_PARK || b == Nation.O_PARK) p = 0.7f;
         else if (a == Nation.O_OLD && b == Nation.O_OLD) p = 0.3f;
+        else if (a == Nation.O_SUBURB && b == Nation.O_SUBURB && streetsRunNS(s) == streetsRunNS(t)) p = parallel ? 0.8f : 0; // (the distributors across the streets stay)
         else p = 0.55f;
         return Rng.unit(seed ^ 0xED6EL, (long) s * 4 + side, line) < p ? 1 : 0;
     }
@@ -1502,6 +1599,227 @@ public final class NationGen {
         float v = nDist.value(X / 70f + 31.7f, Y / 70f - 12.1f) * 0.7f + nDist.value(X / 23f - 5, Y / 23f + 77) * 0.3f;
         float thr = 2 + 44 * Math.max(0, Math.min(1, 0.45f + 1.1f * v));
         return d < thr;
+    }
+
+    /** The lattice point a loop of sector c on 'side' meets its road at, 16 or 48 tiles along (k = 0, 1). */
+    private int[] loopEnd(int c, int side, int k) {
+        // a crescent between the two corners, or a horseshoe from 16 to 48 tiles along
+        boolean wide = Rng.unit(seed, c, 0x100E) < 0.5f;
+        int X0 = (c % SW) * Nation.SECT, Y0 = (c / SW) * Nation.SECT, a = k == 0 ? (wide ? 0 : 16) : (wide ? Nation.SECT : 48);
+        switch (side) {
+            case 0: return new int[]{X0 + a, Y0};
+            case 2: return new int[]{X0 + a, Y0 + Nation.SECT};
+            case 1: return new int[]{X0, Y0 + a};
+            default: return new int[]{X0 + Nation.SECT, Y0 + a};
+        }
+    }
+
+    /**
+     * Sector c's loop: from the road on 'side', 16 tiles along, round in a half ellipse into the sector (a shallow
+     * crescent or a deep horseshoe) and back to the road 48 tiles along; bent by the same field as everything round
+     * it, sampled every 2 tiles and kept where the curve needs it.
+     */
+    private void loop(int c, int side) {
+        int[] ea = loopEnd(c, side, 0), eb = loopEnd(c, side, 1);
+        int na = lat.get(latKey(ea[0], ea[1])), nb = lat.get(latKey(eb[0], eb[1]));
+        if (na < 0 || nb < 0) return; // (its road was cut by water)
+        int set = n.secSettlement[c];
+        float depth = Math.abs(eb[0] - ea[0]) + Math.abs(eb[1] - ea[1]) > 40 ? 30 : 34;
+        // inward: away from the road
+        float ix = side == 1 ? 1 : side == 3 ? -1 : 0, iy = side == 0 ? 1 : side == 2 ? -1 : 0;
+        float mx = (ea[0] + eb[0]) / 2f, my = (ea[1] + eb[1]) / 2f, hx = (eb[0] - ea[0]) / 2f, hy = (eb[1] - ea[1]) / 2f;
+        int steps = 28;
+        float[] px = new float[steps + 1], py = new float[steps + 1];
+        for (int i = 0; i <= steps; i++) {
+            double t = Math.PI * i / steps;
+            float lx = mx - hx * (float) Math.cos(t) + ix * depth * (float) Math.sin(t);
+            float ly = my - hy * (float) Math.cos(t) + iy * depth * (float) Math.sin(t);
+            int rx = Math.round(lx), ry = Math.round(ly);
+            float[] w = i == 0 ? new float[]{(roads.nx[na] - 8) / 16, (roads.ny[na] - 8) / 16} : i == steps
+                    ? new float[]{(roads.nx[nb] - 8) / 16, (roads.ny[nb] - 8) / 16} : warp(rx, ry);
+            px[i] = w[0] + (i == 0 || i == steps ? 0 : lx - rx);
+            py[i] = w[1] + (i == 0 || i == steps ? 0 : ly - ry);
+        }
+        // a loop that would cross another street (or come within a road's width of one) isn't laid
+        float lx0 = Float.MAX_VALUE, ly0 = Float.MAX_VALUE, lx1 = -Float.MAX_VALUE, ly1 = -Float.MAX_VALUE;
+        for (int i = 0; i <= steps; i++) {
+            lx0 = Math.min(lx0, px[i]);
+            lx1 = Math.max(lx1, px[i]);
+            ly0 = Math.min(ly0, py[i]);
+            ly1 = Math.max(ly1, py[i]);
+        }
+        lx0 -= 5;
+        ly0 -= 5;
+        lx1 += 5;
+        ly1 += 5;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                List<Integer> l = loopEdges.get(c + dy * SW + dx);
+                if (l == null) continue;
+                for (int e : l) {
+                    int a = roads.ea[e], b = roads.eb[e];
+                    if (a == na || b == na || a == nb || b == nb) continue;
+                    float ax = (roads.nx[a] - 8) / 16, ay = (roads.ny[a] - 8) / 16, bx = (roads.nx[b] - 8) / 16, by = (roads.ny[b] - 8) / 16;
+                    if (Math.max(ax, bx) < lx0 || Math.min(ax, bx) > lx1 || Math.max(ay, by) < ly0 || Math.min(ay, by) > ly1) continue;
+                    for (int i = 1; i < steps; i++) {
+                        float qx = px[i] - ax, qy = py[i] - ay, ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
+                        float u = l2 <= 0 ? 0 : Math.max(0, Math.min(1, (qx * ex + qy * ey) / l2));
+                        float rx = ax + ex * u - px[i], ry = ay + ey * u - py[i];
+                        if (rx * rx + ry * ry < 5 * 5) return;
+                    }
+                }
+            }
+        int prev = na, i = 0;
+        while (i < steps) {
+            int j = i + 1;
+            while (j + 1 <= steps && fits(px, py, i, j + 1)) j++;
+            int node = j == steps ? nb : roads.addNode(px[j] * 16 + 8, py[j] * 16 + 8, set);
+            roads.addEdge(prev, node, RoadGraph.STREET, 1.5f * 16);
+            prev = node;
+            i = j;
+        }
+    }
+
+    /**
+     * Stubs: a dead end less than about two and a half blocks (40 tiles) from the nearest junction is cut back to it, leaf by leaf, so
+     * no short spur pokes out of a street; a dead end that's left is a deliberate close (it gets a turning head).
+     * A loop's two ends count as junctions. A piece that is all its place has is kept.
+     */
+    private void pruneStubs() {
+        RoadGraph.LongIntMap idx = new RoadGraph.LongIntMap(candN);
+        int cnt = 0;
+        int[] ends = new int[candN * 2];
+        for (int k = 0; k < candN; k++)
+            for (int e = 0; e < 2; e++) {
+                long key = latKey(cand[k * SEG_INTS + e * 2], cand[k * SEG_INTS + e * 2 + 1]);
+                int id = idx.get(key);
+                if (id < 0) {
+                    id = cnt++;
+                    idx.put(key, id);
+                }
+                ends[k * 2 + e] = id;
+            }
+        int[] deg = new int[cnt];
+        for (int k = 0; k < candN; k++)
+            if ((cand[k * SEG_INTS + 5] & SEG_DROP) == 0) {
+                deg[ends[k * 2]]++;
+                deg[ends[k * 2 + 1]]++;
+            }
+        for (int c = 0; c < SW * SW; c++)
+            if (loopSide[c] != 0)
+                for (int e = 0; e < 2; e++) {
+                    int[] p = loopEnd(c, loopSide[c] - 1, e);
+                    int id = idx.get(latKey(p[0], p[1]));
+                    if (id >= 0) deg[id] += 2;
+                }
+        // the pieces at each point, to walk along
+        int[] head = new int[cnt], next = new int[candN * 2];
+        Arrays.fill(head, -1);
+        for (int k = 0; k < candN; k++)
+            for (int e = 0; e < 2; e++) {
+                next[k * 2 + e] = head[ends[k * 2 + e]];
+                head[ends[k * 2 + e]] = k * 2 + e;
+            }
+        int[] chain = new int[64];
+        // the pieces kept in each sector (by their middles)
+        java.util.HashMap<Integer, Integer> secPieces = new java.util.HashMap<Integer, Integer>();
+        for (int k = 0; k < candN; k++) {
+            int o = k * SEG_INTS;
+            if ((cand[o + 5] & SEG_DROP) != 0) continue;
+            int c = secAt((cand[o] + cand[o + 2]) / 2f, (cand[o + 1] + cand[o + 3]) / 2f);
+            Integer v = secPieces.get(c);
+            secPieces.put(c, v == null ? 1 : v + 1);
+        }
+        for (int pass = 0; pass < 2; pass++)
+            for (int start = 0; start < cnt; start++) {
+                if (deg[start] != 1) continue;
+                // walk from the dead end to the first junction, adding up the length
+                int at = start, from = -1, len = 0, m = 0;
+                boolean junction = false, avenue = false;
+                while (m < chain.length) {
+                    int piece = -1;
+                    for (int q = head[at]; q >= 0; q = next[q]) {
+                        int k = q >> 1;
+                        if ((cand[k * SEG_INTS + 5] & SEG_DROP) == 0 && k != from) {
+                            piece = k;
+                            break;
+                        }
+                    }
+                    if (piece < 0) break;
+                    int o = piece * SEG_INTS;
+                    len += Math.abs(cand[o + 2] - cand[o]) + Math.abs(cand[o + 3] - cand[o + 1]);
+                    if ((cand[o + 5] & SEG_AVENUE) != 0) avenue = true;
+                    chain[m++] = piece;
+                    from = piece;
+                    at = ends[piece * 2] == at ? ends[piece * 2 + 1] : ends[piece * 2];
+                    if (deg[at] != 2) {
+                        junction = deg[at] >= 3;
+                        break;
+                    }
+                }
+                // (a dead-end avenue, the side of a sector going nowhere, goes whatever its length: closes are streets)
+                // (and a fringe lane that ends in the fields: the fringe's houses stand along roads that go somewhere)
+                int k0 = chain[0] * SEG_INTS;
+                int ex = ends[chain[0] * 2] == start ? cand[k0] : cand[k0 + 2], ey = ends[chain[0] * 2] == start ? cand[k0 + 1] : cand[k0 + 3];
+                boolean fringe = n.organic[secAt(Math.min(W - 1, ex), Math.min(W - 1, ey))] == Nation.O_FRINGE;
+                if (!junction || len >= (avenue || fringe ? 130 : 40)) continue;
+                // never a bridge, and never a sector's last street (its people need somewhere to live)
+                boolean keep = false;
+                for (int q = 0; q < m && !keep; q++) {
+                    int o = chain[q] * SEG_INTS;
+                    if ((cand[o + 5] & SEG_BRIDGE) != 0) keep = true;
+                    int c = secAt((cand[o] + cand[o + 2]) / 2f, (cand[o + 1] + cand[o + 3]) / 2f);
+                    int left = secPieces.get(c);
+                    for (int r = 0; r < m; r++) {
+                        int o2 = chain[r] * SEG_INTS;
+                        if (secAt((cand[o2] + cand[o2 + 2]) / 2f, (cand[o2 + 1] + cand[o2 + 3]) / 2f) == c) left--;
+                    }
+                    if (left <= 0 && n.residents[c] > 0) keep = true;
+                }
+                if (keep) continue;
+                for (int q = 0; q < m; q++) {
+                    int k = chain[q];
+                    int o = k * SEG_INTS;
+                    int c = secAt((cand[o] + cand[o + 2]) / 2f, (cand[o + 1] + cand[o + 3]) / 2f);
+                    secPieces.put(c, secPieces.get(c) - 1);
+                    cand[k * SEG_INTS + 5] |= SEG_DROP;
+                    deg[ends[k * 2]]--;
+                    deg[ends[k * 2 + 1]]--;
+                }
+            }
+    }
+
+    /** A bridge left joined to nothing at either end (its streets went) goes too, over and over until none is left. */
+    private void dropLoneBridges() {
+        RoadGraph.LongIntMap deg = new RoadGraph.LongIntMap(candN);
+        for (boolean changed = true; changed; ) {
+            changed = false;
+            deg = new RoadGraph.LongIntMap(candN);
+            for (int k = 0; k < candN; k++) {
+                int o = k * SEG_INTS;
+                if ((cand[o + 5] & SEG_DROP) != 0) continue;
+                for (int e = 0; e < 2; e++) {
+                    long key = latKey(cand[o + e * 2], cand[o + e * 2 + 1]);
+                    deg.put(key, Math.max(0, deg.get(key)) + 1);
+                }
+            }
+            for (int k = 0; k < candN; k++) {
+                int o = k * SEG_INTS;
+                if ((cand[o + 5] & (SEG_DROP | SEG_BRIDGE)) != SEG_BRIDGE) continue;
+                if (deg.get(latKey(cand[o], cand[o + 1])) <= 1 || deg.get(latKey(cand[o + 2], cand[o + 3])) <= 1) {
+                    // (one end hanging over the water: a bridge to nowhere)
+                    if (deg.get(latKey(cand[o], cand[o + 1])) <= 1 && deg.get(latKey(cand[o + 2], cand[o + 3])) <= 1 || wetEnd(o)) {
+                        cand[o + 5] |= SEG_DROP;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /** True if either end of candidate o stands on water. */
+    private boolean wetEnd(int o) {
+        return Nation.wet(n.coverAt(cand[o], cand[o + 1])) || Nation.wet(n.coverAt(cand[o + 2], cand[o + 3]));
     }
 
     /** Puts back the fewest left-out streets that keep everything the full lattice joined still joined (first come). */
@@ -1845,6 +2163,7 @@ public final class NationGen {
                 n.lines[best] = 0;
                 Region.Facility f = facility(s, Nation.block((best % SW) * Nation.SECT, (best / SW) * Nation.SECT, 0, Nation.SECT, 0, Nation.SECT), kind);
                 facOf.get(s.id).add(f);
+                rehouse(best, s.id);
                 return f;
             }
         }
@@ -1882,6 +2201,7 @@ public final class NationGen {
             if (best < 0) continue;
             if (big) {
                 reserved[best] = -1;
+                movePeople = best;
                 if (kind == Region.F_PARK || yardWide(s, kind)) n.lines[best] = 0;
                 else n.lines[best] &= ~(1 | 8);
                 bestBlock = Nation.block((best % SW) * Nation.SECT, (best / SW) * Nation.SECT, 0, n.lineOffsets(best, true)[1], 0, n.lineOffsets(best, false)[1]);
@@ -1890,9 +2210,30 @@ public final class NationGen {
             }
             Region.Facility f = facility(s, bestBlock, kind);
             facOf.get(s.id).add(f);
+            if (movePeople >= 0 && n.lineOffsets(movePeople, true).length == 2 && n.lineOffsets(movePeople, false).length == 2) rehouse(movePeople, s.id);
+            movePeople = -1;
             return f;
         }
         return null;
+    }
+
+    private int movePeople = -1;
+
+    /** A sector a facility or landmark takes whole: its people live in the nearest lived-in sector of the place. */
+    private void rehouse(int c, int set) {
+        int people = n.residents[c];
+        for (int r = 1; r <= 4 && people > 0; r++)
+            for (int dy = -r; dy <= r && people > 0; dy++)
+                for (int dx = -r; dx <= r && people > 0; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != r) continue;
+                    int x = c % SW + dx, y = c / SW + dy;
+                    if (x < 0 || y < 0 || x >= SW || y >= SW) continue;
+                    int m = y * SW + x;
+                    if (n.secSettlement[m] != set || !n.built(m) || reserved[m] == -1 || n.district[m] == Nation.D_PARK) continue;
+                    n.residents[m] += people;
+                    n.residents[c] = 0;
+                    people = 0;
+                }
     }
 
     /** A city's central station: a whole sector's block, for its tracks and platforms. */
@@ -2081,16 +2422,7 @@ public final class NationGen {
         int[] b = Nation.block(X0, Y0, 0, Nation.SECT, 0, Nation.SECT);
         int x0 = b[0], y0 = b[1], x1 = b[2], y1 = b[3], w = x1 - x0 + 1, h = y1 - y0 + 1, set = s.id;
         // its people live next door
-        int people = n.residents[c];
-        for (int k = 0; k < 4 && people > 0; k++) {
-            int x = c % SW + DX[k], y = c / SW + DY[k];
-            if (x < 0 || y < 0 || x >= SW || y >= SW) continue;
-            int m = y * SW + x;
-            if (n.secSettlement[m] != set || !n.built(m) || reserved[m] == -1) continue;
-            n.residents[m] += people;
-            n.residents[c] = 0;
-            people = 0;
-        }
+        rehouse(c, set);
         Rng r = new Rng(Rng.hash(seed ^ 0x1A4DL, c, d.id.hashCode()));
         int kind = d.building, f = d.floors, main = -1;
         int mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
@@ -2711,6 +3043,15 @@ public final class NationGen {
         }
     }
 
+    /**
+     * Where a highway meets town s: the avenue junction on the edge of its edge sector 'in' (the last of the town on
+     * the highway's way out), on the side facing 'out', or -1.
+     */
+    private int gate(Region.Settlement s, int in, int out) {
+        if (in < 0 || !n.built(in) || n.secSettlement[in] != s.id) return -1;
+        return nearestCorner(in, secCX(out), secCY(out));
+    }
+
     private boolean[] ramped; // places a highway has a ramp into
     private boolean[] linked; // places already joined to the capital's roads
 
@@ -2723,7 +3064,22 @@ public final class NationGen {
             int len = rec.length - 2, sa = rec[len], sb = rec[len + 1];
             Region.Settlement a = n.settlements.get(sa), b = n.settlements.get(sb);
             if (a.hubNode < 0 || b.hubNode < 0) continue;
-            List<Integer> laid = layRoad(roads, cellPoints(rec, 0, len - 1), a.hubNode, b.hubNode, RoadGraph.HIGHWAY, 3.5f * 16, 128, hwNodeAt, (short) -1);
+            // the highway stops at each city's edge (a junction on its avenues there), never cutting across its streets
+            int i0 = 0, i1 = len - 1;
+            while (i0 < i1 && n.built(rec[i0]) && n.secSettlement[rec[i0]] == sa) i0++;
+            while (i1 > i0 && n.built(rec[i1]) && n.secSettlement[rec[i1]] == sb) i1--;
+            int ga = gate(a, rec[Math.max(0, i0 - 1)], rec[i0]), gb = gate(b, rec[Math.min(len - 1, i1 + 1)], rec[i1]);
+            if (ga < 0) {
+                ga = a.hubNode;
+                i0 = 0;
+            }
+            if (gb < 0) {
+                gb = b.hubNode;
+                i1 = len - 1;
+            }
+            List<float[]> hp = cellPoints(rec, i0, i1);
+            if (hp.size() < 2) hp.add(0, new float[]{secCX(rec[i0]), secCY(rec[i0])});
+            List<Integer> laid = layRoad(roads, hp, ga, gb, RoadGraph.HIGHWAY, 3.5f * 16, 128, hwNodeAt, (short) -1);
             linked[sa] = linked[sb] = true;
             interchanges(laid);
         }
@@ -2840,7 +3196,16 @@ public final class NationGen {
             int[] path = gridSearch(secAt(bx, by), secAt(from.cx, from.cy), -1, from.id, MODE_ROAD, 400000);
             if (path == null || seaRun(path) > SEA_BRIDGE) continue;
             int entry = roads.addNode(bx * 16 + 8, by * 16 + 8, -1);
-            List<Integer> laid = layRoad(roads, cellPoints(path, 0, path.length - 1), entry, from.hubNode, RoadGraph.HIGHWAY, 3.5f * 16, 128, hwNodeAt, (short) -1);
+            int j1 = path.length - 1;
+            while (j1 > 0 && n.built(path[j1]) && n.secSettlement[path[j1]] == from.id) j1--;
+            int gx = gate(from, path[Math.min(path.length - 1, j1 + 1)], path[j1]);
+            if (gx < 0) {
+                gx = from.hubNode;
+                j1 = path.length - 1;
+            }
+            List<float[]> ep = cellPoints(path, 0, j1);
+            if (ep.size() < 2) ep.add(new float[]{secCX(path[j1]), secCY(path[j1])});
+            List<Integer> laid = layRoad(roads, ep, entry, gx, RoadGraph.HIGHWAY, 3.5f * 16, 128, hwNodeAt, (short) -1);
             interchanges(laid);
             n.entryNodes.add(entry);
             made++;
