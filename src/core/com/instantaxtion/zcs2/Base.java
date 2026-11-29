@@ -44,7 +44,7 @@ public final class Base extends Module {
     public static final String[] SITE_IDS = {"town", "compound", "farm", "police", "mall", "prison", "island"};
     public static final String[] SITE_NAMES = {"Town square", "Compound", "Farm", "Police station", "Mall", "Prison", "Island"};
     static final int[] SITE_R = {170, 150, 150, 140, 180, 190, 160};
-    static final int[] SITE_SUPPLIES = {280, 240, 320, 175, 260, 290, 250};
+    static final int[] SITE_SUPPLIES = {280, 240, 320, 165, 260, 290, 250};
     /**
      * How much bigger each place's waves are than the formula's: the strong places draw more of the dead (a police
      * station's armoury and cells, a mall's walls), so every start lands near the same number of waves held. The
