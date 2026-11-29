@@ -861,8 +861,10 @@ public final class Tests {
     // and for the map's leftovers: small towns laid out whole, smooth coasts (the coarse water blurred), power lines round
     // towns, through stations, railways square to a town's grid with the minor streets stopping either side; and for the
     // countryside: country lanes, field parcels under a world-space warp, wandering land-cover edges, railway corridors,
-    // rounded farmyards with tracks)
-    static final long[] OLD_NATION = {-3357680275937894718L, -8390454856183580275L, -929479701527755216L, -1822372426892964610L};
+    // rounded farmyards with tracks; and for a gentler countryside: roads laid along four-pass curves with a junction
+    // wherever they stray from them, lanes carried on through the dead ends they reach, smaller fields under a finer
+    // warp with pasture as a crop and ragged, gappy hedgerows, farm tracks as curves kept for drawing)
+    static final long[] OLD_NATION = {-5304487615036274779L, -1193719029331441598L, 5336133363195362356L, -2961938737766337813L};
     static final int OLD_NAMES = 1579710398;
 
     static void dataMoved() throws Exception {

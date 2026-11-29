@@ -3095,17 +3095,23 @@ public final class NationGen {
                                   RoadGraph.LongIntMap share, short owner) {
         pts.set(0, new float[]{g.nx[a] / 16, g.ny[a] / 16});
         pts.set(pts.size() - 1, new float[]{g.nx[b] / 16, g.ny[b] / 16});
-        pts = smooth(pts, 2);
+        // the sectors' steps rounded off into gentle bends (four passes: a turn of the search's grid becomes an arc
+        // some sectors long, never a point where two straight runs meet)
+        pts = smooth(pts, 4);
         List<Integer> laid = new ArrayList<Integer>();
         laid.add(a);
         int prev = a;
         float acc = 0;
+        int from = 0; // the point the last junction stands on
         for (int i = 1; i < pts.size(); i++) {
             float[] p0 = pts.get(i - 1), p1 = pts.get(i);
             float dx = p1[0] - p0[0], dy = p1[1] - p0[1];
             acc += (float) Math.sqrt(dx * dx + dy * dy);
             boolean last = i == pts.size() - 1;
-            if (acc < spacing && !last) continue;
+            // a junction every 'spacing' along straight runs, and on a bend as soon as the straight edge from the
+            // last junction would stray from the curve (by a fifth of a tile): so bends are many short edges
+            if (!last && acc < spacing && (i + 1 >= pts.size() || !strays(pts, from, i + 1))) continue;
+            from = i;
             int node = last ? b : shared(g, share, p1[0], p1[1], owner);
             if (node != prev) {
                 int e = g.addEdge(prev, node, kind, half);
@@ -3117,6 +3123,19 @@ public final class NationGen {
             acc = 0;
         }
         return laid;
+    }
+
+    /** Whether a straight edge from point i to point j would pass more than a fifth of a tile from the points between. */
+    private static boolean strays(List<float[]> pts, int i, int j) {
+        float[] a = pts.get(i), b = pts.get(j);
+        float dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+        if (l2 < 1e-4f) return false;
+        for (int k = i + 1; k < j; k++) {
+            float[] p = pts.get(k);
+            float c = (p[0] - a[0]) * dy - (p[1] - a[1]) * dx;
+            if (c * c > 0.04f * l2) return true;
+        }
+        return false;
     }
 
     /** A junction at (tx, ty), or one already within 40 tiles (so roads that meet share it). */
@@ -3524,6 +3543,8 @@ public final class NationGen {
         RoadGraph.LongIntMap laneAt = new RoadGraph.LongIntMap(1 << 14);
         long ls = seed ^ 0x1A4EL;
         laneMode = true;
+        // each lane's dead end (where it began) and its first edge
+        java.util.HashMap<Integer, Integer> headEdge = new java.util.HashMap<Integer, Integer>();
         for (int by = 0; by + 4 <= SW; by += 4)
             for (int bx = 0; bx + 4 <= SW; bx += 4) {
                 long h = Rng.hash(ls, bx, by);
@@ -3561,7 +3582,30 @@ public final class NationGen {
                 }
                 long q = Rng.hash(ls, s, 0x2C);
                 int from = roads.addNode((secCX(s) + ((q & 0xFF) / 255f - 0.5f) * 30) * 16, (secCY(s) + (((q >>> 8) & 0xFF) / 255f - 0.5f) * 30) * 16, -1);
-                layRoad(roads, pts, from, to, RoadGraph.STREET, LANE_HALF, 80, laneAt, (short) -3);
+                // a lane that reaches another's dead end carries on into it as one lane: that lane's end moves a
+                // little way along its first edge and the new one comes in through where it was, bending smoothly
+                // (never two lanes meeting in a sharp V)
+                Integer head = headEdge.remove(to);
+                int end = to;
+                if (head != null) {
+                    int nx2 = roads.other(head, to);
+                    float[] p = pts.get(Math.max(0, pts.size() - 2));
+                    float tx = roads.nx[to] / 16, ty = roads.ny[to] / 16, ex = roads.nx[nx2] / 16, ey = roads.ny[nx2] / 16;
+                    float v1x = tx - p[0], v1y = ty - p[1], v2x = ex - tx, v2y = ey - ty;
+                    float dot = v1x * v2x + v1y * v2y, l1 = (float) Math.sqrt(v1x * v1x + v1y * v1y), l2 = (float) Math.sqrt(v2x * v2x + v2y * v2y);
+                    if (dot > 0.1f * l1 * l2) {
+                        float mx = tx + v2x * 0.45f, my = ty + v2y * 0.45f;
+                        // (the sector it was found in stands for where that lane began: no doubling back through both)
+                        pts.set(pts.size() - 1, new float[]{tx, ty});
+                        pts.add(new float[]{mx, my});
+                        roads.nx[to] = mx * 16;
+                        roads.ny[to] = my * 16;
+                        roads.elen[head] *= 0.55f;
+                    } else end = nx2; // it comes in from the side or from ahead: it meets that lane past its start, as a T
+                }
+                List<Integer> laid = layRoad(roads, pts, from, end, RoadGraph.STREET, LANE_HALF, 80, laneAt, (short) -3);
+                if (head != null && end != to) headEdge.put(to, head); // (that lane's dead end is still one)
+                if (laid.size() >= 2 && laid.get(0) == from) headEdge.put(from, roads.addEdge(from, laid.get(1), RoadGraph.STREET, LANE_HALF));
             }
         laneMode = false;
     }

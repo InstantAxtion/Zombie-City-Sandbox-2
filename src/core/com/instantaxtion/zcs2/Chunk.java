@@ -45,6 +45,11 @@ public final class Chunk {
      * so bres summed plus this is exactly Nation.residents of the sector.
      */
     public int elsewhere;
+    /**
+     * Farm tracks, for drawing only: each a curve as {n, x0, y0, ... x(n-1), y(n-1)} in chunk tiles (the tiles under
+     * them stay the ground they cross, with gaps cut in hedges). Null with none.
+     */
+    public float[] tracks;
     /** The overlay version applied (ChunkCache), -1 for a chunk as generated. */
     public int overlayVersion = -1;
 
@@ -154,6 +159,7 @@ public final class Chunk {
             h = (h ^ bkind[i] ^ bfloors[i] << 8 ^ doorX[i] << 16 ^ (long) doorY[i] << 24) * 1099511628211L;
             h = (h ^ bres[i] ^ (long) broof[i] << 32) * 1099511628211L;
         }
+        if (tracks != null) for (float v : tracks) h = (h ^ Float.floatToIntBits(v)) * 1099511628211L;
         h = (h ^ settlement ^ (long) district << 20 ^ (long) density << 28 ^ (long) elsewhere << 36) * 1099511628211L;
         return h;
     }
