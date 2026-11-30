@@ -19,8 +19,8 @@ import java.util.List;
 public final class Battles extends Module {
     public static final int CONTACT = 0, FIREFIGHT = 1, CRISIS = 2, RELIEF = 3, ROUT = 4;
     public static final String[] PHASES = {"Contact", "Firefight", "Crisis", "Reinforced", "Routed"};
-    public static final int OPEN = 0, HELD = 1, LOST = 2;
-    public static final String[] RESULTS = {"ongoing", "held", "lost"};
+    public static final int OPEN = 0, HELD = 1, LOST = 2, BROKEN_OFF = 3;
+    public static final String[] RESULTS = {"ongoing", "held", "lost", "broken off"};
 
     public static final class Battle {
         public int id, phase, result, settlement = -1;
@@ -30,6 +30,8 @@ public final class Battles extends Module {
         /** Stages fallen back, waves the dead came on in, counter-attacks. */
         public int fallbacks, waves, counters;
         public boolean policeOnly;
+        /** It broke (routed) at some point; and came back from a crisis or a rout with reinforcements. */
+        public boolean routed, comeback;
 
         public float length() {
             return last - start;
@@ -53,7 +55,12 @@ public final class Battles extends Module {
     }
     private final boolean[] sandbagged = new boolean[4096];
 
-    static final float JOIN = 2500, END_AFTER = 30, MIN_Z = 20;
+    static final float JOIN_DEF = 1200, END_AFTER = 30, MIN_Z = 20;
+
+    /** How close two places in contact must be to be one battle (px). */
+    float join() {
+        return w.rule("battleJoin", JOIN_DEF);
+    }
 
     public Battles(World w) {
         super(w);
@@ -117,7 +124,7 @@ public final class Battles extends Module {
         for (int k = 0; k < live.size(); k++) {
             Battle b = live.get(k);
             float dx = b.x - x, dy = b.y - y;
-            if (dx * dx + dy * dy < JOIN * JOIN) return b;
+            if (dx * dx + dy * dy < join() * join()) return b;
         }
         return null;
     }
@@ -197,12 +204,18 @@ public final class Battles extends Module {
             b.peakZ = Math.max(b.peakZ, b.z);
             b.peakArmed = Math.max(b.peakArmed, b.armed);
             if (w.time - b.last > END_AFTER || b.armed <= 0 && w.time - b.last > 10) {
-                b.result = b.z < MIN_Z ? HELD : LOST;
+                // held: the dead there are gone; lost: the line broke, or fell back and never came back, or was bled
+                // white; broken off: the defenders were sent elsewhere with the fight undecided
+                // (the dead there gone, or thinned to a remnant of what came on: held)
+                boolean broke = b.routed && !b.comeback || b.fallbacks > 1 && !b.comeback;
+                if (!broke && (b.z < MIN_Z || b.z < b.peakZ * 0.15f)) b.result = HELD;
+                else if (broke || b.armed < b.peakArmed * 0.4f) b.result = LOST;
+                else b.result = BROKEN_OFF;
                 live.remove(k);
                 done.add(b);
                 if (done.size() > 64) done.remove(0);
                 if (b.length() > 60)
-                    radio("battleEnd:" + key(b), (b.result == HELD ? "The line held" : "The line was lost") + near(b) + " after " + News.num((int) (b.length() / 60)) + " hours of fighting", b.x, b.y, b.result == HELD ? News.COMMAND : News.LOSS, 720);
+                    radio("battleEnd:" + key(b), (b.result == HELD ? "The line held" : b.result == LOST ? "The line was lost" : "The fighting died down") + near(b) + " after " + News.num((int) (b.length() / 60)) + " hours of fighting", b.x, b.y, b.result == HELD ? News.COMMAND : News.LOSS, 720);
                 continue;
             }
             phase(b, on);
@@ -229,7 +242,7 @@ public final class Battles extends Module {
                 if (b.armed > b.crisisArmed * 1.3f + 10) {
                     b.phase = RELIEF;
                     b.counters++;
-                } else if (b.armed < b.peakArmed * 0.25f) b.phase = ROUT;
+                } else if (b.armed < b.peakArmed * 0.2f && b.z > b.armed * 15) b.phase = ROUT;
                 else if (b.z < b.armed * 3 && ammoShare(b) > 0.4f) b.phase = FIREFIGHT;
                 else if (on && t > 30) fallBack(b);
                 break;
@@ -242,6 +255,8 @@ public final class Battles extends Module {
         }
         if (b.phase == was) return;
         b.phaseT = (float) w.time;
+        if (b.phase == ROUT) b.routed = true;
+        if (b.phase == RELIEF) b.comeback = true;
         String where = near(b);
         switch (b.phase) {
             case FIREFIGHT:
@@ -251,6 +266,7 @@ public final class Battles extends Module {
                 radio("crisis:" + key(b), (ammoShare(b) < 0.25f ? "Running low on ammunition" : "The line is thinning") + where, b.x, b.y, News.LOSS, 720);
                 // the police call for the Guard and the army; the army for more of itself
                 if (on && b.settlement >= 0) w.mil.requestArmy(b.settlement, b.z);
+                if (on) reinforce(b);
                 break;
             case RELIEF:
                 radio("relief:" + key(b), "Reinforcements arrive" + where + " — counter-attacking", b.x, b.y, News.COMMAND, 720);
@@ -261,12 +277,30 @@ public final class Battles extends Module {
         }
     }
 
+    /** A line in crisis: the general sends the nearest formation not already fighting to its aid. */
+    private void reinforce(Battle b) {
+        Forces.Formation best = null;
+        float bd = w.rule("reinforceReach", 14000);
+        bd *= bd;
+        for (Forces.Formation f : w.forces.formations) {
+            if (!f.alive || f.state == Forces.BROKEN || Forces.travelling(f) || !w.forces.aiMay(f)) continue;
+            if (at(f.hq.x, f.hq.y) != null || f.strength() < 50) continue;
+            float dx = f.hq.x - b.x, dy = f.hq.y - b.y, d = dx * dx + dy * dy;
+            if (d < bd) {
+                bd = d;
+                best = f;
+            }
+        }
+        if (best != null && w.forces.order(best, b.x, b.y))
+            radio("reinf:" + key(b), best.name + " ordered to reinforce the line" + near(b), best.hq.x, best.hq.y, News.COMMAND, 720);
+    }
+
     /** Formations in a battle in crisis give ground a stage: a kilometre or so back towards help, digging in again there. */
     private void fallBack(Battle b) {
         for (Forces.Formation f : w.forces.formations) {
             if (!f.alive || Forces.travelling(f) || !w.forces.aiMay(f)) continue;
             float dx = f.hq.x - b.x, dy = f.hq.y - b.y;
-            if (dx * dx + dy * dy > JOIN * JOIN) continue;
+            if (dx * dx + dy * dy > join() * join()) continue;
             if (w.time - fellBackT[f.hq.id] < 120) continue;
             float d = (float) Math.sqrt(dx * dx + dy * dy);
             float ux = d > 1 ? dx / d : 0, uy = d > 1 ? dy / d : 1;
@@ -280,12 +314,49 @@ public final class Battles extends Module {
             }
             float back = w.rule("fallBack", 1200);
             fellBackT[f.hq.id] = (float) w.time;
-            if (w.forces.order(f, f.hq.x + ux * back, f.hq.y + uy * back)) {
+            float[] line = lineBehind(f.hq.x, f.hq.y, ux, uy, back);
+            if (w.forces.order(f, line[0], line[1])) {
                 dig[f.hq.id] = 0.2f;
                 b.fallbacks++;
-                radio("fb:" + f.id, f.name + " falls back to a second line" + near(b), f.hq.x, f.hq.y, News.COMMAND, 720);
+                String what = line[2] == 1 ? " to hold the bridge" : line[2] == 2 ? " to the edge of town" : line[2] == 3 ? " behind the river" : " to a second line";
+                radio("fb:" + f.id, f.name + " falls back" + what + near(b), f.hq.x, f.hq.y, News.COMMAND, 720);
             }
         }
+    }
+
+    /**
+     * Where a line falling back from (x, y) along (ux, uy) should stand: the nearest bridge behind it (the river in
+     * front), else water crossed on the way back (the far bank), else the edge of the town it's in, else simply back
+     * dist px. {x, y, kind}: 1 a bridge, 2 a town's edge, 3 a river bank, 0 open ground.
+     */
+    public float[] lineBehind(float x, float y, float ux, float uy, float dist) {
+        RoadGraph g = w.r.roads;
+        float reach = dist * 2.5f, best = Float.MAX_VALUE;
+        float[] out = null;
+        for (int e = 0; e < g.edgeCount; e++) {
+            if (!g.ebridge[e] || !g.ealive[e]) continue;
+            float mx = (g.nx[g.ea[e]] + g.nx[g.eb[e]]) / 2, my = (g.ny[g.ea[e]] + g.ny[g.eb[e]]) / 2;
+            float dx = mx - x, dy = my - y, along = dx * ux + dy * uy;
+            if (along < dist * 0.3f || along > reach || Math.abs(dx * uy - dy * ux) > dist) continue;
+            float d = dx * dx + dy * dy;
+            if (d < best) {
+                best = d;
+                // (on the far side of the bridge, the river between them and the dead)
+                out = new float[]{mx + ux * 90, my + uy * 90, 1};
+            }
+        }
+        if (out != null && w.r.walkablePx(out[0], out[1])) return out;
+        int st0 = w.sec.settlement[w.r.sectorOfPx(x, y)];
+        boolean wet = false;
+        for (float d = 100; d <= reach; d += 100) {
+            float px = x + ux * d, py = y + uy * d;
+            if (px < 0 || py < 0 || px >= w.r.px() || py >= w.r.px()) break;
+            if (Tile.water(w.r.tileAtPx(px, py))) wet = true;
+            else if (wet && w.r.walkablePx(px, py)) return new float[]{px + ux * 60, py + uy * 60, 3};
+            if (!wet && st0 >= 0 && d >= dist * 0.5f && w.sec.settlement[w.r.sectorOfPx(px, py)] != st0 && w.r.walkablePx(px, py))
+                return new float[]{px, py, 2};
+        }
+        return new float[]{x + ux * dist, y + uy * dist, 0};
     }
 
     /** Digging in: the longer a unit holds in contact, the better its cover; sandbags go up where anyone is looking. */
@@ -362,7 +433,7 @@ public final class Battles extends Module {
         for (Region.Facility f : w.r.facilities) {
             if (f.pool == null) continue;
             float dx = f.x - b.x, dy = f.y - b.y;
-            if (dx * dx + dy * dy > JOIN * JOIN) continue;
+            if (dx * dx + dy * dy > join() * join()) continue;
             Forces.Formation fm = f.kind == Region.F_HQ ? w.forces.formationOf(f) : null;
             float full = fm != null ? Math.max(4000, fm.start * 60f) : 3000;
             have += Math.min(full, f.ammo);

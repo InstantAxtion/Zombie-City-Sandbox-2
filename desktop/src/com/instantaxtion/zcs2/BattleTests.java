@@ -124,5 +124,40 @@ final class BattleTests {
                 check(ms < 50, "a fast-forward step takes " + ms + " ms");
             }
         });
+        Tests.add("battle: a falling line picks a bridge, a river or the town's edge", new Tests.T() {
+            public void run() {
+                World w = ArsenalTests.world(47);
+                RoadGraph g = w.r.roads;
+                int e = -1;
+                for (int k = 0; k < g.edgeCount && e < 0; k++) if (g.ebridge[k] && g.ealive[k]) e = k;
+                check(e >= 0, "the map has a bridge");
+                float mx = (g.nx[g.ea[e]] + g.nx[g.eb[e]]) / 2, my = (g.ny[g.ea[e]] + g.ny[g.eb[e]]) / 2;
+                float dx = g.nx[g.eb[e]] - g.nx[g.ea[e]], dy = g.ny[g.eb[e]] - g.ny[g.ea[e]], l = (float) Math.hypot(dx, dy);
+                dx /= l;
+                dy /= l;
+                // standing 600 px short of the bridge, falling back towards it
+                float[] p = w.battles.lineBehind(mx - dx * 600, my - dy * 600, dx, dy, 1200);
+                check(p[2] == 1 || p[2] == 3, "the line goes to the bridge or the far bank: kind " + p[2]);
+                float[] open = w.battles.lineBehind(mx - dx * 600, my - dy * 600, -dx, -dy, 1200);
+                check(open[2] != 1, "not to a bridge behind the dead");
+            }
+        });
+        Tests.add("battle: ammunition goes up to the front by truck", new Tests.T() {
+            public void run() {
+                World w = ArsenalTests.world(53);
+                Region.Facility depot = null, police = null;
+                for (Region.Facility f : w.r.facilities) {
+                    if (depot == null && (f.kind == Region.F_BASE || f.kind == Region.F_ARMORY)) depot = f;
+                    if (police == null && f.kind == Region.F_POLICE) police = f;
+                }
+                check(depot != null && police != null, "a depot and a station");
+                depot.ammo = 50000;
+                float before = depot.ammo;
+                boolean sent = w.logistics.ammoRun(depot, police, 6000);
+                check(sent, "a convoy set off");
+                check(!w.logistics.ammoRun(depot, police, 6000), "one at a time");
+                check(depot.ammo < before, "the load left the depot");
+            }
+        });
     }
 }

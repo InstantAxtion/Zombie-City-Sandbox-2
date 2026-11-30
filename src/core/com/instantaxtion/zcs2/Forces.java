@@ -536,6 +536,13 @@ public final class Forces extends Module {
         }
         if (best == null) return;
         float rate = 150;
+        if (w.battles.on() && w.rule("ammoTrucks", 1) > 0) {
+            // (the battle arc: a convoy of ammunition trucks drives up from the depot, a load at a time; whatever the
+            // dead on the road leave of it arrives)
+            float load = Math.min(best.ammo - 1000, want - f.hq.ammo);
+            if (load > 500) w.logistics.ammoRun(best, f.hq, load);
+            return;
+        }
         if (w.battles.on()) {
             // (the battle arc: ammunition comes up by truck, a load at a time, and hardly at all to a unit the dead
             // have all but surrounded: isolated units run dry)
@@ -661,7 +668,7 @@ public final class Forces extends Module {
         float rounds = w.rule("roundsPerKill", 4), findHalf = w.rule("findHalf", 0);
         Sectors sec = w.sec;
         boolean arc = w.battles.on();
-        float frontage = w.rule("frontage", 3), frontBase = w.rule("frontBase", 12), arcKill = w.rule("arcKill", 1f);
+        float frontage = w.rule("frontage", 3), frontBase = w.rule("frontBase", 12), arcKill = w.rule("arcKill", 1.1f);
         for (Region.Facility f : w.r.facilities) {
             if (f.pool == null || !w.strat.online(f.id)) continue;
             boolean hq = f.kind == Region.F_HQ;
@@ -747,9 +754,11 @@ public final class Forces extends Module {
      * The battle arc: the weight of the dead against a line. Far outnumbered, it is pressed hard (up to three times
      * the losses); holding its own, as ever.
      */
+    static float PRESS_AT = 6, PRESS_MAX = 3, PRESS_SLOPE = 12;
+
     static float pressure(int z, int armed) {
         float ratio = z / (armed + 1f);
-        return ratio <= 8 ? 1 : Math.min(3, 1 + (ratio - 8) / 16);
+        return ratio <= PRESS_AT ? 1 : Math.min(PRESS_MAX, 1 + (ratio - PRESS_AT) / PRESS_SLOPE);
     }
 
     private void loseOne(Region.Facility f, int faction, int sector) {

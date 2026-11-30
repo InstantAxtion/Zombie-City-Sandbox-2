@@ -305,6 +305,18 @@ public final class Logistics extends Module {
             w.news.radio(MODES[mode] + " with " + goodsName(c) + " heading for " + dst.name, c.x, c.y, News.UNIT);
     }
 
+    /**
+     * The battle arc: an ammunition run by truck from a depot to a formation at the front (Forces.resupply), seen on
+     * the roads and eaten into by the dead it drives through. False if one is already on its way or no road goes.
+     */
+    public boolean ammoRun(Region.Facility src, Region.Facility dst, float amount) {
+        grow();
+        if ((onWay[dst.id] & G_AMMO) != 0 || amount <= 0) return false;
+        int before = convoys.size();
+        send(src.id, dst, G_AMMO, amount, TRUCK);
+        return convoys.size() > before;
+    }
+
     private int nearestEntry(float x, float y) {
         int best = -1;
         float bd = Float.MAX_VALUE;
