@@ -109,7 +109,7 @@ public final class Battles extends Module {
         if (!on()) return 3;
         if (!begun()) return 1;
         float t = (float) w.time - firstT;
-        return t >= w.rule("armyDelay", 480) ? 3 : t >= w.rule("guardDelay", 180) ? 2 : 1;
+        return t >= w.rule("armyDelay", 360) ? 3 : t >= w.rule("guardDelay", 120) ? 2 : 1;
     }
 
     /** The live battle round (x, y), or null. */
@@ -132,7 +132,7 @@ public final class Battles extends Module {
         if (b == null || b.phase == ROUT || b.armed <= 0) return h.count;
         b.waves++;
         if (b.waves == 1 || b.waves % 4 == 0)
-            radio("wave:" + b.id, "The dead surge at the line" + near(b) + " — about " + News.num(h.count) + " more massing behind", b.x, b.y, News.LOSS, 300);
+            radio("wave:" + key(b), "The dead surge at the line" + near(b) + " — about " + News.num(h.count) + " more massing behind", b.x, b.y, News.LOSS, 720);
         return Math.max((int) w.rule("waveMin", 600) / 3, h.count / 3);
     }
 
@@ -184,7 +184,7 @@ public final class Battles extends Module {
                 b.policeOnly = true;
                 b.settlement = sec.settlement[w.r.sectorOfPx(f.x, f.y)];
                 live.add(b);
-                radio("battle:" + b.id, (faction == Ents.COP ? "Police" : fm != null ? fm.name : "Soldiers") + " in contact" + near(b), b.x, b.y, News.COMMAND, 600);
+                radio("battle:" + key(b), (faction == Ents.COP ? "Police" : fm != null ? fm.name : "Soldiers") + " in contact" + near(b), b.x, b.y, News.COMMAND, 1440);
             }
             b.last = (float) w.time;
             b.armed += armed;
@@ -201,8 +201,8 @@ public final class Battles extends Module {
                 live.remove(k);
                 done.add(b);
                 if (done.size() > 64) done.remove(0);
-                if (b.length() > 30)
-                    radio("battleEnd:" + b.id, (b.result == HELD ? "The line held" : "The line was lost") + near(b) + " after " + News.num((int) (b.length() / 60)) + " hours of fighting", b.x, b.y, b.result == HELD ? News.COMMAND : News.LOSS, 600);
+                if (b.length() > 60)
+                    radio("battleEnd:" + key(b), (b.result == HELD ? "The line held" : "The line was lost") + near(b) + " after " + News.num((int) (b.length() / 60)) + " hours of fighting", b.x, b.y, b.result == HELD ? News.COMMAND : News.LOSS, 720);
                 continue;
             }
             phase(b, on);
@@ -245,18 +245,18 @@ public final class Battles extends Module {
         String where = near(b);
         switch (b.phase) {
             case FIREFIGHT:
-                if (was == CONTACT) radio("ff:" + b.id, "Heavy fighting" + where, b.x, b.y, News.COMMAND, 600);
+                if (was == CONTACT) radio("ff:" + key(b), "Heavy fighting" + where, b.x, b.y, News.COMMAND, 720);
                 break;
             case CRISIS:
-                radio("crisis:" + b.id, (ammoShare(b) < 0.25f ? "Running low on ammunition" : "The line is thinning") + where, b.x, b.y, News.LOSS, 300);
+                radio("crisis:" + key(b), (ammoShare(b) < 0.25f ? "Running low on ammunition" : "The line is thinning") + where, b.x, b.y, News.LOSS, 720);
                 // the police call for the Guard and the army; the army for more of itself
                 if (on && b.settlement >= 0) w.mil.requestArmy(b.settlement, b.z);
                 break;
             case RELIEF:
-                radio("relief:" + b.id, "Reinforcements arrive" + where + " — counter-attacking", b.x, b.y, News.COMMAND, 300);
+                radio("relief:" + key(b), "Reinforcements arrive" + where + " — counter-attacking", b.x, b.y, News.COMMAND, 720);
                 break;
             case ROUT:
-                radio("rout:" + b.id, "The line breaks" + where + ", survivors falling back", b.x, b.y, News.LOSS, 300);
+                radio("rout:" + key(b), "The line breaks" + where + ", survivors falling back", b.x, b.y, News.LOSS, 720);
                 break;
         }
     }
@@ -283,7 +283,7 @@ public final class Battles extends Module {
             if (w.forces.order(f, f.hq.x + ux * back, f.hq.y + uy * back)) {
                 dig[f.hq.id] = 0.2f;
                 b.fallbacks++;
-                radio("fb:" + f.id, f.name + " falls back to a second line" + near(b), f.hq.x, f.hq.y, News.COMMAND, 300);
+                radio("fb:" + f.id, f.name + " falls back to a second line" + near(b), f.hq.x, f.hq.y, News.COMMAND, 720);
             }
         }
     }
@@ -313,9 +313,15 @@ public final class Battles extends Module {
             dx /= d;
             dy /= d;
             float cx = f.x + dx * 60, cy = f.y + dy * 60;
-            for (int k = -3; k <= 3; k++) w.defs.place(Defences.SANDBAGS, cx - dy * k * 22, cy + dx * k * 22, dx, dy);
-            w.defs.place(Defences.WIRE, cx + dx * 40, cy + dy * 40, dx, dy);
+            // (off the roads: the buses, ambulances and their own trucks still come through)
+            for (int k = -3; k <= 3; k++) cover(Defences.SANDBAGS, cx - dy * k * 22, cy + dx * k * 22, dx, dy);
+            cover(Defences.WIRE, cx + dx * 40, cy + dy * 40, dx, dy);
         }
+    }
+
+    private void cover(int kind, float x, float y, float fx, float fy) {
+        if (Tile.roadish(w.r.tileAtPx(x, y))) return;
+        w.defs.place(kind, x, y, fx, fy);
     }
 
     // ------------------------------------------------------------------ counting
@@ -369,6 +375,11 @@ public final class Battles extends Module {
         if (on()) w.news.radio(key, text, x, y, kind, within);
     }
 
+    /** News about a battle is keyed by its town (a new battle in the same streets isn't news twice). */
+    private static String key(Battle b) {
+        return b.settlement >= 0 ? "s" + b.settlement : "b" + b.id;
+    }
+
     private String near(Battle b) {
         if (b.settlement >= 0 && b.settlement < w.r.settlements.size()) return " at " + w.r.settlements.get(b.settlement).name;
         return " in open country";
@@ -420,6 +431,22 @@ public final class Battles extends Module {
             o.writeInt(b.waves);
             o.writeInt(b.counters);
             o.writeBoolean(b.policeOnly);
+            o.writeInt(b.z);
+            o.writeInt(b.armed);
+        }
+        // (a horde gathering for its next wave waits: Strategic's save doesn't keep that)
+        int waiting = 0;
+        for (Strategic.Horde h : w.strat.hordes) if (h.waitT > 0) waiting++;
+        o.writeInt(waiting);
+        for (Strategic.Horde h : w.strat.hordes)
+            if (h.waitT > 0) {
+                o.writeInt(h.id);
+                o.writeFloat(h.waitT);
+            }
+        for (int k = 0; k < sandbagged.length; k += 8) {
+            int v = 0;
+            for (int j = 0; j < 8; j++) if (sandbagged[k + j]) v |= 1 << j;
+            o.writeByte(v);
         }
     }
 
@@ -455,7 +482,19 @@ public final class Battles extends Module {
             b.waves = in.readInt();
             b.counters = in.readInt();
             b.policeOnly = in.readBoolean();
+            b.z = in.readInt();
+            b.armed = in.readInt();
             live.add(b);
+        }
+        int waiting = in.readInt();
+        for (int k = 0; k < waiting; k++) {
+            int id = in.readInt();
+            float t = in.readFloat();
+            for (Strategic.Horde h : w.strat.hordes) if (h.id == id) h.waitT = t;
+        }
+        for (int k = 0; k < sandbagged.length; k += 8) {
+            int v = in.readByte();
+            for (int j = 0; j < 8; j++) sandbagged[k + j] = (v & (1 << j)) != 0;
         }
     }
 }

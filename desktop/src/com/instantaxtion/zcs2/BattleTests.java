@@ -45,9 +45,9 @@ final class BattleTests {
                 check(!b.begun() && b.stage() == 1, "no fighting yet: police only");
                 b.firstT = (float) w.time;
                 check(b.stage() == 1, "first contact: the police");
-                b.firstT = (float) w.time - w.rule("guardDelay", 180) - 1;
+                b.firstT = (float) w.time - w.rule("guardDelay", 120) - 1;
                 check(b.stage() == 2, "then the National Guard: " + b.stage() + " t=" + w.time + " first=" + b.firstT + " on=" + b.on());
-                b.firstT = (float) w.time - w.rule("armyDelay", 480) - 1;
+                b.firstT = (float) w.time - w.rule("armyDelay", 360) - 1;
                 check(b.stage() == 3, "then the army");
                 Tests.content().setRule("battleArc", 0);
                 b.firstT = (float) w.time;

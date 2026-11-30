@@ -539,7 +539,7 @@ public final class Forces extends Module {
         if (w.battles.on()) {
             // (the battle arc: ammunition comes up by truck, a load at a time, and hardly at all to a unit the dead
             // have all but surrounded: isolated units run dry)
-            rate = w.rule("truckRate", 45);
+            rate = w.rule("truckRate", 80);
             int s = w.r.sectorOfPx(f.hq.x, f.hq.y);
             if (w.sec.zIn[s] > armedAt(f.hq, f.faction) * 4 + 50) rate *= 0.25f;
         }
@@ -661,7 +661,7 @@ public final class Forces extends Module {
         float rounds = w.rule("roundsPerKill", 4), findHalf = w.rule("findHalf", 0);
         Sectors sec = w.sec;
         boolean arc = w.battles.on();
-        float frontage = w.rule("frontage", 3), frontBase = w.rule("frontBase", 12), arcKill = w.rule("arcKill", 0.7f);
+        float frontage = w.rule("frontage", 3), frontBase = w.rule("frontBase", 12), arcKill = w.rule("arcKill", 1f);
         for (Region.Facility f : w.r.facilities) {
             if (f.pool == null || !w.strat.online(f.id)) continue;
             boolean hq = f.kind == Region.F_HQ;
