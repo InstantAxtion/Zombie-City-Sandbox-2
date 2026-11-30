@@ -1052,7 +1052,7 @@ final class Play {
             float tx = pad + 50 * d, room = w - 50 * d - 112 * d;
             ui.box(tx, tx + room);
             ui.textFit(Rules.AB_NAME[a], tx, cy - 2 * d, room, 14, open ? Ui.TEXT : Ui.FAINT, Gfx.ALIGN_LEFT, true);
-            String sub = open ? Rules.AB_SP[a] + " SP a level: " + Rules.AB_TEXT[a] : "Clear " + Progress.ABILITY_AT[a] + " stages";
+            String sub = open ? Rules.AB_SP[a] + " SP a level: " + Rules.AB_TEXT[a] : "Clear " + Progress.ABILITY_AT[a] + (Progress.ABILITY_AT[a] == 1 ? " stage" : " stages");
             ui.textFit(sub, tx, cy + 13 * d * ts, room, Ui.T_TINY, open ? Ui.MUTED : Ui.LOCKED, Gfx.ALIGN_LEFT, false);
             ui.unbox();
             if (open) {

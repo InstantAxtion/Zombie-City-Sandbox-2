@@ -139,6 +139,7 @@ final class Driver {
 
     void shot(File dir, String name) throws java.io.IOException {
         game.skipAnimations();
+        game.clearToast();
         shotNow(dir, name);
     }
 

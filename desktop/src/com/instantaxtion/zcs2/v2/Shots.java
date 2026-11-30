@@ -97,14 +97,14 @@ public final class Shots {
         f.shot(dir, "20-free-play");
         f.mustTap(Game.A_PICK, 0);
         World pw = f.game.pickWorld;
-        f.tapAt(pw.sx(-71.97f), pw.sy(41.35f));
+        f.tapAt(pw.sx(4.83f), pw.sy(45.76f));
         f.shot(dir, "21-pick-place");
         f.tapAt(pw.sx(-1.5f), pw.sy(52.5f));
         f.shot(dir, "22-pick-uk");
-        f.game.back();
-        f.settle();
-        f.game.back();
-        f.settle();
+        for (int k = 0; k < 5 && f.game.screen != Game.S_MENU; k++) {
+            f.game.back();
+            f.settle();
+        }
         f.mustTap(Game.A_UNLOCKS, 0);
         f.shot(dir, "23-unlocks");
         f.game.back();

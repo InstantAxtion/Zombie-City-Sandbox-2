@@ -500,7 +500,7 @@ final class World {
             // bring it into view above the card
             Pin p = pins.get(i);
             float y = sy(p.lat), x = sx(p.lon);
-            float top = padTop + 40, bottom = vh * 0.45f;
+            float top = padTop + 60, bottom = Math.max(top + 10, vh - padBottom - 50);
             if (y < top || y > bottom || x < 30 || x > vw - 30) {
                 velX = (vw / 2f - x) * 4.2f;
                 velY = ((top + bottom) / 2 - y) * 4.2f;

@@ -296,6 +296,11 @@ public final class Game {
         toastT = 2.6f;
     }
 
+    /** Takes any toast off the screen (screenshots). */
+    void clearToast() {
+        toast = null;
+    }
+
     /** The toast on screen (tests). */
     String toastText() {
         return toast;
@@ -1518,6 +1523,7 @@ public final class Game {
                     break;
                 }
                 if (world != null) {
+                    world.padBottom = pinCardHeight();
                     world.select(world.sel == arg ? -1 : arg, time);
                     pinAt = time;
                 }
