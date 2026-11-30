@@ -2,7 +2,7 @@ package com.instantaxtion.zcs2;
 
 /** Help and patch notes (kept short). */
 final class Texts {
-    static final String VERSION = "1.8";
+    static final String VERSION = "1.9";
 
     static final String[] HELP = {
             "THE IDEA",
@@ -63,9 +63,11 @@ final class Texts {
     };
 
     static final String[] NOTES = {
-            "1.9",
-            "- New map style in Settings: Clean, a flat, simple look that is easy to read and faster on phones.",
-            "- Play on real places: Whitby, Kinsale and Lindau from OpenStreetMap, or import your own map file.",
+            "1.9  Plan ahead",
+            "- Planning phase: place police, army, roadblocks and quarantines on a budget, pick patient zero, then start.",
+            "- 12 Containment missions with a budget, a goal, a clock, a score and up to three stars.",
+            "- Clean map style in Settings: flat, easy to read, faster on phones.",
+            "- Real places: Whitby, Kinsale and Lindau from OpenStreetMap, or import your own map.",
             "",
             "1.8  Better to watch",
             "- More detail close up: varied clothes, wounded lying in blood, soldiers kneeling, police in vests.",

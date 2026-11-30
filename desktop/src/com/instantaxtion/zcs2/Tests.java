@@ -4589,6 +4589,7 @@ public final class Tests {
         LifeTests.define();
         BaseTests.define();
         OpsTests.define();
+        ContainTests.define();
         UiTests.define();
         ScrollTests.define();
         GuideTests.define();

@@ -25,6 +25,9 @@ public final class Game {
     final BaseScreens baseUi = new BaseScreens(this);
     /** Scenarios, challenges, medals and records, side missions (Ops). */
     final OpsScreens opsUi = new OpsScreens(this);
+    final PlanScreens planUi = new PlanScreens(this);
+    /** The New Game screen's choice: start any game with a planning phase (Plan). */
+    boolean ngPlan;
     /** What's heard (and the captions, vibration and screen shake that go with it): reads the world, never changes it. */
     final AudioDirector audio;
     Content content;
@@ -1039,8 +1042,10 @@ public final class Game {
         ui.button("tut:start", bx + half + gap, y, half, smallH, tut.menuLabel(), false, 14);
         y += smallH + gap;
         // hand-made scenarios with a goal and stars, and the personal records (Ops)
-        ui.button("ops:menu", bx, y, half, smallH, "Scenarios ▾", false, 14);
-        ui.button("ops:records", bx + half + gap, y, half, smallH, "Records", false, 14);
+        float third = (bw - gap * 2) / 3;
+        ui.button("ops:menu", bx, y, third, smallH, firstFit(g, third, 13, "Scenarios ▾", "Ops ▾"), false, 13);
+        ui.button("ct:menu", bx + third + gap, y, third, smallH, firstFit(g, third, 13, "Containment ▾", "Contain ▾"), false, 13);
+        ui.button("ops:records", bx + (third + gap) * 2, y, third, smallH, "Records", false, 13);
         y += smallH + gap;
         String[][] small = {{"load", "Load"}, {"replays", "Replays"}, {"settings", "Settings"}, {"help", "Help"}, {"notes", "What's new"}, {"quit", "Quit"}};
         for (int k = 0; k < small.length; k++)
@@ -1429,6 +1434,10 @@ public final class Game {
                 ui.button("editor", x, y, colW, ui.dp(40), "Make your own scenario", false, 13);
                 y += ui.dp(48);
                 ui.button("ops:mods", x, y, colW, ui.dp(40), opsUi.modsLabel(), opsUi.mods != 0, 13);
+                y += ui.dp(48);
+                ui.button("ngplan", x, y, colW, ui.dp(40), ngPlan ? "Planning phase: on" : "Planning phase: off", ngPlan, 13);
+                y += ui.dp(44);
+                y += ui.wrap("Plan first: place forces with a budget, then pick where patient zero starts.", x, y + ui.dp(12), colW, ui.dp(Ui.M), Ui.DIM, 3);
                 break;
             }
             default: {
@@ -1739,16 +1748,25 @@ public final class Game {
 
     /** Starts a game of this scenario played as this role, on the map chosen on the Custom game screen. */
     void startWith(final Content.Scenario sc, final int role) {
-        final int size = ngMapSize(), preset = ngPreset;
-        final long seed = ngSeed;
+        startWith(sc, role, ngMapSize(), ngPreset, ngSeed, true);
+    }
+
+    /** A containment mission: its own map (preset, size and seed), and its plan first (Setup starts it). */
+    void startMission(Ops.Def d) {
+        Content.Scenario sc = content.scenario(d.id);
+        if (sc != null) startWith(sc, Setup.defaultRole(sc), d.size, d.preset, d.seed, false);
+    }
+
+    private void startWith(final Content.Scenario sc, final int role, final int size, final int preset, final long seed, boolean menuMap) {
         final long k = key();
         // the preview already built this map (or is building it): use it rather than building it again
         final Thread pt = previewThread;
-        final boolean usePreview = previewKey == k || (previewBusy && pt != null);
+        final boolean usePreview = menuMap && (previewKey == k || (previewBusy && pt != null));
         closeWorld();
         loadingFrom = S_NEW;
         screen = S_LOADING;
-        loadingText = "Building " + ngSizeName().toLowerCase() + " (" + ngTypeName().toLowerCase() + ")...";
+        loadingText = menuMap ? "Building " + ngSizeName().toLowerCase() + " (" + ngTypeName().toLowerCase() + ")..."
+                : "Building the mission's map (" + Data.presetName(preset).toLowerCase() + ")...";
         loaded = null;
         loadError = null;
         final int gen = ++loadGen;
@@ -1772,6 +1790,9 @@ public final class Game {
                     // stakes: what decisions cost and lead to (a recorded input, so a replay plays with them too)
                     if (ngStakes() > 0 && (sc == null || !"base".equals(sc.mode) && !Ops.isOps(sc))) Actions.stakes(nw, ngStakes() - 1); // (a base has its own difficulty)
                     opsUi.atStart(nw, sc); // challenge modifiers and side missions, as recorded inputs
+                    // a planning phase for any game (a containment mission has its own already: Setup)
+                    if (ngPlan && !nw.plan.enabled && (sc == null || !"base".equals(sc.mode)))
+                        Actions.planBegin(nw, 60, Plan.Z_PLAYER, -1, Setup.outbreakX, Setup.outbreakY, 0);
                     loadingText = "Putting everyone in place...";
                     startX = Setup.originX;
                     startY = Setup.originY;
@@ -2248,6 +2269,7 @@ public final class Game {
             int steps = 0;
             double simulated = 0;
             stepping = true;
+            if (w.plan.active) acc = 0; // (planning: no time passes until Start outbreak)
             while (acc >= stepDt) {
                 if (replay != null) {
                     if (replay.done()) break;
@@ -2329,6 +2351,7 @@ public final class Game {
             ui.button("showui", W - ui.dp(52), ui.dp(10), ui.dp(44), ui.dp(34), "UI", false, 12);
         }
         if (!hideUi) stakesOverlay(g);
+        if (!hideUi && planUi.on()) planUi.draw(g);
         if (w.ended && screen == S_PLAY && !hideUi) endPanel(g);
     }
 
@@ -2480,6 +2503,7 @@ public final class Game {
         y = alertBanner(g, y);
         if (baseUi.on() && !w.ended) y = baseUi.hud(g, y);
         opsUi.drain();
+        planUi.drain();
         if (opsUi.on() && !w.ended) y = opsUi.hud(g, y);
         // the map's key, under the bar on the left; the minimap on the right
         float ky = y + m;
@@ -6818,8 +6842,12 @@ public final class Game {
             tut.onButton(id);
             return;
         }
-        if (id.startsWith("ops:")) {
+        if (id.startsWith("ops:") || id.startsWith("ct:")) {
             opsUi.onButton(id);
+            return;
+        }
+        if (id.startsWith("pl:")) {
+            planUi.onButton(id);
             return;
         }
         if (id.startsWith("dec:")) {
@@ -6833,6 +6861,7 @@ public final class Game {
         }
         switch (id) {
             case "new": screen = S_NEW; ngStep = 0; resetScroll(); return;
+            case "ngplan": ngPlan = !ngPlan; return;
             case "play":
                 // quick start: the first sandbox, its own role, the map chosen last (or the default)
                 ngMode = 0;
@@ -8367,6 +8396,7 @@ public final class Game {
         rippleX = sx;
         rippleY = sy;
         rippleT = 0;
+        if (planUi.tap(x, y)) return; // planning: the tap places, sells back or sets patient zero
         if (brushTool()) return; // painted on the way down
         if (w.surv.enabled && w.surv.manual && replay == null && w.playerAlive() && (tool.equals("look") || tool.equals("kit"))) {
             // tap-to-aim: the nearest of the dead to the tap

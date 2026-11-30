@@ -88,6 +88,8 @@ public final class World {
     public final Stakes stakes;
     /** Scenarios of our own, challenge modifiers, medals and side missions (Ops): a module only in games that ask for them. */
     public final Ops ops;
+    /** The planning phase before the outbreak (a module only in games that have one). */
+    public final Plan plan;
     /** 1.7's big tools and world events (Arsenal): a module only once one is used (enableArsenal). */
     public final Arsenal arsenal;
     /** Systems plugged in (updated, saved and drawn in this order). */
@@ -255,6 +257,7 @@ public final class World {
         stakes = new Stakes(this);
         base = new Base(this);
         ops = new Ops(this);
+        plan = new Plan(this);
         arsenal = new Arsenal(this);
         combat = new Combat(this);
         par = new Parallel(threads);
@@ -457,6 +460,7 @@ public final class World {
             if (ops.enabled && ops.def != null && !ops.finished) ops.finish(won, null, null); // (ended by another part: the stars are settled)
             return;
         }
+        if (plan.active) return; // (planning: the world stands still until the outbreak starts)
         if (strategic) {
             strategicStep();
             return;
@@ -751,6 +755,12 @@ public final class World {
     public void enableBase() {
         if (!modules.contains(base)) modules.add(base);
         base.enabled = true;
+    }
+
+    /** The plan joins the modules (Plan.begin, or a save with its part). */
+    public void enablePlan() {
+        if (!modules.contains(plan)) modules.add(plan);
+        plan.enabled = true;
     }
 
     /** Ops joins the modules (last). Once; a save with its part calls it too. */

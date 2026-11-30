@@ -510,6 +510,7 @@ public final class SaveIO {
             if (id.equals(w.stakes.id()) && !w.modules.contains(w.stakes)) w.modules.add(w.stakes);
             if (id.equals(w.base.id())) w.enableBase();
             if (id.equals(w.ops.id())) w.enableOps();
+            if (id.equals(w.plan.id())) w.enablePlan();
             if (id.equals(w.arsenal.id())) w.enableArsenal();
             for (Module m : w.modules)
                 if (m.id().equals(id)) m.load(new DataInputStream(new java.io.ByteArrayInputStream(data)));

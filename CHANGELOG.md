@@ -5,6 +5,15 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (1.4 is 140). The in-game "What's new" screen (`Texts.NOTES`)
 shows the same list; the dates are those of the commits that set each version.
 
+## 1.9 (2026-11-30)
+
+Plan ahead.
+
+- Planning phase: place police, army, roadblocks, barricades, checkpoints and quarantines on a budget, pick patient zero and when, then start the outbreak. On for missions; optional for any game.
+- 12 Containment missions with a budget, a goal, a clock, a score and 1-3 stars, plus a debrief and personal bests in Records.
+- Clean map style (Settings): flat, readable and much cheaper to draw.
+- Real places: Whitby, Kinsale and Lindau converted from OpenStreetMap (ODbL), and Import map file in Settings.
+
 ## 1.8 (2026-11-30)
 
 Better to watch.

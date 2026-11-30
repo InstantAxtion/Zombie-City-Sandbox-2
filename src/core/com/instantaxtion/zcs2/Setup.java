@@ -70,6 +70,14 @@ public final class Setup {
             // a scenario of our own: its target, extras, clock and pacing (Ops)
             w.enableOps();
             w.ops.setupScenario(Ops.def(sc.id));
+            Ops.Def d = Ops.def(sc.id);
+            // a containment mission: a plan first, with its budget; patient zero comes when the plan says (Plan)
+            if (d.contain) {
+                w.plan.begin(d.budget, d.zeroMode, d.zombies, -1, -1, d.zeroDelay);
+                // (the camera starts on patient zero when the mission shows it, else on the town to keep)
+                originX = w.plan.zeroSet ? w.plan.zx : w.ops.tx;
+                originY = w.plan.zeroSet ? w.plan.zy : w.ops.ty;
+            }
         }
         if (base) {
             // hold the base: the place, its defenders and supplies, the first wave's plan (Base)
