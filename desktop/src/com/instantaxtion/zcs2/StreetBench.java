@@ -75,6 +75,7 @@ public final class StreetBench {
         System.out.println("entities " + w.e.live + ", vehicles " + w.veh.top + ", fires " + w.fires.count() + ", night " + w.daylight() + ", weather " + w.weather.state);
         WorldView view = new WorldView(w, pf);
         view.useSprites = !"shapes".equals(System.getProperty("zcs2.bench")); // -Dzcs2.bench=shapes: every shape drawn each frame
+        view.setClean("clean".equals(System.getProperty("zcs2.style"))); // -Dzcs2.style=clean: the Clean map style
         BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
         DesktopGfx g = new DesktopGfx(img.createGraphics(), W, H);
         java.lang.management.ThreadMXBean mx = java.lang.management.ManagementFactory.getThreadMXBean();

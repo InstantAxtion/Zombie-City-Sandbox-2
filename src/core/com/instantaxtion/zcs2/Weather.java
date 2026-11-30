@@ -250,7 +250,7 @@ public final class Weather extends Module {
                 view.glow(g, view.glowWhite, x, y, s * (0.6f + Rng.unit(91, i, 3) * 0.6f), 0.5f * far);
             }
         }
-        if (wet() && cam.zoom > 0.3f && view.effects > 0) {
+        if (wet() && cam.zoom > 0.3f && view.effects > 0 && !view.clean) {
             // splashes on the ground: little rings that spread and fade, each somewhere new each time
             int m = state == STORM ? 90 : 50 * view.effects;
             float rmax = Math.max(3 * dp, 5 * cam.zoom);
@@ -267,6 +267,7 @@ public final class Weather extends Module {
             // streaks (or flakes) over the screen, slanted by the wind
             boolean snow = state == SNOW;
             int n = state == STORM ? 260 : snow ? 160 : 150 * (1 + view.effects) / 2;
+            if (view.clean) n /= 3; // the Clean map style: a light hint of the weather
             float far = cam.zoom < 0.15f ? 0.5f : 1;
             float len = (state == STORM ? 22 : 16) * dp, slant = state == STORM ? 0.35f : 0.18f;
             g.color(snow ? 0xD8FFFFFF : state == STORM ? (int) (0x90 * far) << 24 | 0xC0D4EC : (int) (0x78 * far) << 24 | 0xB8CCE4);

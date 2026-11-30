@@ -4006,6 +4006,61 @@ public final class Tests {
                 b.shutdown();
             }
         });
+        test("mapstyle: Clean switches at once mid-game, drops every picture and never touches the world", new T() {
+            public void run() {
+                World a = game(8, 1024, "sandbox", 1), b = game(8, 1024, "sandbox", 1);
+                Region.Settlement c = a.r.city();
+                float x = c.cx * 16f, y = c.cy * 16f;
+                DesktopPlatform pf = new DesktopPlatform(new java.io.File("build/test-mapstyle"));
+                WorldView view = new WorldView(a, pf);
+                Camera cam = new Camera();
+                cam.setScreen(540, 900, a.r.px());
+                cam.cx = x;
+                cam.cy = y;
+                cam.zoom = 1.5f;
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(540, 900, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                DesktopGfx g = new DesktopGfx(img.createGraphics(), 540, 900);
+                for (World w : new World[]{a, b}) {
+                    camOver(w, x, y);
+                    Tools.paintZombies(w, x + 100, y, 60, 80, w.c.ztype("walker").index);
+                    Actions.squad(w, "rifleman", 6, x - 100, y);
+                }
+                Settings s = new Settings();
+                check(s.mapStyle == 0 && Settings.MAP_STYLE_NAMES[0].equals("Detailed"), "Detailed is the default");
+                int[] before = null;
+                for (int k = 0; k < 240; k++) {
+                    a.step();
+                    b.step();
+                    if (k == 60 || k == 180) {
+                        int gen = view.map.gen;
+                        view.setClean(!view.clean);
+                        check(view.map.gen != gen, "switching didn't move the pictures' generation on");
+                        for (int cy = 0; cy < a.r.H / MapPainter.CHUNK; cy++)
+                            for (int cx = 0; cx < a.r.W / MapPainter.CHUNK; cx++)
+                                for (int l = 0; l < MapPainter.PPT.length; l++) check(!view.map.has(cx, cy, l), "a picture of the old style kept");
+                    }
+                    view.offline = k == 60 || k == 120;
+                    view.draw(g, cam, World.DT);
+                    if (k == 60) {
+                        // the first frame after the switch is already all in the new style: the ground is flat colours
+                        int[] px = img.getRGB(0, 0, 540, 900, null, 0, 540);
+                        java.util.HashSet<Integer> cols = new java.util.HashSet<Integer>();
+                        for (int i = 0; i < px.length; i += 7) cols.add(px[i]);
+                        before = px;
+                        check(view.clean && cols.size() < 2000, "Clean's ground isn't flat: " + cols.size() + " colours");
+                    }
+                }
+                check(before != null && !view.clean, "not back to Detailed");
+                long ha = 0, hb = 0;
+                for (int i = 0; i < a.e.top; i++) {
+                    ha = ha * 31 + Float.floatToIntBits(a.e.x[i]) + a.e.kind[i];
+                    hb = hb * 31 + Float.floatToIntBits(b.e.x[i]) + b.e.kind[i];
+                }
+                check(a.e.top == b.e.top && ha == hb && a.rng.state() == b.rng.state() && stateHash(a) == stateHash(b), "the map style changed the world");
+                a.shutdown();
+                b.shutdown();
+            }
+        });
         test("juice: the fight's sparks, blasts and pops stay within their caps and never touch the world", new T() {
             public void run() {
                 World a = game(8, 1024, "sandbox", 1), b = game(8, 1024, "sandbox", 1);

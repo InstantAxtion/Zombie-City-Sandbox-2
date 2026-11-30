@@ -513,10 +513,18 @@ public final class Command extends Module {
             if (x < -r * 1.5f || y < -r * 1.5f || x > cam.sw + r * 1.5f || y > cam.sh + r * 1.5f) continue;
             // a thin outline, and only while the player is working with towns (the Town tool, or this town picked)
             if (view.zonesShown != -2 && view.zonesShown != st) continue;
-            g.color(0x60000000);
-            g.strokeCircle(x, y, r, 2.4f * dp);
-            g.color(0xC0FFC020);
-            g.strokeCircle(x, y, r, 1.2f * dp);
+            if (view.clean) {
+                // the Clean map style: a bold dashed line
+                g.color(0x90000000);
+                WorldView.dashedCircle(g, x, y, r, 4.5f * dp, 7 * dp);
+                g.color(0xFFFFC020);
+                WorldView.dashedCircle(g, x, y, r, 2.8f * dp, 7 * dp);
+            } else {
+                g.color(0x60000000);
+                g.strokeCircle(x, y, r, 2.4f * dp);
+                g.color(0xC0FFC020);
+                g.strokeCircle(x, y, r, 1.2f * dp);
+            }
             view.label(g, "QUARANTINE", x, y - r - 5 * dp, 10.5f, 0xFFFFD060, Gfx.ALIGN_CENTER, true);
         }
     }

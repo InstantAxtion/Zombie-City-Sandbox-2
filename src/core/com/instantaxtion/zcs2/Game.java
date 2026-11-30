@@ -2071,6 +2071,7 @@ public final class Game {
             view.unitNames = settings.unitNames;
             view.effects = watch.effects(settings.effects);
             view.map.realistic = settings.realistic;
+            view.setClean(settings.mapStyle == 1);
         }
         if (w != null && replay == null) Actions.maxIndividuals(w, watch.maxIndividuals(settings.maxIndividuals));
         audio.applySettings(settings);
@@ -5051,6 +5052,7 @@ public final class Game {
                 {"set:vibrate", "Vibration", "?" + s.vibrate},
                 {"set:mono", "Mono sound", "?" + s.mono},
                 {"#", "The map"},
+                {"set:mapstyle", "Map style", Settings.MAP_STYLE_NAMES[s.mapStyle]},
                 {"set:lean3d", "3D buildings", "?" + s.lean3d},
                 {"set:realistic", "Textured ground", "?" + s.realistic},
                 {"set:blood", "Blood", "?" + s.blood},
@@ -7488,6 +7490,7 @@ public final class Game {
             case "autoslow": s.autoSlow = v; break;
             case "popups": s.popups = v; break;
             case "effects": s.effects = v; break;
+            case "mapstyle": s.mapStyle = v; break;
             case "fps": s.fpsCap = v == 0 ? 30 : 60; break;
             case "ui": s.uiSize = v; break;
             case "threads": s.threads = v; break;
@@ -7540,6 +7543,7 @@ public final class Game {
             case "cb": s.colourBlind = !s.colourBlind; break;
             case "shake": s.shake = !s.shake; break;
             case "effects": settingPick(k, "Effects", Settings.EFFECT_NAMES, s.effects); return;
+            case "mapstyle": settingPick(k, "Map style", Settings.MAP_STYLE_NAMES, s.mapStyle); return;
             case "fps": settingPick(k, "Frame rate", Settings.FPS_NAMES, s.fpsCap == 30 ? 0 : 1); return;
             case "autodetail":
                 s.autoDetail = !s.autoDetail;

@@ -772,7 +772,11 @@ final class Juice {
     void draw(Gfx g, Camera cam, WorldView v) {
         int W = g.width(), H = g.height();
         float margin = 40 * dp;
+        // the Clean map style: no soft smoke, dust, glows, trails or blood (sparks, debris, embers and rings stay)
+        boolean flat = v.clean;
         for (int i = 0; i < pn; i++) {
+            byte kind = pk[i];
+            if (flat && (kind == P_SMOKE || kind == P_DUST || kind == P_LIGHT || kind == P_FIRE || kind == P_TRAIL || kind == P_BLOOD)) continue;
             float sx = cam.toScreenX(px[i]), sy = cam.toScreenY(py[i]) - pz[i] * z;
             if (sx < -margin * 4 || sy < -margin * 4 || sx > W + margin * 4 || sy > H + margin * 4) continue;
             float t = page[i] / plife[i];
@@ -840,7 +844,7 @@ final class Juice {
             g.color(((int) ((1 - t) * 200) << 24) | rcol[i]);
             g.strokeCircle(sx, sy, r, Math.max(1, (1 - t) * 3 * dp));
         }
-        for (int k = 0; k < jn; k++) {
+        for (int k = 0; k < jn && !flat; k++) {
             float ca = (float) Math.cos(jh[k]), sa = (float) Math.sin(jh[k]);
             float sx = cam.toScreenX(jx[k] - ca * jl[k] * 0.5f), sy = cam.toScreenY(jy[k] - sa * jl[k] * 0.5f);
             float fl = 0.8f + 0.2f * (float) Math.sin(v.time * 40 + k);

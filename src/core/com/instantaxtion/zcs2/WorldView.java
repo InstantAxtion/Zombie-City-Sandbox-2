@@ -393,39 +393,64 @@ public final class WorldView {
             roofSprites.frame();
         } else trimSprites();
         if (prof != null) profT = profClock != null ? profClock.ns() : System.nanoTime();
-        g.color(MapPainter.GROUND[Tile.DEEP]);
+        // the Clean style: effects a step down from the player's choice for this frame (Fires and Juice read it too)
+        int chosenFx = effects;
+        if (clean) effects = Math.max(0, effects - 1);
+        try {
+            drawWorld(g, cam, dt, z);
+        } finally {
+            effects = chosenFx;
+        }
+    }
+
+    private void drawWorld(Gfx g, Camera cam, float dt, float z) {
+        int bg = clean ? MapPainter.CLEAN[Tile.DEEP] : MapPainter.GROUND[Tile.DEEP];
+        g.color(bg);
         g.fillRect(0, 0, g.width(), g.height());
         // the ground's pictures: kept as one picture the size of the screen while they and the camera stay the same (a
         // software canvas only, see StillLayer; the blood isn't in it: in a fight it changes every few frames)
         long gen = ((long) map.gen << 32) ^ (np != null ? np.gen & 0xFFFFFFFFL : 0);
-        ground(groundLayer.begin(g, softCanvas, true, MapPainter.GROUND[Tile.DEEP], gen), cam);
+        ground(groundLayer.begin(g, softCanvas, true, bg, gen), cam);
         groundLayer.end(1);
         prof(0);
         float x0 = cam.x0() - 80, y0 = cam.y0() - 80, x1 = cam.x1() + 80, y1 = cam.y1() + 80;
         smoothLines(g, cam, x0, y0, x1, y1);
         prof(1);
-        juice.v_blood = blood;
+        juice.v_blood = blood && !clean;
         juice.update(w, cam, dt, this);
-        if (z >= 0.3f && blood) decals(g, cam, x0, y0, x1, y1);
-        if (z >= LITTER_ZOOM) litter(g, cam);
-        juice.ground(g, cam);
+        if (z >= 0.3f && blood && !clean) decals(g, cam, x0, y0, x1, y1);
+        if (z >= LITTER_ZOOM && !clean) litter(g, cam);
+        if (!clean) juice.ground(g, cam); // (Clean: no scorch marks or stains)
         prof(2);
-        if (z >= 0.3f) bodies(g, cam, x0, y0, x1, y1);
-        if (z >= 0.18f && z < 0.6f) crowd.draw(g, cam);
+        if (z >= 0.3f) {
+            if (clean) cleanBodies(g, cam, x0, y0, x1, y1);
+            else bodies(g, cam, x0, y0, x1, y1);
+        }
+        if (z >= 0.18f && z < 0.6f && !clean) crowd.draw(g, cam);
         prof(3);
         if (z >= 0.22f) buildings(g, cam, x0, y0, x1, y1);
         prof(4);
-        if (np != null) clouds(g, cam);
-        nightShade(g, cam);
+        if (np != null && !clean) clouds(g, cam);
+        if (clean) cleanNight(g, cam);
+        else nightShade(g, cam);
         prof(5);
-        if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, false);
-        prof(6);
-        people(g, cam, x0, y0, x1, y1);
-        prof(7);
-        if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, true);
-        else vehicleDots(g, cam);
-        prof(6);
-        effects(g, cam, x0, y0, x1, y1);
+        if (clean) {
+            if (z >= 0.22f) cleanVehicles(g, cam, x0, y0, x1, y1);
+            else vehicleDots(g, cam);
+            prof(6);
+            cleanPeople(g, cam, x0, y0, x1, y1);
+            prof(7);
+            cleanEffects(g, cam, x0, y0, x1, y1);
+        } else {
+            if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, false);
+            prof(6);
+            people(g, cam, x0, y0, x1, y1);
+            prof(7);
+            if (z >= 0.22f) vehicles(g, cam, x0, y0, x1, y1, true);
+            else vehicleDots(g, cam);
+            prof(6);
+            effects(g, cam, x0, y0, x1, y1);
+        }
         juice.draw(g, cam, this);
         prof(8);
         lqN = 0;
@@ -446,8 +471,10 @@ public final class WorldView {
             g.fillCircle(bx, by, br);
         }
         if (aimX >= 0) reticle(g, cam);
-        vignette(vignetteLayer.begin(g, softCanvas, false, 0, 0), g);
-        vignetteLayer.end(1);
+        if (!clean) {
+            vignette(vignetteLayer.begin(g, softCanvas, false, 0, 0), g);
+            vignetteLayer.end(1);
+        }
         prof(12);
     }
 
@@ -929,6 +956,10 @@ public final class WorldView {
                 dbk[k] = r.bkind(b);
                 dbid[k] = b;
             }
+        }
+        if (clean) {
+            cleanBuildings(g, cam, n);
+            return;
         }
         drawBuildings(g, cam, n);
         if (np == null && cam.zoom >= 1.2f) peeks(g, cam, n);
@@ -3095,9 +3126,11 @@ public final class WorldView {
         callouts(g, cam);
         marks(g, cam);
         // the infection as a soft red bleed over the sectors (from far out, and where the dead are only counted)
-        if (z < 0.55f && (overlay == OV_INFECTION || overlay == OV_FORCES)) {
-            // close in the dead are drawn one by one: the bleed only hints at those indoors
-            float a = z > 0.3f ? 0.25f + (0.55f - z) / 0.25f * 0.35f : z > 0.2f ? 0.6f + (0.3f - z) * 4 : 1;
+        if ((z < 0.55f || clean && z < 1.2f) && (overlay == OV_INFECTION || overlay == OV_FORCES)) {
+            // close in the dead are drawn one by one: the bleed only hints at those indoors (Clean keeps a soft wash
+            // at every zoom, so where the infection is reads at a glance)
+            float a = z >= 0.55f ? 0.3f : z > 0.3f ? 0.25f + (0.55f - z) / 0.25f * 0.35f : z > 0.2f ? 0.6f + (0.3f - z) * 4 : 1;
+            if (clean) a *= 0.75f;
             infection.draw(g, cam, a * (overlay == OV_FORCES ? 0.6f : 1));
         }
         // hordes on the march: from far a clear marker (a dark red disc with a white rim, the count in it) heading for
@@ -3249,7 +3282,8 @@ public final class WorldView {
             if (!manned(p)) continue;
             float sx = cam.toScreenX(p.x), sy = cam.toScreenY(p.y);
             if (sx < -30 * dp || sy < -30 * dp || sx > cam.sw + 30 * dp || sy > cam.sh + 30 * dp) continue;
-            checkpointBar(g, sx, sy, p.rx, p.ry, Math.max(6 * dp, 14 * z), dp);
+            if (clean) cleanBar(g, sx, sy, p.rx, p.ry, Math.max(8 * dp, 16 * z), dp);
+            else checkpointBar(g, sx, sy, p.rx, p.ry, Math.max(6 * dp, 14 * z), dp);
         }
         // the selected squad's goal: a flag
         if (selected != null && selected.alive) {
@@ -4742,6 +4776,253 @@ public final class WorldView {
         float dx = x2 - x1, dy = y2 - y1, len = (float) Math.sqrt(dx * dx + dy * dy);
         int n = Math.max(1, (int) (len / dash));
         for (int i = 0; i < n; i += 2) g.line(x1 + dx * i / n, y1 + dy * i / n, x1 + dx * (i + 1) / n, y1 + dy * (i + 1) / n, lw);
+    }
+
+    // ------------------------------------------------------------------ 1.9: the Clean map style
+
+    /**
+     * The Clean map style (Settings.mapStyle): flat chunk pictures (MapPainter.paintClean), buildings as flat blocks
+     * in them, people as crisp dots by side, vehicles as small rounded blocks, effects a step down, night a light
+     * tint. Presentation only: nothing here touches the world.
+     */
+    public boolean clean;
+
+    /** Switches the style at once: every picture made for the other style is let go (painted again as needed). */
+    public void setClean(boolean c) {
+        if (c == clean) return;
+        clean = c;
+        map.setClean(c);
+        groundLayer.drop();
+        vignetteLayer.drop();
+        if (sprites != null) sprites.clear();
+        if (roofSprites != null) roofSprites.clear();
+    }
+
+    /** Clean's people colours (the colour-blind set when that's on): the dead, the living, the hurt, police, army. */
+    static int cleanDead() {
+        return colourBlind ? 0xFFD55E00 : 0xFFF0362E;
+    }
+
+    static int cleanCiv() {
+        return colourBlind ? 0xFFF4F4F4 : 0xFFD8DCE1;
+    }
+
+    static int cleanHurt() {
+        return colourBlind ? 0xFFE69F00 : 0xFFFF9A1F;
+    }
+
+    static int cleanCop() {
+        return colourBlind ? 0xFF56B4E9 : 0xFF3F88FF;
+    }
+
+    static int cleanArmy() {
+        return colourBlind ? 0xFFF0E442 : 0xFF97A53E;
+    }
+
+    private float[] cpDead = new float[256], cpCiv = new float[256], cpHurt = new float[256], cpCop = new float[256], cpArmy = new float[256];
+    private int nDead, nCiv, nHurt, nCop, nArmy;
+
+    private float[] push(float[] a, int n, float x, float y) {
+        if (n * 2 + 2 > a.length) a = java.util.Arrays.copyOf(a, a.length * 2);
+        a[n * 2] = x;
+        a[n * 2 + 1] = y;
+        return a;
+    }
+
+    /** People in Clean: one pass sorting them by side, then each side as a single call of crisp dots with a dark rim. */
+    private void cleanPeople(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
+        Ents e = w.e;
+        float z = cam.zoom;
+        nDead = nCiv = nHurt = nCop = nArmy = 0;
+        for (int i = 0; i < e.top; i++) {
+            if (e.loc[i] != Ents.FREE) continue;
+            float x = e.x[i], y = e.y[i];
+            if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+            float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
+            byte k = e.kind[i];
+            if (k == Ents.ZOMBIE) cpDead = push(cpDead, nDead++, sx, sy);
+            else if (k == Ents.COP) cpCop = push(cpCop, nCop++, sx, sy);
+            else if (k == Ents.SOLDIER) cpArmy = push(cpArmy, nArmy++, sx, sy);
+            else if ((e.flags[i] & (Ents.F_INFECTED | Ents.F_WOUNDED)) != 0) cpHurt = push(cpHurt, nHurt++, sx, sy);
+            else cpCiv = push(cpCiv, nCiv++, sx, sy);
+        }
+        // a few px far out, growing slowly to about a person's width close in (never a blob)
+        float size = Math.round(Math.max(1.8f * dp, Math.min(4.2f * dp, 2 * PERSON_R * z * 1.5f)));
+        float rim = Math.max(1.5f, 0.9f * dp), big = Math.round(size * 1.3f);
+        cleanDots(g, cpDead, nDead, cleanDead(), 0xFF2A0808, size, rim);
+        cleanDots(g, cpCiv, nCiv, cleanCiv(), 0xFF15181C, size, rim);
+        cleanDots(g, cpHurt, nHurt, cleanHurt(), 0xFF2A1604, size, rim);
+        cleanDots(g, cpCop, nCop, cleanCop(), 0xFFF2F4F8, big, rim);
+        cleanDots(g, cpArmy, nArmy, cleanArmy(), 0xFFF2F4F8, big, rim);
+        float ring = Math.max(size * 1.4f, 5 * dp);
+        if (w.playerEnt >= 0 && e.loc[w.playerEnt] == Ents.FREE) {
+            g.color(0xFFFFE040);
+            g.strokeCircle(cam.toScreenX(e.x[w.playerEnt]), cam.toScreenY(e.y[w.playerEnt]), Math.max(ring, 9 * dp), 2 * dp);
+        }
+        if (selected != null && selected.alive) {
+            g.color(0xFFFFE040);
+            for (int k = 0; k < selected.n; k++) {
+                int m = selected.mem[k];
+                if (e.loc[m] == Ents.FREE) g.strokeCircle(cam.toScreenX(e.x[m]), cam.toScreenY(e.y[m]), ring, 1.4f * dp);
+            }
+        }
+        if (inspectEnt >= 0 && inspectEnt < e.top && e.loc[inspectEnt] == Ents.FREE) {
+            g.color(0xFFFFFFFF);
+            g.strokeCircle(cam.toScreenX(e.x[inspectEnt]), cam.toScreenY(e.y[inspectEnt]), ring, 1.5f * dp);
+        }
+    }
+
+    private static void cleanDots(Gfx g, float[] xy, int n, int fill, int rim, float size, float rw) {
+        if (n == 0) return;
+        g.color(rim);
+        g.points(xy, n, size + rw);
+        g.color(fill);
+        g.points(xy, n, size);
+    }
+
+    /** The fallen in Clean: small dim dots (the dead put down a dull red, the living grey). */
+    private void cleanBodies(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
+        Ents e = w.e;
+        nDead = nCiv = 0;
+        for (int i = 0; i < e.top; i++) {
+            if (e.loc[i] != Ents.BODY) continue;
+            float x = e.x[i], y = e.y[i];
+            if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+            if (e.kind[i] == Ents.ZOMBIE) cpDead = push(cpDead, nDead++, cam.toScreenX(x), cam.toScreenY(y));
+            else cpCiv = push(cpCiv, nCiv++, cam.toScreenX(x), cam.toScreenY(y));
+        }
+        float s = Math.round(Math.max(1.4f * dp, Math.min(3 * dp, 2 * cam.zoom)));
+        if (nDead > 0) {
+            g.color(0xA0682A28);
+            g.points(cpDead, nDead, s);
+        }
+        if (nCiv > 0) {
+            g.color(0xA0767C84);
+            g.points(cpCiv, nCiv, s);
+        }
+    }
+
+    /**
+     * Buildings in Clean: their flat blocks are in the ground pictures already; only the burned-out ones are drawn over
+     * them (charcoal), so the street pictures never change with a fire.
+     */
+    private void cleanBuildings(Gfx g, Camera cam, int n) {
+        float z = cam.zoom;
+        for (int k = 0; k < n; k++) {
+            int b = dbid[k];
+            boolean burnt = np != null ? !scorchedIds.isEmpty() && scorchedIds.contains(b) : scorched[b];
+            if (!burnt) continue;
+            float sx = cam.toScreenX(dbx[k] * 16f), sy = cam.toScreenY(dby[k] * 16f), sw = dbw[k] * 16f * z, sh = dbh[k] * 16f * z;
+            if (sx > g.width() || sy > g.height() || sx + sw < 0 || sy + sh < 0) continue;
+            g.color(0xFF2E2B2A);
+            g.fillRect(sx, sy, sw, sh);
+            if (sw > 6 * dp) {
+                g.color(0xFF46403C);
+                g.strokeRect(sx, sy, sw, sh, Math.max(1, 0.8f * dp));
+            }
+        }
+    }
+
+    /** Night in Clean: a light blue tint (warm at dusk), and the places with no power a little darker. */
+    private void cleanNight(Gfx g, Camera cam) {
+        float d = w.daylight();
+        if (d >= 0.99f) return;
+        float night = 1 - d;
+        if (d > 0.4f) {
+            g.color(MapPainter.alpha(0xFFFF9A50, night * 0.08f));
+            g.fillRect(0, 0, g.width(), g.height());
+        }
+        g.color(MapPainter.alpha(0xFF0A1430, night * 0.3f));
+        g.fillRect(0, 0, g.width(), g.height());
+        if (d < 0.7f) dark.draw(g, cam, (0.7f - d) / 0.7f * 0.35f);
+    }
+
+    /** Vehicles in Clean: small rounded blocks in their side's colour (police blue, army olive, the rest neutral). */
+    private void cleanVehicles(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
+        Vehicles v = w.veh;
+        float z = cam.zoom;
+        if (trueL == null) {
+            int n = w.c.vtypes.size();
+            trueL = new float[n];
+            trueW = new float[n];
+            for (int k = 0; k < n; k++) {
+                Content.VType vt = w.c.vtypes.get(k);
+                float[] m = realSize(vt.id, vt.length, vt.width);
+                trueL[k] = m[0] * Tile.SIZE / 4;
+                trueW[k] = m[1] * Tile.SIZE / 4;
+            }
+        }
+        boolean blink = ((int) (time * 4) & 1) == 0;
+        for (int i = 0; i < v.top; i++) {
+            if (v.state[i] == Vehicles.V_NONE) continue;
+            float x = v.x[i], y = v.y[i];
+            if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+            Content.VType t = v.type(i);
+            boolean wreck = v.state[i] == Vehicles.V_WRECK;
+            float L = Math.max(trueL[t.index] * z, 4.5f * dp), W = Math.max(trueW[t.index] * z, 2.6f * dp);
+            float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
+            int col = wreck ? 0xFF33302E : "police".equals(t.faction) ? cleanCop() : "army".equals(t.faction) ? cleanArmy()
+                    : v.role[i] == Vehicles.R_LIFE ? 0xFF9EA4AB : 0xFFE4E6E8;
+            g.save();
+            g.translate(sx, sy);
+            g.rotate(v.head[i]);
+            g.color(0xE0101214);
+            g.fillRoundRect(-L / 2 - 1, -W / 2 - 1, L + 2, W + 2, W * 0.4f + 1);
+            g.color(col);
+            g.fillRoundRect(-L / 2, -W / 2, L, W, W * 0.4f);
+            if (v.siren[i] && !wreck) {
+                g.color(blink ? 0xFFFF4040 : 0xFF4080FF);
+                g.fillCircle(0, 0, Math.min(W * 0.3f, 2 * dp));
+            }
+            g.restore();
+            if (i == inspectVehicle) {
+                g.color(0xFFFFFFFF);
+                g.strokeCircle(sx, sy, Math.max(L * 0.85f, 8 * dp), 1.5f * dp);
+            }
+        }
+    }
+
+    /**
+     * Effects in Clean, toned down and flat: tracers as faint thin lines, blasts as a soft disc with a ring, muzzle
+     * flashes as a dot (from the Normal level up); no smoke or sparks. (effects is already a step down here.)
+     */
+    private void cleanEffects(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
+        Effects fx = w.fx;
+        float z = cam.zoom;
+        for (int k = 0; k < fx.count; k++) {
+            int i = (fx.head - 1 - k + Effects.MAX) % Effects.MAX;
+            if (fx.age[i] >= fx.life[i]) continue;
+            byte fk = fx.kind[i];
+            if (fk == Effects.SMOKE || fk == Effects.SPARK) continue;
+            float x = fx.fx[i], y = fx.fy[i];
+            if (x < x0 - 300 || x > x1 + 300 || y < y0 - 300 || y > y1 + 300) continue;
+            float t = fx.age[i] / fx.life[i];
+            float sx = cam.toScreenX(x), sy = cam.toScreenY(y);
+            if (fk == Effects.TRACER) {
+                if (z < 0.2f) continue;
+                g.color(((int) ((1 - t) * 150) << 24) | 0xFFE6A0);
+                g.line(sx, sy, cam.toScreenX(fx.fx2[i]), cam.toScreenY(fx.fy2[i]), Math.max(0.8f * dp, 0.8f * z));
+            } else if (fk == Effects.FLASH) {
+                if (effects < 1 || z < 0.3f) continue;
+                g.color(((int) ((1 - t) * 220) << 24) | 0xFFE080);
+                g.fillCircle(sx, sy, Math.max(1.2f * dp, 2 * z));
+            } else if (fk == Effects.BLAST || fk == Effects.BIGBLAST) {
+                float rad = Math.max(fx.fx2[i] * z * (0.5f + t * 0.7f), 5 * dp);
+                g.color(((int) ((1 - t) * 110) << 24) | 0xFF7A30);
+                g.fillCircle(sx, sy, rad);
+                g.color(((int) ((1 - t) * 230) << 24) | 0xFFC060);
+                g.strokeCircle(sx, sy, rad, Math.max(1, 1.4f * dp));
+            }
+        }
+    }
+
+    /** A police cordon post in Clean: a bold dashed bar across the road (white dashes on blue). */
+    static void cleanBar(Gfx g, float x, float y, float rx, float ry, float l, float dp) {
+        float nx = -ry, ny = rx;
+        g.color(0xFF1C3C86);
+        g.line(x - nx * l, y - ny * l, x + nx * l, y + ny * l, 5 * dp);
+        g.color(0xFFF4F6FA);
+        dashedLine(g, x - nx * l, y - ny * l, x + nx * l, y + ny * l, 2.6f * dp, 3.5f * dp);
     }
 
     private boolean[] waterNet, phoneNet;

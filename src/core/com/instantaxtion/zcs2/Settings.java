@@ -39,6 +39,9 @@ public final class Settings {
     public boolean reduceMotion = false;
     public static final String[] SIZE_NAMES = {"Small", "Normal", "Large", "Largest"};
     public static final String[] EFFECT_NAMES = {"Low", "Normal", "High"};
+    /** 1.9: the map style: 0 Detailed (textures, 3D buildings, full effects), 1 Clean (flat, minimal, quicker). Presentation only. */
+    public int mapStyle = 0;
+    public static final String[] MAP_STYLE_NAMES = {"Detailed", "Clean"};
     public static final String[] FPS_NAMES = {"30 (saver)", "60"};
     public static final String[] AUTOSLOW_NAMES = {"Never", "Biggest only", "All events"};
 
@@ -92,6 +95,7 @@ public final class Settings {
         popups = Math.max(0, Math.min(2, i(p, "popups", popups)));
         autoDetail = b(p, "autoDetail", autoDetail);
         reduceMotion = b(p, "reduceMotion", reduceMotion);
+        mapStyle = Math.max(0, Math.min(MAP_STYLE_NAMES.length - 1, i(p, "mapStyle", mapStyle)));
         uiSize = Math.max(0, Math.min(SIZE_NAMES.length - 1, uiSize));
     }
 
@@ -123,6 +127,7 @@ public final class Settings {
         p.setPref("popups", "" + popups);
         p.setPref("autoDetail", "" + autoDetail);
         p.setPref("reduceMotion", "" + reduceMotion);
+        p.setPref("mapStyle", "" + mapStyle);
     }
 
     private static int i(Platform p, String k, int def) {

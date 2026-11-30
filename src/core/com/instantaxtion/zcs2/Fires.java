@@ -775,6 +775,15 @@ public final class Fires extends Module {
             float reach = size * 4;
             if (sx + reach < 0 || sy + reach < 0 || sx - reach > g.width() || sy - reach > g.height()) continue;
             float flick = 0.85f + 0.15f * (float) Math.sin(t * 11 + b * 1.7f) * (float) Math.sin(t * 7.3f + b);
+            if (view.clean) {
+                // the Clean map style: the burning building washed orange by its heat, a bright core; no smoke
+                float bx = cam.toScreenX(r.bx(b) * 16f), by = cam.toScreenY(r.by(b) * 16f);
+                g.color(MapPainter.alpha(0xFFFF6A1A, 0.35f + 0.35f * h));
+                g.fillRect(bx, by, r.bw(b) * 16f * z, r.bh(b) * 16f * z);
+                g.color(MapPainter.alpha(0xFFFFC040, 0.8f * flick));
+                g.fillCircle(sx, sy, Math.max(1.5f * cam.dp, Math.min(size * 0.12f, 6 * cam.dp)));
+                continue;
+            }
             if (z < 0.2f) {
                 view.glow(g, view.glowFire, sx, sy, size * 2.6f * flick, 0.9f);
                 g.color(0xFFFFD060);

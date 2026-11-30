@@ -59,6 +59,9 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.9",
+            "- New map style in Settings: Clean, a flat, simple look that is easy to read and faster on phones.",
+            "",
             "1.8  Better to watch",
             "- More detail close up: varied clothes, wounded lying in blood, soldiers kneeling, police in vests.",
             "- Zombies look rotten, and each type looks different. Crawlers drag themselves along.",

@@ -37,6 +37,206 @@ public final class MapPainter {
     public int gen;
     public long paintNs;
     public boolean realistic = true;
+    /** 1.9: the Clean map style (Settings.mapStyle): flat colours, flat blocks, light road lines. Set with setClean. */
+    public boolean clean;
+
+    /**
+     * Switches the map style: every street picture (and the spare ones) is dropped and painted again in the new
+     * style as it's needed, the region picture repainted, and gen moved on (so a kept screen layer is redrawn).
+     */
+    public void setClean(boolean c) {
+        if (c == clean) return;
+        clean = c;
+        trimCaches();
+        if (r != null && regionImage != null) {
+            int st = step(), iw = r.W / st, ih = r.H / st;
+            for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) regionPixels[y * iw + x] = regionColor(x * st, y * st);
+            regionImage.setPixels(regionPixels, iw, ih);
+        }
+        gen++;
+    }
+
+    /** The region picture's colour of a tile in the style in use. */
+    private int regionColor(int x, int y) {
+        return clean ? cleanColor(x, y) : tileColor(r, x, y, true);
+    }
+
+    // ------------------------------------------------------------------ the Clean style
+
+    /** The Clean style's flat colours: a dark muted slate land, deep blue-grey water, light roads. */
+    public static final int[] CLEAN = new int[Tile.KINDS];
+    /** Buildings in Clean: three greys (picked by where the building is), with a darker edge. */
+    public static final int[] CLEAN_GREYS = {0xFF5B6168, 0xFF656B73, 0xFF70767E};
+    /** The width of a one-tile road's line in Clean, as a share of the tile, by class (0: not a line). */
+    private static final float[] CLEAN_BAND = new float[Tile.KINDS];
+    /** Districts' tints in Clean (Nation.D_*: 0 none) and how strongly they're laid on. */
+    private static final int[] DISTRICT_TINT = {0, 0xFFC49A6A, 0xFFB08878, 0, 0xFF7FA07A, 0xFF8A8CB4, 0xFF6FB07A, 0xFFA48CC0, 0};
+    private static final float TINT = 0.07f;
+
+    static {
+        int[] c = CLEAN;
+        for (int i = 0; i < Tile.KINDS; i++) c[i] = 0xFF3A4040;
+        c[Tile.GRASS] = 0xFF39433B;
+        c[Tile.YARD] = 0xFF3B453D;
+        c[Tile.FARM] = 0xFF434534;
+        c[Tile.FOREST] = 0xFF2F3C32;
+        c[Tile.TREE] = 0xFF334236;
+        c[Tile.PARK] = 0xFF34503C;
+        c[Tile.MARSH] = 0xFF36463F;
+        c[Tile.SAND] = 0xFF55503F;
+        c[Tile.ROCK] = 0xFF4A4A48;
+        c[Tile.WATER] = 0xFF22374A;
+        c[Tile.DEEP] = 0xFF1B2D3F;
+        c[Tile.PAVEMENT] = 0xFF41454B;
+        c[Tile.PLAZA] = 0xFF4A4E54;
+        c[Tile.LOT] = 0xFF3E4247;
+        c[Tile.CAMP] = 0xFF4B4939;
+        c[Tile.BASE] = 0xFF404536;
+        c[Tile.RUBBLE] = 0xFF51493F;
+        c[Tile.FENCE] = 0xFF2A2D31;
+        c[Tile.WALL] = 0xFF2A2D31;
+        c[Tile.BARRICADE] = 0xFF9A7A44;
+        c[Tile.BUILDING] = CLEAN_GREYS[1];
+        c[Tile.ROAD] = 0xFFA4ABB3;
+        c[Tile.BRIDGE] = 0xFFB9BEC4;
+        c[Tile.HIGHWAY] = 0xFFD2C8A2;
+        c[Tile.RUNWAY] = 0xFF7C8187;
+        c[Tile.RAIL] = 0xFF6B6763;
+        CLEAN_BAND[Tile.HIGHWAY] = 1f;
+        CLEAN_BAND[Tile.BRIDGE] = 1f;
+        CLEAN_BAND[Tile.RUNWAY] = 1f;
+        CLEAN_BAND[Tile.ROAD] = 0.78f;
+        CLEAN_BAND[Tile.RAIL] = 0.22f;
+    }
+
+    /** A building's grey in Clean, by where it stands (the same every time it's painted). */
+    static int cleanGrey(int bx, int by) {
+        int h = (bx * 73856093) ^ (by * 19349663);
+        return CLEAN_GREYS[((h >>> 8) & 0x7FFFFFFF) % CLEAN_GREYS.length];
+    }
+
+    private final int[] bRect = new int[4];
+
+    /** The rectangle of the building on a tile into bRect (tiles: x, y, w, h); false if there's none known. */
+    private boolean buildingRect(int x, int y) {
+        if (r != null) {
+            int b = r.building(x, y);
+            if (b < 0) return false;
+            bRect[0] = r.bx(b);
+            bRect[1] = r.by(b);
+            bRect[2] = r.bw(b);
+            bRect[3] = r.bh(b);
+            return true;
+        }
+        int k = ((y >> 6) - winY) * 3 + (x >> 6) - winX;
+        Chunk ch = k >= 0 && k <= 8 ? win[k] : null;
+        if (ch == null) return false;
+        int v = ch.bld[(y & 63) << 6 | (x & 63)];
+        if (v > 0) {
+            int b = v - 1;
+            bRect[0] = ch.cx * 64 + ch.bx[b];
+            bRect[1] = ch.cy * 64 + ch.by[b];
+            bRect[2] = ch.bw[b];
+            bRect[3] = ch.bh[b];
+            return true;
+        }
+        if (v < 0) {
+            int b = -v - 1;
+            bRect[0] = nat.bx[b];
+            bRect[1] = nat.by[b];
+            bRect[2] = nat.bw[b];
+            bRect[3] = nat.bh[b];
+            return true;
+        }
+        return false;
+    }
+
+    /** A ground colour in Clean with its district's tint (national maps; today's maps have none). */
+    private int tinted(int c, int x, int y) {
+        if (nat == null || x < 0 || y < 0 || x >= nat.size || y >= nat.size) return c;
+        int d = nat.district[(y >> 6) * nat.sw + (x >> 6)];
+        return d > 0 && d < DISTRICT_TINT.length && DISTRICT_TINT[d] != 0 ? mix(c, DISTRICT_TINT[d], TINT) : c;
+    }
+
+    /** A tile's one colour in Clean (the region picture): a building's grey, a road's line colour, the ground tinted. */
+    private int cleanColor(int x, int y) {
+        int t = t(x, y);
+        if (t == Tile.BUILDING) return buildingRect(x, y) ? cleanGrey(bRect[0], bRect[1]) : CLEAN[t];
+        if (CLEAN_BAND[t] > 0) return CLEAN[t];
+        return tinted(CLEAN[t], x, y);
+    }
+
+    private static boolean roadLine(int t) {
+        return t == Tile.ROAD || t == Tile.HIGHWAY || t == Tile.BRIDGE || t == Tile.RUNWAY;
+    }
+
+    /** Do two tiles' lines join (any roads with each other; railway with railway)? */
+    private static boolean joins(int a, int b) {
+        return a == Tile.RAIL ? b == Tile.RAIL : roadLine(b);
+    }
+
+    private static void fill(int[] out, int side, int x0, int y0, int x1, int y1, int c) {
+        for (int y = y0; y < y1; y++) {
+            int o = y * side;
+            for (int x = x0; x < x1; x++) out[o + x] = c;
+        }
+    }
+
+    /**
+     * A chunk in Clean: every tile one flat colour; buildings as flat grey blocks with a thin darker edge; roads and
+     * railways as lines down the middle of their tiles, joined to their neighbours (a road several tiles wide is one
+     * solid band, so a line's width shows its class), over the pavement. No textures, no shores, no markings.
+     */
+    void paintClean(int[] out, int tx0, int ty0, int p) {
+        int side = CHUNK * p;
+        int ew = Math.max(1, p / 9);
+        for (int y = 0; y < CHUNK; y++)
+            for (int x = 0; x < CHUNK; x++) {
+                int tx = tx0 + x, ty = ty0 + y, t = t(tx, ty);
+                int px0 = x * p, py0 = y * p;
+                if (t == Tile.BUILDING) {
+                    if (!buildingRect(tx, ty)) {
+                        fill(out, side, px0, py0, px0 + p, py0 + p, CLEAN[t]);
+                        continue;
+                    }
+                    int bx = bRect[0], by = bRect[1], bw = bRect[2] * p, bh = bRect[3] * p;
+                    int grey = cleanGrey(bx, by), edge = shade(grey, 0.8f);
+                    int ox = (tx - bx) * p, oy = (ty - by) * p;
+                    for (int j = 0; j < p; j++) {
+                        int o = (py0 + j) * side + px0, yy = oy + j;
+                        boolean ey = yy < ew || yy >= bh - ew;
+                        for (int i = 0; i < p; i++) {
+                            int xx = ox + i;
+                            out[o + i] = ey || xx < ew || xx >= bw - ew ? edge : grey;
+                        }
+                    }
+                    continue;
+                }
+                float band = CLEAN_BAND[t];
+                if (band <= 0) {
+                    fill(out, side, px0, py0, px0 + p, py0 + p, tinted(CLEAN[t], tx, ty));
+                    continue;
+                }
+                // a line: the ground under it, then the middle and the arms to the tiles it joins
+                int under = tinted(t == Tile.RAIL ? CLEAN[Tile.GRASS] : CLEAN[Tile.PAVEMENT], tx, ty), col = CLEAN[t];
+                fill(out, side, px0, py0, px0 + p, py0 + p, under);
+                int in = Math.round(p * (1 - band) / 2), a = in, b = p - in;
+                if (b <= a) {
+                    a = p / 2;
+                    b = a + 1;
+                }
+                boolean n = joins(t, t(tx, ty - 1)), s = joins(t, t(tx, ty + 1)), w = joins(t, t(tx - 1, ty)), e = joins(t, t(tx + 1, ty));
+                fill(out, side, px0 + a, py0 + a, px0 + b, py0 + b, col);
+                if (n) fill(out, side, px0 + a, py0, px0 + b, py0 + a, col);
+                if (s) fill(out, side, px0 + a, py0 + b, px0 + b, py0 + p, col);
+                if (w) fill(out, side, px0, py0 + a, px0 + a, py0 + b, col);
+                if (e) fill(out, side, px0 + b, py0 + a, px0 + p, py0 + b, col);
+                if (n && w && joins(t, t(tx - 1, ty - 1))) fill(out, side, px0, py0, px0 + a, py0 + a, col);
+                if (n && e && joins(t, t(tx + 1, ty - 1))) fill(out, side, px0 + b, py0, px0 + p, py0 + a, col);
+                if (s && w && joins(t, t(tx - 1, ty + 1))) fill(out, side, px0, py0 + b, px0 + a, py0 + p, col);
+                if (s && e && joins(t, t(tx + 1, ty + 1))) fill(out, side, px0 + b, py0 + b, px0 + p, py0 + p, col);
+            }
+    }
 
     /** The ground's colours: the map's, muted (about 30% less saturated), asphalt flat. */
     public static final int[] GROUND = new int[Tile.KINDS];
@@ -331,7 +531,7 @@ public final class MapPainter {
             int x1 = Math.min(r.W - 1, d[2]) / st, y1 = Math.min(r.H - 1, d[3]) / st;
             if (x1 < x0 || y1 < y0) continue;
             for (int y = y0; y <= y1; y++)
-                for (int x = x0; x <= x1; x++) regionPixels[y * iw + x] = tileColor(r, x * st, y * st, true);
+                for (int x = x0; x <= x1; x++) regionPixels[y * iw + x] = regionColor(x * st, y * st);
             regionImage.updatePixels(regionPixels, y0 * iw + x0, iw, x0, y0, Math.min(iw, x1 + 1) - x0, Math.min(ih, y1 + 1) - y0);
             gen++;
             // drop the chunks it touched (and those near enough for their shores and edges to change)
@@ -383,6 +583,17 @@ public final class MapPainter {
         spare[lvl] = null;
         if (img == null) img = pf.newImage(side, side);
         if (pix == null || pix.length < side * side) pix = new int[side * side];
+        if (clean) {
+            paintClean(pix, cx * CHUNK, cy * CHUNK, ppt);
+            img.setPixels(pix, side, side);
+            gen++;
+            cache.put(k, img);
+            cacheBytes += bytes(lvl);
+            painted++;
+            paintNs += System.nanoTime() - t0;
+            evict();
+            return img;
+        }
         paintGround(pix, cx * CHUNK, cy * CHUNK, ppt, lvl);
         paintDetails(pix, cx * CHUNK, cy * CHUNK, ppt, lvl);
         if (nat != null) {
@@ -399,6 +610,12 @@ public final class MapPainter {
         cacheBytes += bytes(lvl);
         painted++;
         paintNs += System.nanoTime() - t0;
+        evict();
+        return img;
+    }
+
+    /** Lets the least recently used pictures go while the cache is over its budget (one per level kept to paint over). */
+    private void evict() {
         while (cacheBytes > BUDGET_BYTES && cache.size() > 1) {
             Integer oldest = cache.keySet().iterator().next();
             GImage o = cache.remove(oldest);
@@ -408,7 +625,6 @@ public final class MapPainter {
             if (spare[ol] == null) spare[ol] = o;
             else o.recycle();
         }
-        return img;
     }
 
     // ------------------------------------------------------------------ diagonal roads, anti-aliased
