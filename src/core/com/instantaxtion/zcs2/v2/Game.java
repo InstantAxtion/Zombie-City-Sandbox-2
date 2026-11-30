@@ -64,7 +64,7 @@ public final class Game {
 
     static final class Debrief {
         Scenario sc;
-        int outcome, population, evacuated, sheltered, healthy, everInfected, killed, breaches, unitsLost, stars, score;
+        int outcome, population, evacuated, sheltered, healthy, everInfected, killed, breaches, unitsLost, stars, score, detained, bused;
         int[] parts;
         boolean best;
         float seconds;
@@ -299,6 +299,10 @@ public final class Game {
         float top = header(g, m.title), pad = 18 * d, w = ui.w - pad * 2;
         float y0 = top, y1 = ui.h - 90 * d;
         float content = 40 * d + ui.paraHeight(sc == null ? "" : sc.brief, w, 15, false) + 330 * d;
+        if (sc != null) {
+            content += ui.paraHeight(allowedText(sc), w - 130 * d, 14, true) + (sc.events.size() > 0 ? 44 * d + sc.events.size() * 30 * d : 0);
+            for (int s = 0; s < 3; s++) content += ui.paraHeight(targetText(sc, s), w - 70 * d, 14, false) - 18 * d;
+        }
         float oy = scrollArea(g, y0, y1, content);
         float y = oy + 14 * d;
         ui.text(m.town, pad, y + 6 * d, 15, Ui.MUTED, Gfx.ALIGN_LEFT, true);
@@ -320,7 +324,6 @@ public final class Game {
                 {"Budget", Ui.money(sc.budget)},
                 {"Clock", (sc.timeLimit / 60) + " minutes of game time"},
                 {"Patient zero", sc.pzCount + " cases, place known"},
-                {"You have", allowedText(sc)},
                 {"Breaches allowed", Integer.toString(sc.breachesAllowed)},
         };
         for (String[] f : facts) {
@@ -330,29 +333,56 @@ public final class Game {
             ui.text(f[1], pad + w, y + 26 * d, 14, Ui.TEXT, Gfx.ALIGN_RIGHT, true);
             y += 38 * d;
         }
+        // what you have: wrapped, right-aligned under its label
+        g.color(Ui.LINE);
+        g.fillRect(pad, y, w, 1);
+        ui.text("You have", pad, y + 26 * d, 14, Ui.MUTED, Gfx.ALIGN_LEFT, false);
+        java.util.List<String> lines = ui.wrap(allowedText(sc), 14, true, w - 130 * d);
+        for (int k = 0; k < lines.size(); k++) ui.text(lines.get(k), pad + w, y + 26 * d + k * 20 * d, 14, Ui.TEXT, Gfx.ALIGN_RIGHT, true);
+        y += 18 * d + lines.size() * 20 * d;
+        if (sc.events.size() > 0) {
+            y += 26 * d;
+            ui.text("Expect", pad, y, 14, Ui.MUTED, Gfx.ALIGN_LEFT, true);
+            y += 8 * d;
+            for (Scenario.Event e : sc.events) {
+                g.color(Ui.AMBER);
+                g.fillCircle(pad + 5 * d, y + 15 * d, 4 * d);
+                ui.text(Play.clock(e.at), pad + 18 * d, y + 20 * d, 14, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+                ui.text(Play.eventName(e), pad + 70 * d, y + 20 * d, 14, 0xFFD7DEE7, Gfx.ALIGN_LEFT, false);
+                y += 30 * d;
+            }
+        }
         y += 30 * d;
         ui.text("Targets", pad, y, 14, Ui.MUTED, Gfx.ALIGN_LEFT, true);
         y += 12 * d;
         for (int s = 0; s < 3; s++) {
             for (int k = 0; k <= s; k++) ui.star(pad + 9 * d + k * 20 * d, y + 14 * d, 8 * d, true, Ui.STAR);
-            String t = "Save " + Math.round(sc.stars[s] * 100) + "% of the people" + (s == 2 ? ", and contain it" : "");
-            ui.text(t, pad + 70 * d, y + 19 * d, 14, Ui.TEXT, Gfx.ALIGN_LEFT, false);
-            y += 30 * d;
+            y += ui.para(targetText(sc, s), pad + 70 * d, y + 19 * d, w - 70 * d, 14, Ui.TEXT, false) + 9 * d;
         }
         endScroll(g, y0, y1);
         ui.button(pad, ui.h - 76 * d, w, 58 * d, "Plan defenses", Ui.S_PRIMARY, A_PLAN, missionIdx);
     }
 
+    /** What earns a star: the share saved, and for some stars containment or few breaches. */
+    static String targetText(Scenario sc, int s) {
+        String t = "Save " + Math.round(sc.stars[s] * 100) + "% of the people";
+        if (sc.containStars > 0 && s + 1 >= sc.containStars) t += ", and contain it";
+        if (s == 2 && sc.breaches3 >= 0) t += sc.breaches3 == 0 ? ", with no breaches" : ", with " + sc.breaches3 + " breaches at most";
+        return t;
+    }
+
     private static String allowedText(Scenario sc) {
         StringBuilder b = new StringBuilder();
-        for (int k = 0; k < Plan.KINDS; k++) {
+        for (int k : Play.TOOL_ORDER) {
             if (!sc.allowed[k]) continue;
             if (b.length() > 0) b.append(", ");
-            b.append(k == Plan.ROADBLOCK ? "roadblocks" : k == Plan.ZONE ? "safe zones" : Plan.SHORT[k].toLowerCase());
+            b.append(PLURAL[k]);
         }
         String s = b.toString();
         return s.length() == 0 ? "nothing" : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
+
+    private static final String[] PLURAL = {"police", "army", "roadblocks", "safe zones", "checkpoints", "snipers", "fences", "supply points"};
 
     // ------------------------------------------------------------------ quick game
 
@@ -545,7 +575,7 @@ public final class Game {
         g.color(Ui.BG);
         g.fillRect(0, 0, ui.w, ui.h);
         float y0 = 0, y1 = ui.h - 150 * d;
-        float y = scrollArea(g, y0, y1, 640 * d) + 54 * d;
+        float y = scrollArea(g, y0, y1, 700 * d) + 54 * d;
         boolean won = b.stars > 0;
         ui.text(outcomeTitle(b.outcome, won), ui.w / 2f, y, 24, Ui.TEXT, Gfx.ALIGN_CENTER, true);
         ui.text(b.sc.title + "  ·  " + Play.clock(b.seconds), ui.w / 2f, y + 24 * d, 13, Ui.MUTED, Gfx.ALIGN_CENTER, false);
@@ -575,11 +605,13 @@ public final class Game {
         y += 92 * d;
         String[][] rows = {
                 {"Evacuated", Ui.thousands(b.evacuated)},
+                {"  of them by safe zone bus", Ui.thousands(b.bused)},
                 {"Sheltered in safe zones", Ui.thousands(b.sheltered)},
                 {b.outcome == Sim.CONTAINED ? "Safe at home" : "Still in town", Ui.thousands(b.healthy)},
                 {"Infected", Ui.thousands(b.everInfected)},
                 {"Zombies destroyed", Ui.thousands(b.killed)},
                 {"Breaches (infected who got out)", b.breaches + " of " + b.sc.breachesAllowed + " allowed"},
+                {"Infected stopped at checkpoints", Ui.thousands(b.detained)},
                 {"Officers and soldiers lost", Ui.thousands(b.unitsLost)},
         };
         for (String[] r : rows) {
@@ -697,6 +729,8 @@ public final class Game {
         b.killed = s.killed;
         b.breaches = s.breaches;
         b.unitsLost = s.unitsLost;
+        b.detained = s.detained;
+        b.bused = s.bused;
         b.stars = s.stars();
         b.parts = s.scoreParts();
         b.score = b.parts[5];

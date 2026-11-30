@@ -240,8 +240,9 @@ public final class MapView {
     // ------------------------------------------------------------------ people
 
     public static final int C_CIV = 0xFF37414F, C_FLEE = 0xFF6A5ACD, C_ZOMBIE = 0xFFE23B2E, C_POLICE = 0xFF2563EB,
-            C_ARMY = 0xFF2F855A;
-    private float[] dCiv = new float[0], dFlee = new float[0], dZ = new float[0], dP = new float[0], dA = new float[0];
+            C_ARMY = 0xFF2F855A, C_SNIPER = 0xFF7C3AED, C_QUEUE = 0xFF0E7490;
+    private float[] dCiv = new float[0], dFlee = new float[0], dZ = new float[0], dP = new float[0], dA = new float[0],
+            dS = new float[0], dQ = new float[0];
 
     /** Draws everyone at their place between the last step and this one (alpha 0..1). */
     public void drawAgents(Gfx g, Sim s, float alpha, float d) {
@@ -252,8 +253,10 @@ public final class MapView {
             dZ = new float[n * 2 + 256];
             dP = new float[n * 2 + 256];
             dA = new float[n * 2 + 256];
+            dS = new float[n * 2 + 256];
+            dQ = new float[n * 2 + 256];
         }
-        int nc = 0, nf = 0, nz = 0, np = 0, na = 0;
+        int nc = 0, nf = 0, nz = 0, np = 0, na = 0, ns = 0, nq = 0;
         float half = vw / 2f, halfH = vh / 2f, m = 8;
         for (int i = 0; i < n; i++) {
             byte k = s.kind[i];
@@ -266,6 +269,9 @@ public final class MapView {
                     if (s.state[i] == Sim.CALM) {
                         dCiv[nc++] = px;
                         dCiv[nc++] = py;
+                    } else if (s.state[i] == Sim.QUEUE) {
+                        dQ[nq++] = px;
+                        dQ[nq++] = py;
                     } else {
                         dFlee[nf++] = px;
                         dFlee[nf++] = py;
@@ -278,6 +284,10 @@ public final class MapView {
                 case Sim.POLICE:
                     dP[np++] = px;
                     dP[np++] = py;
+                    break;
+                case Sim.SNIPER:
+                    dS[ns++] = px;
+                    dS[ns++] = py;
                     break;
                 default:
                     dA[na++] = px;
@@ -293,6 +303,10 @@ public final class MapView {
             g.color(C_FLEE);
             g.dots(dFlee, nf / 2, dot);
         }
+        if (nq > 0) {
+            g.color(C_QUEUE);
+            g.dots(dQ, nq / 2, dot);
+        }
         float unit = dot * 1.35f;
         if (np > 0) {
             g.color(0xFFFFFFFF);
@@ -305,6 +319,12 @@ public final class MapView {
             g.dots(dA, na / 2, unit + 2.5f * d);
             g.color(C_ARMY);
             g.dots(dA, na / 2, unit);
+        }
+        if (ns > 0) {
+            g.color(0xFFFFFFFF);
+            g.dots(dS, ns / 2, unit + 2.5f * d);
+            g.color(C_SNIPER);
+            g.dots(dS, ns / 2, unit);
         }
         if (nz > 0) {
             g.color(0xFF8E1B12);

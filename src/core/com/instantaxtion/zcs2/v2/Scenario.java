@@ -3,11 +3,13 @@ package com.instantaxtion.zcs2.v2;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Everything that sets up one game before the player plans it: the town and the part of it played, the people, the
- * budget, what may be placed, patient zero, the clock and the targets. A mission is a fixed Scenario; a quick game
- * makes one from the player's choices.
+ * budget, what may be placed, patient zero, the clock, the targets and what happens on the way (mission events). A
+ * mission is a fixed Scenario; a quick game makes one from the player's choices.
  */
 public final class Scenario {
     /** The mission's id, or "quick". */
@@ -34,9 +36,47 @@ public final class Scenario {
     public int timeLimit = 1800;
     /** The share of the population to save for 1, 2 and 3 stars. */
     public float[] stars = {0.4f, 0.6f, 0.8f};
+    /** More breaches than this: one star at most. */
     public int breachesAllowed = 5;
-    /** Which of Plan.POLICE, ARMY, ROADBLOCK, ZONE may be placed. */
-    public boolean[] allowed = {true, true, true, true};
+    /** The star that also needs the outbreak contained (3 normally; 2 makes containment the goal; 0 never). */
+    public int containStars = 3;
+    /** Three stars also need no more breaches than this (-1: only breachesAllowed counts). */
+    public int breaches3 = -1;
+    /** Which Plan kinds may be placed. */
+    public boolean[] allowed = {true, true, true, true, true, true, true, true};
+
+    /** Something that happens at a set time in a mission. */
+    public static final class Event {
+        public static final int BUS = 1, BRIDGE = 2, EXIT_CLOSED = 3, FUNDS = 4, OUTBREAK = 5, REINFORCE = 6;
+        public int type;
+        /** Game seconds after the start. */
+        public int at;
+        public float x, y;
+        /**
+         * BUS: passengers, of whom m are infected. BRIDGE: the raised span's half width in meters; m its seconds up (0:
+         * for good). FUNDS: dollars. OUTBREAK: new zombies (and twice as many bitten). REINFORCE: the Plan kind (police,
+         * army) sent free to (x, y).
+         */
+        public int n, m;
+        /** The news when it happens, and the warning a minute before (empty: none). */
+        public String text = "", warn = "";
+
+        public Event() {
+        }
+
+        public Event(int type, int at, float x, float y, int n, int m, String warn, String text) {
+            this.type = type;
+            this.at = at;
+            this.x = x;
+            this.y = y;
+            this.n = n;
+            this.m = m;
+            this.warn = warn;
+            this.text = text;
+        }
+    }
+
+    public final List<Event> events = new ArrayList<Event>();
 
     public boolean generated() {
         return mapId == 0;
@@ -62,8 +102,22 @@ public final class Scenario {
         o.writeInt(timeLimit);
         for (int i = 0; i < 3; i++) o.writeFloat(stars[i]);
         o.writeInt(breachesAllowed);
-        for (int i = 0; i < 4; i++) o.writeBoolean(allowed[i]);
+        o.writeInt(containStars);
+        o.writeInt(breaches3);
+        o.writeInt(Plan.KINDS);
+        for (int i = 0; i < Plan.KINDS; i++) o.writeBoolean(allowed[i]);
         o.writeBoolean(pzHidden);
+        o.writeInt(events.size());
+        for (Event e : events) {
+            o.writeInt(e.type);
+            o.writeInt(e.at);
+            o.writeFloat(e.x);
+            o.writeFloat(e.y);
+            o.writeInt(e.n);
+            o.writeInt(e.m);
+            o.writeUTF(e.warn);
+            o.writeUTF(e.text);
+        }
     }
 
     public static Scenario read(DataInputStream in) throws IOException {
@@ -87,8 +141,59 @@ public final class Scenario {
         s.timeLimit = in.readInt();
         for (int i = 0; i < 3; i++) s.stars[i] = in.readFloat();
         s.breachesAllowed = in.readInt();
-        for (int i = 0; i < 4; i++) s.allowed[i] = in.readBoolean();
+        s.containStars = in.readInt();
+        s.breaches3 = in.readInt();
+        int kinds = in.readInt();
+        if (kinds < 0 || kinds > 64) throw new IOException("save is damaged");
+        for (int i = 0; i < kinds; i++) {
+            boolean a = in.readBoolean();
+            if (i < Plan.KINDS) s.allowed[i] = a;
+        }
         s.pzHidden = in.readBoolean();
+        int ne = in.readInt();
+        if (ne < 0 || ne > 64) throw new IOException("save is damaged");
+        for (int k = 0; k < ne; k++) {
+            Event e = new Event();
+            e.type = in.readInt();
+            e.at = in.readInt();
+            e.x = in.readFloat();
+            e.y = in.readFloat();
+            e.n = in.readInt();
+            e.m = in.readInt();
+            e.warn = in.readUTF();
+            e.text = in.readUTF();
+            s.events.add(e);
+        }
+        return s;
+    }
+
+    /** A copy to play (missions hand out fresh copies, so a game never changes the list). */
+    public Scenario copy() {
+        Scenario s = new Scenario();
+        s.id = id;
+        s.title = title;
+        s.brief = brief;
+        s.mapId = mapId;
+        s.genSeed = genSeed;
+        s.genSideM = genSideM;
+        s.centerX = centerX;
+        s.centerY = centerY;
+        s.areaM = areaM;
+        s.population = population;
+        s.budget = budget;
+        s.seed = seed;
+        s.pzFixed = pzFixed;
+        s.pzX = pzX;
+        s.pzY = pzY;
+        s.pzCount = pzCount;
+        s.timeLimit = timeLimit;
+        s.stars = stars.clone();
+        s.breachesAllowed = breachesAllowed;
+        s.containStars = containStars;
+        s.breaches3 = breaches3;
+        s.allowed = allowed.clone();
+        s.pzHidden = pzHidden;
+        for (Event e : events) s.events.add(new Event(e.type, e.at, e.x, e.y, e.n, e.m, e.warn, e.text));
         return s;
     }
 

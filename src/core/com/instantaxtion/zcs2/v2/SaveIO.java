@@ -19,7 +19,7 @@ import java.util.zip.InflaterInputStream;
  */
 public final class SaveIO {
     static final int MAGIC = 0x5A435332; // "ZCS2"
-    static final int VERSION = 1;
+    static final int VERSION = 2;
     public static final String SLOT = "game.zcs";
 
     private SaveIO() {

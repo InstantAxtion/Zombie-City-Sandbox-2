@@ -90,6 +90,19 @@ final class Driver {
         tapWorld(s[0], s[1]);
     }
 
+    /** Draws a fence through the screen: the tool, then its two ends. */
+    void fence(float x0, float y0, float x1, float y1) {
+        MapView v = game.play.view;
+        v.cx = (x0 + x1) / 2;
+        v.cy = (y0 + y1) / 2;
+        v.zoom = Math.max(v.zoom, 1.5f);
+        v.clamp();
+        frame(1 / 60f);
+        if (game.play.tool != Plan.FENCE) mustTap(Play.A_TOOL, Plan.FENCE);
+        tapWorld(x0, y0);
+        tapWorld(x1, y1);
+    }
+
     /** Runs the game for so many real seconds without drawing (the simulation at the chosen speed). */
     void run(float seconds) {
         float dt = 1 / 30f;
