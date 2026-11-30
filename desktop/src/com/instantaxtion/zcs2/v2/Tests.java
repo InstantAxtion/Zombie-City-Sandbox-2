@@ -113,7 +113,7 @@ public final class Tests {
             public void run() throws Exception {
                 check(Maps.list().size() == 3, "three bundled towns, got " + Maps.list().size());
                 for (Maps.Entry e : Maps.list()) {
-                    check(!e.name.contains("Whitby"), "no British towns");
+                    check(!e.region.matches(".*(England|Scotland|Wales|United Kingdom).*"), "no British towns: " + e.name);
                     Scenario s = quick(e.name, 2400, 500, 1);
                     Town t = s.buildTown();
                     check(t.exits.size() >= 2, e.name + ": exits " + t.exits.size());

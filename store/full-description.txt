@@ -1,33 +1,20 @@
-Zombie City Sandbox 2 is a zombie outbreak simulator the size of a country.
+Zombie City Sandbox 2 is an outbreak containment game. An outbreak is about to start in a real town. You have a budget, a map and a few minutes. Save as many people as you can.
 
-A whole nation lives its day in your phone: a capital of over a million people, five cities, fifty towns and hundreds of villages, joined by interstates, railways, rivers and bridges, with farms, forests, a coast, army bases, an airport, prisons and power stations. Every street, building and person is there. Start an outbreak anywhere and watch the whole country respond.
+PLAN YOUR DEFENSES
+Before the outbreak, the clock is stopped. Place police and army squads, roadblocks and safe zones on a budget. See where patient zero is, or pick it yourself in a quick game. Then start the outbreak.
 
-ONE CAMERA, STREET TO COUNTRY
-Pinch from a single street corner, where every person, car and shot is drawn, out to the whole country, where the infection bleeds red across the map, hordes march on towns, refugee columns fill the roads and army formations hold their front lines.
+WATCH IT SPREAD, AND REACT
+Thousands of people live, flee and evacuate in real time. A bitten person turns a minute or so later, and until then keeps running: into crowds, into safe zones and out of town. Pause, or play at 1x, 2x or 4x. Send your squads where they're needed, block streets, and sound the alarm when the time is right.
 
-PLAY AT ANY LEVEL
-- God: paint up to a quarter of a million of the dead, place any unit, build, strike, take over anyone.
-- President: alert levels, martial law, quarantines, evacuations, air strikes and every formation.
-- Military, incident and precinct commanders, or a squad leader.
-- A police officer on patrol, or one survivor trying to live through it: hide, barricade the door, scavenge food, water, medkits and guns, drive what's left in the tank, keep your companions alive.
+REAL TOWNS
+Play in Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made from OpenStreetMap data, or in a made-up town from any seed.
 
-A COUNTRY THAT RESPONDS
-People call 911. Police come out of their stations, the army moves in battalions, helicopters fly squads in and lift people out, ambulances carry the bitten to hospital (and the infection with them), fire crews fight the blazes, engineers build walls and blow bridges, and outside help arrives as the alert rises. Officials decide on what they believe, not what is true. Power, water, phones, food, fuel and public trust all fail and recover.
+MISSIONS AND QUICK GAMES
+Four missions, each with its own town, budget and targets, and a quick game on any town with your own rules. Every game ends in a debrief: lives saved, evacuated and sheltered, breaches, a score and up to three stars.
 
-TIME AND WEATHER
-An hour a minute, or fast-forward through weeks of war. Cold slows the dead, heat rots them, fog and rain hide them.
+CLEAN AND FAST
+A flat, readable map you can drag and pinch, made for one hand in portrait. Smooth with thousands of people on screen on a mid-range phone. Your game is saved when you leave and picks up exactly where it was.
 
-COUNTRIES OF THEIR OWN
-Coast, river valley, highlands, lakes, islands, an archipelago linked by ferries, desert, swamp and the frozen north.
+Offline, no account, no ads, no in-app purchases and no data collected.
 
-SCENARIOS, CAMPAIGNS AND YOUR OWN
-A lab leak, a crashed airliner, a prison riot, a summer festival; hold the capital for 30 days, evacuate the coast, retake a fallen state. Make your own scenarios with triggers and goals, share a challenge code so a friend plays the same game, and mod everything through one content file.
-
-DIRECTOR MODE
-Every game is recorded. Replay the whole outbreak exactly, scrub through it, fly the camera along a path, and export clips as animated GIFs.
-
-LEARN AS YOU PLAY
-A short guided game teaches the controls, and every tool explains itself the first time.
-
-MADE FOR PHONES
-Offline, no account, no ads, no in-app purchases and no data collected. Every picture and sound is made by code, so the download is small. Accessibility options: captions with directions, mono sound, a colour-blind palette, larger buttons and a 30 fps battery saver. On slower phones the game lowers its own detail to keep running smoothly.
+Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).

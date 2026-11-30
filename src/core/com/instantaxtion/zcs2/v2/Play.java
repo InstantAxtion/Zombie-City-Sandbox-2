@@ -325,7 +325,7 @@ final class Play {
 
     private void drawTopBar(Ui ui, Gfx g, float d) {
         float bh = 84 * d;
-        g.color(Ui.PANEL);
+        g.color(0xFFFFFFFF);
         g.fillRect(0, 0, ui.w, bh);
         g.color(Ui.PANEL_LINE);
         g.fillRect(0, bh - 1, ui.w, 1);
@@ -373,7 +373,7 @@ final class Play {
 
     private float sheet(Ui ui, Gfx g, float h) {
         float d = ui.d, y = ui.h - h;
-        g.color(Ui.PANEL);
+        g.color(0xFFFFFFFF);
         g.fillRoundRect(0, y, ui.w, h + 20 * d, 18 * d);
         g.color(Ui.PANEL_LINE);
         g.fillRoundRect(ui.w / 2f - 18 * d, y + 6 * d, 36 * d, 4 * d, 2 * d);

@@ -1,9 +1,28 @@
 # Changelog
 
 Every release of Zombie City Sandbox 2, newest first. The version lives in one place, `Texts.VERSION` in
-`src/core/com/instantaxtion/zcs2/Texts.java`; `build.sh` makes the Android `versionName` from it and the
-`versionCode` as major × 100 + minor × 10 + patch (1.4 is 140). The in-game "What's new" screen (`Texts.NOTES`)
-shows the same list; the dates are those of the commits that set each version.
+`src/core/com/instantaxtion/zcs2/v2/Texts.java`; `build.sh` makes the Android `versionName` from it and the
+`versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
+(`Texts.WHATS_NEW`) says the same in a few lines.
+
+## 2.0 (2026-11-30)
+
+A brand new game, rebuilt from scratch: contain the outbreak, save the town.
+
+- One clear goal: keep people alive. Get them out through the exits or into safe zones, and stop the infection
+  before it gets out of town.
+- Real towns from OpenStreetMap: Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany). Or a made-up
+  town from any seed.
+- Plan first: place police, soldiers, roadblocks and safe zones on a budget, and see (or pick) where patient zero is.
+- Then react live: pause, 1x, 2x or 4x; move squads; add roadblocks and squads; sound the alarm once the outbreak
+  is confirmed.
+- Bitten people turn a minute or so later, and until then they keep running: into crowds, safe zones and out of
+  town.
+- A debrief scores lives saved and evacuated, with up to three stars and your best score.
+- Four missions and a quick game on any town.
+- A clean, flat map you can pan and pinch, with thousands of people moving smoothly.
+- Your game is saved when you leave and picks up exactly where it was.
+- Gone: the 1.x country sandbox, roles, survivor mode, base building and the rest. They're in the git history.
 
 ## 1.9 (2026-11-30)
 
@@ -12,7 +31,7 @@ Plan ahead.
 - Planning phase: place police, army, roadblocks, barricades, checkpoints and quarantines on a budget, pick patient zero and when, then start the outbreak. On for missions; optional for any game.
 - 12 Containment missions with a budget, a goal, a clock, a score and 1-3 stars, plus a debrief and personal bests in Records.
 - Clean map style (Settings): flat, readable and much cheaper to draw.
-- Real places: Whitby, Kinsale and Lindau converted from OpenStreetMap (ODbL), and Import map file in Settings.
+- Real places: three towns converted from OpenStreetMap (ODbL), and Import map file in Settings.
 
 ## 1.8 (2026-11-30)
 

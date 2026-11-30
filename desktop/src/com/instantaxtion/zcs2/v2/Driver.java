@@ -94,6 +94,8 @@ final class Driver {
     void run(float seconds) {
         float dt = 1 / 30f;
         for (float t = 0; t < seconds && game.screen == Game.S_PLAY; t += dt) game.play.update(dt);
+        // a few frames as the player would see them (toasts fade)
+        for (int k = 0; k < 100 && game.screen == Game.S_PLAY; k++) frame(dt);
         settle();
     }
 

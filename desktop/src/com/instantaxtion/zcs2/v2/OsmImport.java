@@ -27,7 +27,7 @@ import org.xml.sax.helpers.DefaultHandler;
  * bridges and place names, projected to the game's 4 m tiles over a square map.
  *
  * <pre>
- *   java -cp build/test com.instantaxtion.zcs2.v2.OsmImport [--name "Whitby"] [--bbox minlon,minlat,maxlon,maxlat]
+ *   java -cp build/test com.instantaxtion.zcs2.v2.OsmImport [--name "Mystic"] [--bbox minlon,minlat,maxlon,maxlat]
  *        [--max-km 16] out.zcm in.osm [more.osm ...]
  * </pre>
  *
@@ -215,7 +215,7 @@ public final class OsmImport {
         return v.length() > 0 && !v.equals("no");
     }
 
-    /** x, y in metres of node index i. */
+    /** x, y in meters of node index i. */
     private int px(int i) {
         return (int) Math.round((lon[i] - lonC) * kx + sideM / 2.0);
     }
@@ -735,7 +735,7 @@ public final class OsmImport {
         return in;
     }
 
-    /** Douglas-Peucker in metres; keep marks points that must stay (junctions). Closed rings stay closed. */
+    /** Douglas-Peucker in meters; keep marks points that must stay (junctions). Closed rings stay closed. */
     static int[] simplify(int[] p, boolean[] keep, double tol) {
         int n = p.length / 2;
         if (n <= 2) return p;

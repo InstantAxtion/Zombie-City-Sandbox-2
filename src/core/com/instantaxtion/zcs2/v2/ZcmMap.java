@@ -20,14 +20,14 @@ import java.util.zip.InflaterInputStream;
  * <p>The file: "ZCM1", the format version, then a deflated stream of: the name, the attribution, the source and its
  * latitude/longitude box, the side in tiles, a string table, then areas (each a kind and its rings, filled even-odd),
  * lines (a kind, flags and points), buildings (a kind, levels, a name and a footprint), points of interest and places.
- * Points are varint deltas in metres. A map is known by the hash of its bytes (its id), which a game started on it
+ * Points are varint deltas in meters. A map is known by the hash of its bytes (its id), which a game started on it
  * keeps: saves find the map again by that id (see Maps).
  */
 public final class ZcmMap {
     static final int MAGIC = 0x5A434D31; // "ZCM1"
     static final int VERSION = 1;
     public static final String OSM_CREDIT = "© OpenStreetMap contributors";
-    /** Metres in a tile. */
+    /** Meters in a tile. */
     public static final int M_PER_TILE = 4;
     /** The largest side a real map may have, in tiles (16 km: today's maps' scale, not the streamed nation's). */
     public static final int MAX_SIDE = 4032;
@@ -53,7 +53,7 @@ public final class ZcmMap {
 
     public static final class Area {
         public int kind;
-        /** Rings, each x0,y0,x1,y1... in metres. */
+        /** Rings, each x0,y0,x1,y1... in meters. */
         public final List<int[]> rings = new ArrayList<int[]>();
     }
 
