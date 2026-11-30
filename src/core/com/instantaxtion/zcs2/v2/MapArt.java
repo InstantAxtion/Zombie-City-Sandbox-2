@@ -7,12 +7,14 @@ package com.instantaxtion.zcs2.v2;
  */
 public final class MapArt {
     // the palette: muted ground, white streets, warm gray buildings, soft blue water
-    public static final int GROUND = 0xFFEDEAE2, PARK = 0xFFD5E6C8, FOREST = 0xFFC6DDB5, FARM = 0xFFF0EBD6,
-            SAND = 0xFFF2E8CB, MARSH = 0xFFD7E5D6, PAVED = 0xFFE4E1DA, RESIDENTIAL = 0xFFEAE6DD, COMMERCIAL = 0xFFEDE2DB,
-            INDUSTRIAL = 0xFFE5E2E8, WATER = 0xFFA8CBE4, WATER_EDGE = 0xFF94BCDA, CASING = 0xFFCDC6B9,
-            BRIDGE_CASING = 0xFF8F887C, ROAD = 0xFFFFFFFF, MAJOR = 0xFFFFF2CC, MOTORWAY = 0xFFFBDDA8, PATH = 0xFFD8D1C3,
-            RAIL = 0xFF9E978C, BUILDING = 0xFFD3CCC0, BUILDING_EDGE = 0xFFBDB5A7, HOSPITAL = 0xFFEBC5C5,
-            POLICE = 0xFFC3D3EC, SCHOOL = 0xFFEADDB4, CHURCH = 0xFFDCD0E5, CIVIC = 0xFFD9D3E8;
+    // 2.3: a little warmer and clearer: greens and blues with more life, buildings that stand off the ground with a
+    // soft shadow, and a shaded shore
+    public static final int GROUND = 0xFFF0EDE5, PARK = 0xFFCDE5BD, FOREST = 0xFFBBD9A6, FARM = 0xFFF1ECD5,
+            SAND = 0xFFF3E7C6, MARSH = 0xFFD2E4D1, PAVED = 0xFFE5E2DB, RESIDENTIAL = 0xFFEBE7DE, COMMERCIAL = 0xFFF0E3DA,
+            INDUSTRIAL = 0xFFE6E3EA, WATER = 0xFF9DC9EA, WATER_EDGE = 0xFF7FB1D8, CASING = 0xFFD2CABC,
+            BRIDGE_CASING = 0xFF8F887C, ROAD = 0xFFFFFFFF, MAJOR = 0xFFFFEDB8, MOTORWAY = 0xFFF9D08A, PATH = 0xFFD8D1C3,
+            RAIL = 0xFF9A938A, BUILDING = 0xFFD8D0C3, BUILDING_EDGE = 0xFFB9B0A1, HOSPITAL = 0xFFEFC4C4,
+            POLICE = 0xFFC0D3EF, SCHOOL = 0xFFEDDDAE, CHURCH = 0xFFDDCFE8, CIVIC = 0xFFDAD2EC, SHADOW = 0x2E3A2A18;
 
     private final Town t;
     private final int[] lineStamp, buildingStamp;
@@ -73,7 +75,16 @@ public final class MapArt {
                 g.fillRings(a.xy, a.starts, a.rings);
             }
         float px = 1 / pxPerM;
-        water(g, x0, y0, x1, y1, Math.max(0.5f, 1.5f * px));
+        // the water: its edge color, then the water itself a little down and right of it, so the banks seem to
+        // shade it on their sunny side
+        float lap = Math.max(0.5f, 1.5f * px), off = Math.max(1.2f * px, 0.9f);
+        g.color(WATER_EDGE);
+        water(g, x0, y0, x1, y1, lap);
+        g.save();
+        g.translate(off, off * 1.3f);
+        g.color(WATER);
+        water(g, x0 - off, y0 - off * 1.3f, x1, y1, lap);
+        g.restore();
         stamp++;
         int bx0 = clampB((int) (x0 / Town.BUCKET)), bx1 = clampB((int) (x1 / Town.BUCKET));
         int by0 = clampB((int) (y0 / Town.BUCKET)), by1 = clampB((int) (y1 / Town.BUCKET));
@@ -86,6 +97,24 @@ public final class MapArt {
                         lineStamp[k] = stamp * 4 + pass;
                         line(g, t.lines.get(k), pass, px);
                     }
+        }
+        // soft shadows: each building's shape, offset down and right, under the buildings
+        if (pxPerM >= 0.45f) {
+            stamp++;
+            float so = Math.max(1.6f, 1.4f * px);
+            g.save();
+            g.translate(so * 0.7f, so);
+            g.color(SHADOW);
+            for (int by = by0; by <= by1; by++)
+                for (int bx = bx0; bx <= bx1; bx++)
+                    for (int k : t.buildingBuckets[by * t.bw + bx]) {
+                        if (buildingStamp[k] == stamp) continue;
+                        buildingStamp[k] = stamp;
+                        Town.Shape b = t.buildings.get(k);
+                        if (b.x1 < x0 - so || b.y1 < y0 - so || b.x0 > x1 || b.y0 > y1) continue;
+                        g.fillPoly(b.xy, b.xy.length / 2);
+                    }
+            g.restore();
         }
         stamp++;
         float edge = Math.max(0.35f, 0.8f * px);
@@ -165,7 +194,6 @@ public final class MapArt {
         int W = t.W, H = t.H, C = Town.CELL;
         int cx0 = Math.max(-1, (int) (x0 / C) - 1), cx1 = Math.min(W - 1, (int) (x1 / C) + 1);
         int cy0 = Math.max(-1, (int) (y0 / C) - 1), cy1 = Math.min(H - 1, (int) (y1 / C) + 1);
-        g.color(WATER);
         float h = C / 2f;
         for (int cy = cy0; cy <= cy1; cy++) {
             int run = -1;

@@ -19,6 +19,8 @@ public final class Maps {
         public int sideM;
         /** Where it is, for the town picker ("Connecticut, USA"). */
         public String region = "";
+        /** Where it is on the world map (the middle of its map's box), or 0, 0 if its map doesn't say. */
+        public double lat, lon;
     }
 
     private static final List<Entry> library = new ArrayList<Entry>();
@@ -49,6 +51,8 @@ public final class Maps {
                     e.file = "maps/" + n;
                     e.sideM = h.side * ZcmMap.M_PER_TILE;
                     e.region = regionOf(h.name);
+                    e.lat = (h.minLat + h.maxLat) / 2;
+                    e.lon = (h.minLon + h.maxLon) / 2;
                     library.add(e);
                 } catch (IOException ignored) {
                     // a bundled map that doesn't read is left out

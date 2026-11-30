@@ -1,4 +1,4 @@
-# Zombie City Sandbox 2, version 2.2: design
+# Zombie City Sandbox 2, version 2.3: design
 
 Version 2.0 is a new game written from scratch. It has one mode: **outbreak containment**. You get a real town
 (from OpenStreetMap) or a generated one, a budget and a few minutes' warning. You plan your defenses, then watch the
@@ -7,7 +7,9 @@ zones, and stopping the infection before it gets out.
 
 This document is the spec. Phase 1 was 2.0; Phase 2 was 2.1: checkpoints, snipers, quarantine fences, ammunition and
 resupply, reinforcements, safe zones with guards and a bus, ten missions with goals and events, a balance pass with a
-bot, and the slow field rebuilds spread over several steps. **2.2 (this release) adds progression** (section 6a):
+bot, and the slow field rebuilds spread over several steps. 2.2 added progression (section 6a). **2.3 (this release)
+is polish** (section 7a): sound, vibration, the world map, a clearer map, motion, the tour, accessibility.
+2.2's progression (section 6a):
 missions in order, tools and quick game towns unlocked by stars, and force upgrades bought with command points.
 Later phases are listed at the end.
 
@@ -313,9 +315,80 @@ upgrade doesn't give the basic bot three stars on most missions.
   until a finer one is ready.
 * Menus: Main (Continue, Missions, Quick game, Progress, Settings, Help), Missions (list with stars and best scores,
   locked ones greyed), the brief (facts, tools, locked tools, upgrades, events, targets), Quick game setup (a locked
-  town says which mission opens it), Progress (section 6a), Settings (show FPS, vibration; reset progress at the
-  bottom, with a confirmation), Help (how to play, What's new by version, credits and map attribution). Every button
+  town says which mission opens it), Progress (section 6a), Settings (sound and volumes, vibration, larger text,
+  color-blind colors, heat, FPS, the tour; reset progress at the bottom, with a confirmation), Help (how to play, What's new by version, credits and map attribution). Every button
   drawn is handled (a test taps them all, on every screen including Progress).
+
+## 7a. Polish (2.3)
+
+**Sound.** Every sound is synthesised in code when the app starts (`Sfx`: noise, oscillators, envelopes, one-pole and
+state-variable filters, echoes; 25 sounds, 44 s, about 0.4 s to make, on the audio thread so the game doesn't wait),
+16-bit mono at 22,050 Hz; loops (two ambience beds, two engines) are cross-faded end into start. `Mixer` plays up to
+24 voices (gain, pan, pitch; gains ramp over each buffer so nothing clicks; a soft limiter) into 16-bit stereo, and
+caps each kind (gunfire 6, groans 3, screams 2, the interface 3, the rest 6); it allocates nothing while rendering.
+On Android a thread writes it to a streaming `AudioTrack` (the music stream: the volume buttons work), stopped when
+the app is put away. `Audio` decides what plays, once a frame, by **reading** the simulation and the screen:
+
+| Sound | From |
+|---|---|
+| Gunfire (pistol, rifle, sniper rifle) | new shots in `Sim.fx*`, by `fxKind` (who fired); 3 a frame at most |
+| Groans | a zombie on screen picked at random, more often the more there are (one off screen, faint, if none) |
+| Screams | new bite marks (`Sim.mark*`), at most every 0.35 to 0.75 s |
+| Breach buzzer, siren | new breach marks (every 2.5 s at most); the alarm going on |
+| Engines | the nearest moving bus and supply truck (loops, level by distance) |
+| Chimes, radio, crash, unit lost | the game's news (`Sim.E_*`): warnings, arrivals, barriers down, units lost |
+| Thud and money, taps, stars, stingers | placing, buttons, the debrief |
+| Ambience | a calm bed (menus, planning) and a tense one rising with zombies / (5% of the people + 25) |
+
+A sound on the map is quieter the farther it is from the middle of the screen and the farther out the zoom, and
+panned left or right. `Audio` has its own random numbers. Two screen-only records were added to `Sim`: who fired each
+shot (`fxKind`) and where bites landed and the infected got out (`mark*`, a ring of 256); like the existing shot and
+corpse rings, they're written in the step (no allocation), never read by the game, not saved and not hashed. A test
+plays a game through the screen with sound mixed, heat on and the camera moving, and again silent, and again from its
+plan and command log with no screen: all three hashes match.
+
+**Vibration**: patterns for something placed (12 ms), a unit or checkpoint lost, a breach (the first, then every
+fifth), a warning, a win and a loss; off in Settings.
+
+**The world map** (`World`): Missions opens it (or the list: a "List"/"Map" pill switches, and the choice is kept).
+The land is Natural Earth's 1:110m land polygons (public domain, credited "Made with Natural Earth"), simplified with
+Douglas-Peucker at 0.25 degrees and without islands under 2.5 square degrees by the desktop tool `WorldGen` into
+`assets/world/land.bin` (85 rings, 2,530 points, 10 KB). Equirectangular, longitude squeezed by cos 35°. Pins: each
+bundled or imported map at the middle of its map's latitude/longitude box (one without coordinates goes in a tray of
+buttons), and each made-up mission town at a made-up place in a US state that suits its name (Cypress Junction in
+Georgia, Cedar Point in Texas, Birch Landing in Minnesota, Spruce Rapids in Montana, Oak Lake in Oregon). A pin shows
+its stars (gold when all are won), or a padlock and what opens it; labels show where they don't cover each other (the
+picked one first); towns out of sight get a chip at that edge. A tap opens a card: the town's missions (locked ones
+say why) and "Quick game here". It opens on the Americas; Europe is a swipe or a tap on its chip away. Pan, pinch,
+glide and smooth zoom as on the town map.
+
+**The map's look.** Warmer palette; buildings cast a soft shadow (their shape, offset) and the water a shaded edge,
+both made once into the tiles; drop shadows under markers, the top bar, the sheet and people when zoomed in; every
+tool and marker has an icon drawn in code (`Icons`); muzzle flashes; blood where zombies fall (40 s of game time) and
+rings where bites land (30 s), fading; pulsing rings where something went wrong (breach, zone overrun, checkpoint
+lost, fence broken), with an arrow at the edge when off screen. **Infection heat** (the flame button, or Settings):
+zombies splatted on a grid of up to 128 x 128, blurred twice, eased from the last update, a few times a second,
+uploaded as one small picture and stretched over the town (the scaling smooths it). Only zombies count: the bitten
+who haven't turned stay hidden.
+
+**Motion.** A flick keeps the map gliding (speed from the last moves, decaying at e^-4.5t); double tap and the wheel
+zoom smoothly. Movement between steps was already interpolated. Screens slide 40 dp and fade in over 0.28 s; buttons
+sink 1.5 dp when pressed; dialogs (pause, end, reset) are one style and rise in; the debrief pops its stars in one by
+one (0.55 s, then every 0.42 s, with a chime a note higher each) and counts the score up over 1.5 s; a tap shows it
+all. A town loads on a background thread behind a loading screen (its picture, a spinner, tips). Mission cards show
+their town, drawn in the background once (`Thumbs`).
+
+**The tour** (`Tutorial`) on the first mission, the first time: welcome; the tools (only Police can be tapped); post
+the squad (only the map can be tapped, patient zero's ring circled); Start (everything open); the clock (try 2x);
+orders and the alarm. Skip at any step (or Back); take it again from Help or Settings.
+
+**Accessibility and layout.** Larger text (x1.15); color-blind colors from Okabe and Ito's palette (infected orange
+with a heavier black ring, healthy dark gray, fleeing sky blue, queuing pink, police blue, army bluish green; the heat
+goes yellow to vermilion); one type scale (`Ui.T_*`) and spacing; labels shrink to fit (to 3/4) and then end with an
+ellipsis. The safe area: on Android the map is drawn under a notch or camera hole and the bars and buttons are kept
+below it (`Game.setInsets`). The test `ui.labels-fit` draws every screen (lists scrolled to the end, every brief, the
+world map and every pin's card, the cards, dialogs, the tour, the debrief) at 360 dp, usual and larger text, with a
+camera hole, and checks every label stays on screen, inside its button or card, and clear of the labels around it.
 
 ## 8. Time controls
 
@@ -357,6 +430,10 @@ Pause, 1x, 2x, 4x. The game pauses itself when the app goes to the background. P
   0.43 ms on average, 99th percentile 1.3 ms, worst 2.9 ms, field work spread over 38 steps, 0 bytes allocated.
 * Spatial hash of 16 m buckets rebuilt each tick (head/next int arrays). Expensive queries are staggered: zombies
   look for targets every 4 ticks, people check for threats every 4 ticks, units every 2.
+* Rendering (2.3, `perf.render`): a crowded frame (Lindau, 5,000 people, the outbreak well along, heat on, 1080 x
+  2340) costs 0.7 ms of the game's own work on the desktop (0.5 ms zoomed in) and allocates under 400 bytes (labels
+  that rarely change are kept, scratch arrays reused); Java2D, a software renderer, takes about 60 ms to fill it, a
+  phone's GPU far less. The mixer renders a second of a full 24-voice mix in about 3 ms.
 * Rendering: the map comes from cached tiles (opaque 16-bit bitmaps on Android); people are batched dots, one
   `drawPoints` call per color.
 
@@ -388,8 +465,9 @@ Pause, 1x, 2x, 4x. The game pauses itself when the app goes to the background. P
 |---|---|
 | 1 (2.0) | Towns (3 real, generated), flat renderer with pan and pinch, civilians (calm, flee, evacuate), contact infection with incubation, zombies (wander, chase, scent, noise), police and army squads that shoot and move, roadblocks, safe zones, planning with budget and patient zero, live phase with pause/1x/2x/4x and town alarm, debrief and score, 4 missions and quick game, save and resume, determinism, save/load, mission and 5,000-agent performance tests. |
 | 2 (2.1) | Checkpoints at exits (the answer to breaches), snipers, quarantine fences, ammunition with supply points and trucks, reinforcements arriving at exits, safe zones with guards, capacity and a bus, 10 missions with goals and events (bus, bridge, road closed, money, outbreak, help), mop-up after the town empties, a balance pass with a bot over every mission and seed, field rebuilds spread over steps. |
-| **2.2 (this release)** | Progression: missions in order, tools and quick game towns unlocked by stars, force upgrades bought with command points (fixed per game, saved with it), a Progress screen, a progress file with a CRC and a backup copy. |
-| 3 | Air support and mortars with friendly fire, night and weather, sound (synth effects, sparse music), haptics. |
+| 2.2 | Progression: missions in order, tools and quick game towns unlocked by stars, force upgrades bought with command points (fixed per game, saved with it), a Progress screen, a progress file with a CRC and a backup copy. |
+| **2.3 (this release)** | Polish: synthesised sound and an ambience bed, vibration, the world map of towns, a clearer map with shadows, effects and infection heat, gliding and smooth zoom, screen transitions, the debrief's reveal, town pictures, background loading, the first-mission tour, larger text, color-blind colors, the safe area, every label fitting a 360 dp phone. |
+| 3 | Air support and mortars with friendly fire, night and weather, sparse music. |
 | 4 | Replays (watch, scrub, share as a code), a challenge code for quick games, a daily outbreak. |
 | 5 | Map import on the phone (pick a .zcm), larger towns (up to 8 km) with a streamed grid, OpenGL renderer if Canvas is the limit. |
-| 6 | Polish: tutorial overlays, accessibility (color-blind palette, text size), localization. |
+| 6 | Localization. |

@@ -19,6 +19,10 @@ final class Driver {
         this.h = h;
         pf = platform;
         pf.density = density;
+        // the first-time tour is tested on its own; everywhere else it's been seen
+        if (pf.pref("tutorial", null) == null) pf.setPref("tutorial", "done");
+        // Missions opens the list (the world map has tests of its own)
+        if (pf.pref("missions.view", null) == null) pf.setPref("missions.view", "list");
         game = new Game(pf);
         img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
     }
@@ -32,9 +36,18 @@ final class Driver {
     /** Frames until the loading screen is gone. */
     void settle() {
         for (int k = 0; k < 6; k++) frame(1 / 60f);
-        int guard = 0;
-        while (game.screen == Game.S_LOADING && guard++ < 50) frame(1 / 60f);
+        // a town loads on its own thread: wait for it (a minute at most)
+        long until = System.nanoTime() + 60_000_000_000L;
+        while (game.screen == Game.S_LOADING && System.nanoTime() < until) {
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+            frame(1 / 60f);
+        }
         if (game.play != null) game.play.view.allTilesNow = true;
+        game.skipAnimations();
         frame(1 / 60f);
     }
 
@@ -112,7 +125,14 @@ final class Driver {
         settle();
     }
 
+    /** A screenshot of the screen as it settles (every animation run to its end). */
     void shot(File dir, String name) throws java.io.IOException {
+        game.skipAnimations();
+        shotNow(dir, name);
+    }
+
+    /** A screenshot of this very moment (an animation part way through). */
+    void shotNow(File dir, String name) throws java.io.IOException {
         frame(1 / 60f);
         dir.mkdirs();
         javax.imageio.ImageIO.write(img, "png", new File(dir, name + ".png"));

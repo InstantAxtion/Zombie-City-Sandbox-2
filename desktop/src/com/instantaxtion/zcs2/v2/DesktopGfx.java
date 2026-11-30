@@ -198,5 +198,9 @@ public final class DesktopGfx implements Gfx {
 
         public void recycle() {
         }
+
+        public void setPixels(int[] argb, int w, int h) {
+            img.setRGB(0, 0, w, h, argb, 0, w);
+        }
     }
 }

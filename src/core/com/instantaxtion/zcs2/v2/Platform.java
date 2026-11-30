@@ -31,6 +31,9 @@ public interface Platform {
 
     void vibrate(int ms);
 
+    /** A pattern: off, on, off, on... in milliseconds (the first is the wait before the first buzz). */
+    void vibrate(long[] pattern);
+
     /** Leaves the app. */
     void exit();
 }

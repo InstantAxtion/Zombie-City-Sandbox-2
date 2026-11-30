@@ -29,6 +29,7 @@ public final class DesktopMain extends JPanel {
         DesktopPlatform pf = new DesktopPlatform(new File(System.getProperty("user.home"), ".zcs2v2"));
         pf.density = 1.25f;
         game = new Game(pf);
+        if (!Boolean.getBoolean("zcs2.nosound")) new DesktopAudio(game.mixer).start();
         MouseAdapter m = new MouseAdapter() {
             public void mousePressed(MouseEvent e) { game.touch(Game.DOWN, 0, e.getX(), e.getY()); }
             public void mouseDragged(MouseEvent e) { game.touch(Game.MOVE, 0, e.getX(), e.getY()); }

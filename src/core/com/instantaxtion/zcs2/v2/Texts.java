@@ -6,13 +6,25 @@ public final class Texts {
     }
 
     /** The one place the version lives: build.sh makes versionName from it and versionCode = major*100+minor*10+patch. */
-    public static final String VERSION = "2.2.0";
+    public static final String VERSION = "2.3.0";
 
     public static final String NAME = "Zombie City Sandbox 2";
     public static final String TAGLINE = "Outbreak containment";
 
     /** What's new (Help, What's new), newest version first: the version, then its lines. */
     public static final String[][] WHATS_NEW = {
+            {"2.3",
+                    "Sound: gunfire for each kind of unit, groans from the zombies you can see, screams, the alarm siren, engines, warnings, and a tense background that grows with the outbreak. All made by the game itself.",
+                    "Volume for everything, the effects and the background, and a sound switch, in Settings.",
+                    "Vibration when you place something, lose a unit, on a breach, a warning and a win.",
+                    "A clearer map: soft shadows, warmer colors, muzzle flashes, blood that fades, and pulsing rings where the infected get out.",
+                    "Infection heat: a red fog where the zombies gather. Turn it on with the flame on the map.",
+                    "The map glides after a flick, and zooms smoothly.",
+                    "A tour on the first mission shows you the controls. Skip it, or take it again from Help.",
+                    "Choose a town on a world map: a pin for each town, with your stars, what's locked, its missions and a quick game there. The list is still a tap away.",
+                    "Mission cards show their town; the debrief reveals your stars one by one.",
+                    "Larger text and color-blind colors in Settings. Every word fits on a small phone.",
+            },
             {"2.2",
                     "Unlocks: the missions open one by one. Win a mission (one star or more) to open the next.",
                     "Tools unlock as you earn stars: police, roadblocks and checkpoints from the start, then safe zones, snipers, army squads, quarantine fences and supply points.",
@@ -87,7 +99,23 @@ public final class Texts {
                     + "next. Some tools unlock as your stars add up: a tool you don't have yet shows its stars in the "
                     + "planning bar. Each star is also a command point: spend them in Progress on force upgrades, three "
                     + "tiers each. A game keeps the upgrades it was planned with; Reset upgrades gives every point back."},
-            {"Controls", "Drag to move the map, pinch to zoom, double tap to zoom in. The back button pauses the game."},
+            {"Infection heat", "The flame button on the map shows a red fog where the zombies gather, so you can see at a "
+                    + "glance where the outbreak is worst. The bitten who haven't turned yet don't show."},
+            {"Controls", "Drag to move the map (a flick keeps it gliding), pinch to zoom, double tap to zoom in. The back "
+                    + "button pauses the game."},
+            {"Settings", "Sound and its volumes, vibration, larger text, color-blind colors (the infected in orange with a "
+                    + "dark ring) and the infection heat are in Settings."},
+    };
+
+    /** Shown while a town loads, one every few seconds. */
+    public static final String[] TIPS = {
+            "Checkpoints at the exits stop the infected from leaving town.",
+            "Gunfire draws zombies in: a squad is also bait.",
+            "The bitten look like everyone else for a minute or so.",
+            "Pause any time: orders can be given while paused.",
+            "Squads low on ammo show an amber dot. Send a supply truck.",
+            "Turn on the infection heat to see where the zombies gather.",
+            "The alarm empties the town, but the infected leave with everyone.",
     };
 
     public static final String[][] CREDITS = {
@@ -96,6 +124,8 @@ public final class Texts {
                     + "the Open Database License (ODbL) 1.0. See openstreetmap.org/copyright."},
             {"Towns", "Mystic, Connecticut, USA. Kinsale, County Cork, Ireland. Lindau (Bodensee), Bavaria, Germany. "
                     + "Generated towns are made up: any likeness to a real place is chance."},
+            {"World map", "Made with Natural Earth: free vector and raster map data at naturalearthdata.com (public domain). "
+                    + "The made-up towns' places on it are made up too."},
             {"Privacy", "The game works offline. It doesn't collect or send anything."},
     };
 }

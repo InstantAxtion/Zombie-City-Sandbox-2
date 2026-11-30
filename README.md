@@ -1,7 +1,7 @@
 # Zombie City Sandbox 2
 
 An outbreak containment game for Android phones. Version 2.0 was a new game, written from scratch; 2.1 added
-checkpoints, snipers, quarantine fences, ammunition, reinforcements, better safe zones and ten missions; 2.2 adds
+checkpoints, snipers, quarantine fences, ammunition, reinforcements, better safe zones and ten missions; 2.2 added
 unlocks: missions in order, tools and towns opened by stars, and force upgrades bought with them.
 
 You get a town (a real one from OpenStreetMap, or a made-up one), a budget and a few minutes' warning. Plan your
@@ -13,7 +13,7 @@ keeping the infection from getting out of town.
 The design, and the plan for later versions, is in [`docs/V2_DESIGN.md`](docs/V2_DESIGN.md). What changed in each
 version is in [`CHANGELOG.md`](CHANGELOG.md).
 
-## What's in it (2.2)
+## What's in it (2.3)
 
 * **Towns**: Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made from OpenStreetMap data
   (Map data © OpenStreetMap contributors, ODbL: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md)), and made-up towns from
@@ -32,6 +32,11 @@ version is in [`CHANGELOG.md`](CHANGELOG.md).
   checkpoints from the start, then safe zones, snipers, army, fences, supply points); Mystic, Kinsale and Lindau open
   for quick games with their missions. Every star is a command point for force upgrades (ammunition, reinforcements,
   budget, screening, barriers: three small tiers each, refundable). A Progress screen shows it all.
+* **Polish (2.3)**: sound made by the game itself (gunfire by unit, groans, screams, the siren, engines, warnings,
+  stingers, a tense ambience that grows with the outbreak) with volume controls; vibration; a world map to choose
+  towns on; a clearer map with soft shadows, icons, muzzle flashes, fading blood and an infection heat fog; a gliding
+  map and smooth zoom; screen transitions and a debrief that reveals its stars; a tour on the first mission; larger
+  text and color-blind colors; every label fits a 360 dp phone.
 * **Saving**: the game in progress is saved when the app is put away or you choose Save and quit; Continue picks it
   up exactly where it was.
 
@@ -65,7 +70,11 @@ through the app, the planner's rules, and the OpenStreetMap converter. For progr
 every mission's brief only counts on tools a player can have by then), upgrades and their effects, the progress file
 (round trip, a damaged or cut-off file, the backup copy, reset from Settings), unlocking through the screens, a
 game with upgrades saved, loaded and played on the same, a save from 2.1 playing on as 2.1 did, and that every
-upgrade bought doesn't give the basic bot three stars on most missions.
+upgrade bought doesn't give the basic bot three stars on most missions. For polish (2.3): every sound made and
+looping cleanly, the mixer (caps, mute, no allocation), that sound and drawing never change the game (with sound, silent
+and from the log alone: the same hash), vibration, every label fitting a 360 dp phone at both text sizes, the safe
+area, the tour, the map's glide and zoom, the heat, the world map (pins, locks, cards, pan and zoom), and the cost of a
+crowded frame.
 
 `java -cp build/test com.instantaxtion.zcs2.v2.Shots dir 1080 2340 2.75` takes the screenshots at another size.
 Making a town from OpenStreetMap data: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md).
@@ -78,7 +87,7 @@ builds the APK on every push (signed with the debug key).
 ## Building a release
 
 **The version** is kept in one place, `Texts.VERSION` in `src/core/com/instantaxtion/zcs2/v2/Texts.java`. `build.sh`
-reads it and writes `versionName` (2.2.0) and `versionCode` (major x 100 + minor x 10 + patch: 220) into the APK.
+reads it and writes `versionName` (2.3.0) and `versionCode` (major x 100 + minor x 10 + patch: 230) into the APK.
 For a new version: change `Texts.VERSION`, write its notes in `Texts.WHATS_NEW` and [`CHANGELOG.md`](CHANGELOG.md),
 and build.
 
@@ -120,10 +129,13 @@ src/core/com/instantaxtion/zcs2/v2/   the game (no Android code)
     Scenario, Plan, Missions, SaveIO    a game's setup, the player's plan, the missions, saves
     Progress                            stars, unlocks, force upgrades and the progress file
     Texts                               the version, What's new, help and credits
+    Sfx, Mixer, Audio                   the synthesised sounds, the mixer, what plays when (reads the game only)
+    World, Thumbs, Tutorial, Icons      the world map, town pictures, the first-mission tour, icons drawn in code
 src/android/com/instantaxtion/zcs2/   the Android shell (MainActivity, GameView, AndroidGfx, ...)
 desktop/src/com/instantaxtion/zcs2/v2/ tests, the desktop window, the screenshot tool, OsmImport, the balance bot
 assets/maps/                           the bundled towns (.zcm, from OpenStreetMap)
-docs/                                  the design (2.2), map data and its license
+assets/world/land.bin                  the world map's land (Natural Earth, simplified by the desktop's WorldGen)
+docs/                                  the design (2.3), map data and its license
 ```
 
 The 1.x game (a country-sized sandbox) is in the git history: 1.9 is commit 3eaa9ed.

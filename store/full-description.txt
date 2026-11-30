@@ -15,9 +15,16 @@ Ten missions, each with its own town, budget, goals and surprises (a bus of infe
 EARN YOUR TOOLS
 Win a mission to open the next. Stars unlock new tools (safe zones, snipers, army squads, fences, supply points) and new towns for quick games, and every star is a command point to spend on force upgrades: more ammunition, faster reinforcements, a bigger budget, faster checkpoints, tougher barriers.
 
+CHOOSE YOUR TOWN ON A WORLD MAP
+Every town is a pin on a world map, with the stars you've won there. Tap one to see its missions or start a quick game there.
+
+SEE IT, HEAR IT, FEEL IT
+Gunfire for every kind of unit, groans from the zombies on screen, screams, the alarm siren and a tense background that grows with the outbreak, all made by the game itself. Vibration when it matters. Muzzle flashes, blood that fades, pulsing alerts where the infected get out, and an infection heat fog that shows where the zombies gather.
+
 CLEAN AND FAST
-A flat, readable map you can drag and pinch, made for one hand in portrait. Smooth with thousands of people on screen on a mid-range phone. Your game is saved when you leave and picks up exactly where it was.
+A clear map with soft shadows that you can drag, flick and pinch, made for one hand in portrait. Smooth with thousands of people on screen on a mid-range phone. A short tour on the first mission shows you the controls. Larger text and color-blind colors in Settings. Your game is saved when you leave and picks up exactly where it was.
 
 Offline, no account, no ads, no in-app purchases and no data collected.
 
 Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
+World map made with Natural Earth.

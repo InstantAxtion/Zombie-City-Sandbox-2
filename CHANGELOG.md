@@ -5,6 +5,45 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
 (`Texts.WHATS_NEW`) says the same in a few lines.
 
+## 2.3 (2026-11-30)
+
+Polish: sound, feel and a finished look.
+
+- Sound, all synthesised by the game when it starts (no sound files): gunfire for police, soldiers and snipers,
+  zombie groans (from the zombies on screen, quieter farther from the middle and zoomed out, three at most), screams
+  where bites land, the breach buzzer, the alarm siren, engines for buses and supply trucks, a thud and the sound of
+  money when something is placed, button taps, warning chimes, win and lose stingers, star chimes in the debrief, and
+  an ambience bed that turns tense as the outbreak grows. A small software mixer (24 voices, capped per kind) feeds
+  Android's AudioTrack. Sound only reads the game: a test plays a game with sound, heat and a moving camera, and
+  silent, and from its command log alone, and gets the same game.
+- Settings: sound on or off, and volume for everything, the effects and the ambience; vibration; larger text;
+  color-blind colors (the infected orange with a heavy dark ring, the healthy gray and sky blue); infection heat;
+  frame rate. Settings scroll; Reset progress stays at the bottom and asks first, in the same dialog style as the
+  pause menu.
+- Vibration patterns when you place something, lose a unit, on a breach, a warning, a win and a loss.
+- The world map: Missions opens a map of the world (Natural Earth's land outline, simplified, about 10 KB, drawn in
+  code) with a pin for each town at its place: Mystic, Kinsale and Lindau from their maps' coordinates, the made-up
+  US towns at made-up places. Pins show the stars won there, or a padlock and what opens them; a tap opens a card with
+  the town's missions and a quick game there. Towns out of sight get a chip at the edge. It pans, pinches, glides and
+  zooms like the town map. The list is still one tap away ("List"), and remembered.
+- The map: warmer, clearer colors, buildings with soft shadows, a shaded shoreline, shadows under markers and people
+  when zoomed in, icons drawn in code for every tool and marker, muzzle flashes, blood where zombies fall and rings
+  where bites land (both fading), pulsing rings where the infected get out (an arrow at the edge if it's off screen),
+  and the infection heat: a smooth red fog where zombies gather (the hidden bitten don't show).
+- Motion: a flick keeps the map gliding; double tap and the mouse wheel zoom smoothly. Screens slide and fade in;
+  buttons sink when pressed; dialogs rise into place; toasts slide in.
+- The debrief reveals the stars one by one with a chime and counts the score up (a tap shows it all at once).
+- Mission cards show a picture of their town (made in the background); the brief opens with one.
+- A loading screen with the town's picture, a spinner and tips, while the town is built on a background thread.
+- A short tour on the first mission (the tools, placing a squad, Start, the clock, orders): it waits for you at each
+  step, can be skipped, and can be taken again from Help or Settings.
+- The safe area: the map is drawn under a notch or camera hole, the bars and buttons kept clear of it.
+- Every label fits a 360 dp phone, at the usual and the larger text size (a test draws every screen and checks every
+  label against the screen, its button and the labels around it).
+- Faster frames: labels and arrays kept between frames; a crowded frame (5,000 people, heat on) is 0.7 ms of the
+  game's own work on the desktop and allocates under 400 bytes.
+- Saves and progress from 2.2 carry on unchanged; the game plays exactly as 2.2 did.
+
 ## 2.2 (2026-11-30)
 
 Unlocks.

@@ -86,6 +86,54 @@ public final class MapView {
         clamp();
     }
 
+    // ---- motion: a flick keeps the map gliding, and zooms ease to where they're going
+    private float velX, velY, zoomTo = -1, zoomAx, zoomAy;
+
+    /** A flick: the map keeps moving at this speed (px a second), slowing down. */
+    public void fling(float vxPx, float vyPx) {
+        velX = vxPx;
+        velY = vyPx;
+    }
+
+    /** A finger is down: whatever was moving stops. */
+    public void hold() {
+        velX = velY = 0;
+        zoomTo = -1;
+    }
+
+    /** Zooms smoothly to zoom times factor, keeping the point under (px, py) where it is. */
+    public void zoomSmooth(float factor, float px, float py) {
+        float base = zoomTo > 0 ? zoomTo : zoom;
+        zoomTo = Math.max(minZoom(), Math.min(MAX_ZOOM, base * factor));
+        zoomAx = px;
+        zoomAy = py;
+        velX = velY = 0;
+    }
+
+    public boolean moving() {
+        return velX != 0 || velY != 0 || zoomTo > 0;
+    }
+
+    /** Moves the camera on by dt seconds (gliding and easing). */
+    public void update(float dt) {
+        if (velX != 0 || velY != 0) {
+            float ox = cx, oy = cy;
+            pan(velX * dt, velY * dt);
+            float k = (float) Math.exp(-4.5f * dt);
+            velX *= k;
+            velY *= k;
+            // stopped by an edge, or slow enough: stop
+            if (Math.abs(velX) + Math.abs(velY) < 12 || (ox == cx && oy == cy)) velX = velY = 0;
+        }
+        if (zoomTo > 0) {
+            float k = 1 - (float) Math.exp(-14 * dt);
+            float z = zoom + (zoomTo - zoom) * k;
+            if (Math.abs(zoomTo - z) < zoomTo * 0.002f) z = zoomTo;
+            zoomAt(z / zoom, zoomAx, zoomAy);
+            if (z == zoomTo) zoomTo = -1;
+        }
+    }
+
     /** Zooms by a factor keeping the point under (px, py) where it is. */
     public void zoomAt(float factor, float px, float py) {
         float wx0 = wx(px), wy0 = wy(py);
@@ -216,22 +264,37 @@ public final class MapView {
             tReady[k] = false;
             tLevel[k] = -1;
         }
+        if (heatImg != null) heatImg.recycle();
+        heatImg = null;
     }
 
     // ------------------------------------------------------------------ labels
 
+    private String[] placeNames;
+
     public void drawLabels(Gfx g, float d) {
         if (zoom > 2.5f) return;
-        for (ZcmMap.Place p : town.places) {
+        if (placeNames == null) {
+            placeNames = new String[town.places.size()];
+            for (int k = 0; k < placeNames.length; k++) {
+                ZcmMap.Place p = town.places.get(k);
+                boolean big = p.kind == ZcmMap.P_CITY || p.kind == ZcmMap.P_TOWN;
+                placeNames[k] = big ? p.name.toUpperCase() : p.name;
+            }
+        }
+        for (int k = 0; k < placeNames.length; k++) {
+            ZcmMap.Place p = town.places.get(k);
             boolean big = p.kind == ZcmMap.P_CITY || p.kind == ZcmMap.P_TOWN;
             if (!big && zoom < 0.45f) continue;
             float size = (big ? 14 : 11) * d;
             float x = sx(p.x), y = sy(p.y);
             if (x < -100 || y < -20 || x > vw + 100 || y > vh + 20) continue;
-            String s = big ? p.name.toUpperCase() : p.name;
-            g.color(0xCCFFFFFF);
+            String s = placeNames[k];
             float wd = g.textWidth(s, size, true);
-            g.fillRoundRect(x - wd / 2 - 5 * d, y - size, wd + 10 * d, size * 1.35f, 4 * d);
+            g.color(0x22000000);
+            g.fillRoundRect(x - wd / 2 - 5 * d, y - size + 1.5f * d, wd + 10 * d, size * 1.35f, 5 * d);
+            g.color(0xE6FFFFFF);
+            g.fillRoundRect(x - wd / 2 - 5 * d, y - size, wd + 10 * d, size * 1.35f, 5 * d);
             g.color(big ? 0xFF2B3340 : 0xFF5A6474);
             g.text(s, x, y, size, Gfx.ALIGN_CENTER, true);
         }
@@ -241,6 +304,26 @@ public final class MapView {
 
     public static final int C_CIV = 0xFF37414F, C_FLEE = 0xFF6A5ACD, C_ZOMBIE = 0xFFE23B2E, C_POLICE = 0xFF2563EB,
             C_ARMY = 0xFF2F855A, C_SNIPER = 0xFF7C3AED, C_QUEUE = 0xFF0E7490;
+    /**
+     * The people's colors: the usual ones, and a color-blind-safe set (from Okabe and Ito's palette: the infected
+     * orange with a heavy black ring, the healthy dark gray and sky blue, units blue and bluish green), told apart by
+     * lightness and the ring as well as by hue.
+     */
+    static final int[] PALETTE = {C_CIV, C_FLEE, C_QUEUE, C_ZOMBIE, 0xFF8E1B12, C_POLICE, C_ARMY, C_SNIPER};
+    static final int[] PALETTE_CB = {0xFF3D3D3D, 0xFF56B4E9, 0xFFCC79A7, 0xFFE69F00, 0xFF111111, 0xFF0072B2, 0xFF009E73, 0xFF7C3AED};
+    public static final int P_CIV = 0, P_FLEE = 1, P_QUEUE = 2, P_ZOMBIE = 3, P_ZOMBIE_RING = 4, P_POLICE = 5, P_ARMY = 6,
+            P_SNIPER = 7;
+    /** The palette in use. */
+    public int[] pal = PALETTE;
+
+    public void colorBlind(boolean on) {
+        pal = on ? PALETTE_CB : PALETTE;
+    }
+
+    public static int color(boolean cb, int k) {
+        return (cb ? PALETTE_CB : PALETTE)[k];
+    }
+
     private float[] dCiv = new float[0], dFlee = new float[0], dZ = new float[0], dP = new float[0], dA = new float[0],
             dS = new float[0], dQ = new float[0];
 
@@ -295,64 +378,213 @@ public final class MapView {
             }
         }
         float dot = Math.max(2.6f * d, Math.min(3.0f * zoom, 12 * d));
+        int[] c = pal;
+        boolean cb = pal == PALETTE_CB;
+        // a soft shadow under everyone when zoomed in (they stand on the map, not in it)
+        if (zoom > 1.6f) {
+            float sh = Math.min(1.5f * d, dot * 0.25f);
+            g.color(0x26000000);
+            shift(dCiv, nc, sh);
+            g.dots(dCiv, nc / 2, dot * 1.15f);
+            shift(dCiv, nc, -sh);
+            shift(dFlee, nf, sh);
+            g.dots(dFlee, nf / 2, dot * 1.15f);
+            shift(dFlee, nf, -sh);
+            shift(dZ, nz, sh);
+            g.dots(dZ, nz / 2, dot * 1.3f);
+            shift(dZ, nz, -sh);
+        }
         if (nc > 0) {
-            g.color(C_CIV);
+            g.color(c[P_CIV]);
             g.dots(dCiv, nc / 2, dot);
         }
         if (nf > 0) {
-            g.color(C_FLEE);
+            g.color(c[P_FLEE]);
             g.dots(dFlee, nf / 2, dot);
         }
         if (nq > 0) {
-            g.color(C_QUEUE);
+            g.color(c[P_QUEUE]);
             g.dots(dQ, nq / 2, dot);
         }
         float unit = dot * 1.35f;
         if (np > 0) {
             g.color(0xFFFFFFFF);
             g.dots(dP, np / 2, unit + 2.5f * d);
-            g.color(C_POLICE);
+            g.color(c[P_POLICE]);
             g.dots(dP, np / 2, unit);
         }
         if (na > 0) {
             g.color(0xFFFFFFFF);
             g.dots(dA, na / 2, unit + 2.5f * d);
-            g.color(C_ARMY);
+            g.color(c[P_ARMY]);
             g.dots(dA, na / 2, unit);
         }
         if (ns > 0) {
             g.color(0xFFFFFFFF);
             g.dots(dS, ns / 2, unit + 2.5f * d);
-            g.color(C_SNIPER);
+            g.color(c[P_SNIPER]);
             g.dots(dS, ns / 2, unit);
         }
         if (nz > 0) {
-            g.color(0xFF8E1B12);
-            g.dots(dZ, nz / 2, dot + 1.5f * d);
-            g.color(C_ZOMBIE);
+            g.color(c[P_ZOMBIE_RING]);
+            g.dots(dZ, nz / 2, dot + (cb ? 2.6f : 1.5f) * d);
+            g.color(c[P_ZOMBIE]);
             g.dots(dZ, nz / 2, dot);
         }
     }
 
-    /** Gunfire (fading lines) and the fallen (fading gray marks). */
+    private static void shift(float[] a, int n, float by) {
+        for (int i = 0; i < n; i++) a[i] += by;
+    }
+
+    /**
+     * What a fight leaves: blood where zombies fell and small rings where bites landed (both fading over half a minute
+     * of game time), tracers, and a flash at the muzzle of each shot.
+     */
     public void drawEffects(Gfx g, Sim s, float alpha, float d) {
         float t = s.tick - 1 + alpha;
         int cn = Math.min(s.corpseN, Sim.CORPSES);
-        float cd = Math.max(2.5f * d, Math.min(1.4f * zoom, 9 * d));
+        float cd = Math.max(2.5f * d, Math.min(1.6f * zoom, 10 * d));
         for (int k = 0; k < cn; k++) {
-            float age = (t - s.corpseTick[k]) / (Sim.TICKS_PER_SECOND * 30f);
+            float age = (t - s.corpseTick[k]) / (Sim.TICKS_PER_SECOND * 40f);
             if (age > 1 || age < 0) continue;
             float x = sx(s.corpseX[k]), y = sy(s.corpseY[k]);
-            if (x < -10 || y < -10 || x > vw + 10 || y > vh + 10) continue;
-            g.color(Ui.alpha(0xFF8A8F98, 0.7f * (1 - age)));
-            g.fillCircle(x, y, cd / 2);
+            if (x < -12 || y < -12 || x > vw + 12 || y > vh + 12) continue;
+            float a = 0.75f * (1 - age * age);
+            // a splat: a blot and two drops, placed by its slot (the same every frame)
+            int h = k * 0x9E3779B1;
+            float ox = ((h >>> 8) & 15) / 15f - 0.5f, oy = ((h >>> 12) & 15) / 15f - 0.5f;
+            g.color(Ui.alpha(0xFF7A1C16, a));
+            g.fillCircle(x, y, cd * 0.55f);
+            g.color(Ui.alpha(0xFF9B2A20, a * 0.8f));
+            g.fillCircle(x + ox * cd * 1.3f, y + oy * cd * 1.3f, cd * 0.28f);
+            g.fillCircle(x - oy * cd * 1.1f, y + ox * cd * 1.1f, cd * 0.2f);
+        }
+        int mn = Math.min(s.markN, Sim.MARKS);
+        int bite = pal == PALETTE_CB ? 0xFFE69F00 : 0xFFB0302A;
+        float lw = Math.max(1, 1.1f * d);
+        for (int k = 0; k < mn; k++) {
+            if (s.markType[k] != Sim.MARK_BITE) continue;
+            float age = (t - s.markTick[k]) / (Sim.TICKS_PER_SECOND * 30f);
+            if (age > 1 || age < 0) continue;
+            float x = sx(s.markX[k]), y = sy(s.markY[k]);
+            if (x < -12 || y < -12 || x > vw + 12 || y > vh + 12) continue;
+            g.color(Ui.alpha(bite, 0.55f * (1 - age)));
+            g.strokeCircle(x, y, cd * (0.5f + 0.8f * Math.min(1, age * 6)), lw);
         }
         int fn = Math.min(s.fxN, Sim.FX);
+        float tl = Math.max(1, 1.2f * d);
         for (int k = 0; k < fn; k++) {
             float age = (t - s.fxTick[k]) / 3f;
             if (age > 1 || age < 0) continue;
+            float x0 = sx(s.fxX0[k]), y0 = sy(s.fxY0[k]);
+            if (x0 < -60 || y0 < -60 || x0 > vw + 60 || y0 > vh + 60) continue;
+            float x1 = sx(s.fxX1[k]), y1 = sy(s.fxY1[k]);
             g.color(Ui.alpha(0xFFFFB020, 0.9f * (1 - age)));
-            g.line(sx(s.fxX0[k]), sy(s.fxY0[k]), sx(s.fxX1[k]), sy(s.fxY1[k]), Math.max(1, 1.2f * d));
+            g.line(x0, y0, x1, y1, tl);
+            if (age < 0.5f) {
+                // the muzzle flash: a glow and a hot core, a little way toward the target
+                float dx = x1 - x0, dy = y1 - y0, l = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
+                float fx = x0 + dx / l * 2.5f * d, fy = y0 + dy / l * 2.5f * d;
+                float f = 1 - age * 2, r = (s.fxKind[k] == Sim.SNIPER ? 5 : s.fxKind[k] == Sim.ARMY ? 4 : 3.2f) * d;
+                g.color(Ui.alpha(0xFFFFC24A, 0.45f * f));
+                g.fillCircle(fx, fy, r * 1.8f);
+                g.color(Ui.alpha(0xFFFFF6D8, 0.95f * f));
+                g.fillCircle(fx, fy, r * 0.7f);
+            }
         }
+    }
+
+    // ------------------------------------------------------------------ the infection heat (a fog over the map)
+
+    private GImage heatImg;
+    private int heatN;
+    private float[] heat, heatNew;
+    private int[] heatPx;
+    private float heatWait;
+    private int heatTick = -1;
+
+    /**
+     * Where the zombies are thick: a soft red fog over the map. Worked out on a coarse grid a few times a second from
+     * the zombies only (the bitten who haven't turned stay hidden), blurred, eased from the last one so it flows, and
+     * drawn as one small picture stretched over the town (the scaling smooths it).
+     */
+    public void drawHeat(Gfx g, Sim s, float dt) {
+        if (heatImg == null) {
+            heatN = Math.max(32, Math.min(128, (int) (town.sizeM() / 24)));
+            heat = new float[heatN * heatN];
+            heatNew = new float[heatN * heatN];
+            heatPx = new int[heatN * heatN];
+            heatImg = pf.newImage(heatN, heatN, false);
+        }
+        heatWait -= dt;
+        if (heatWait <= 0 && s.tick != heatTick) {
+            heatWait = 0.15f;
+            heatTick = s.tick;
+            heatUpdate(s);
+        }
+        float x0 = sx(0), y0 = sy(0), sz = town.sizeM() * zoom;
+        g.image(heatImg, x0, y0, sz, sz);
+    }
+
+    private void heatUpdate(Sim s) {
+        int n = heatN;
+        float[] a = heatNew;
+        for (int i = 0; i < a.length; i++) a[i] = 0;
+        float cell = town.sizeM() / n;
+        for (int i = 0; i < s.n; i++) {
+            if (s.kind[i] != Sim.ZOMBIE) continue;
+            float gx = s.x[i] / cell - 0.5f, gy = s.y[i] / cell - 0.5f;
+            int ix = (int) Math.floor(gx), iy = (int) Math.floor(gy);
+            float fx = gx - ix, fy = gy - iy;
+            splat(a, n, ix, iy, (1 - fx) * (1 - fy));
+            splat(a, n, ix + 1, iy, fx * (1 - fy));
+            splat(a, n, ix, iy + 1, (1 - fx) * fy);
+            splat(a, n, ix + 1, iy + 1, fx * fy);
+        }
+        // blurred twice (1-2-1 each way, in place)
+        for (int pass = 0; pass < 2; pass++) {
+            for (int y = 0; y < n; y++) {
+                float prev = a[y * n];
+                for (int x = 0; x < n; x++) {
+                    float c = a[y * n + x], next = x + 1 < n ? a[y * n + x + 1] : c;
+                    a[y * n + x] = (prev + 2 * c + next) * 0.25f;
+                    prev = c;
+                }
+            }
+            for (int x = 0; x < n; x++) {
+                float prev = a[x];
+                for (int y = 0; y < n; y++) {
+                    float c = a[y * n + x], next = y + 1 < n ? a[(y + 1) * n + x] : c;
+                    a[y * n + x] = (prev + 2 * c + next) * 0.25f;
+                    prev = c;
+                }
+            }
+        }
+        boolean cb = pal == PALETTE_CB;
+        int lo = cb ? 0xFFF0E442 : 0xFFF2A93B, mid = cb ? 0xFFE69F00 : 0xFFE5483B, hi = cb ? 0xFFD55E00 : 0xFF9E1B14;
+        for (int i = 0; i < a.length; i++) {
+            float v = heat[i] = heat[i] * 0.6f + a[i] * 0.4f;
+            float k = 1 - (float) Math.exp(-v * 1.4f);
+            if (k < 0.03f) {
+                heatPx[i] = 0;
+                continue;
+            }
+            int col = k < 0.5f ? Ui.mix(lo, mid, k * 2) : Ui.mix(mid, hi, (k - 0.5f) * 2);
+            heatPx[i] = Ui.alpha(col, Math.min(0.62f, 0.12f + k * 0.6f));
+        }
+        heatImg.setPixels(heatPx, n, n);
+    }
+
+    private static void splat(float[] a, int n, int x, int y, float w) {
+        if (x < 0 || y < 0 || x >= n || y >= n) return;
+        a[y * n + x] += w;
+    }
+
+    /** The heat grid's value under a town point (tests). */
+    float heatAt(float wx, float wy) {
+        if (heat == null) return 0;
+        int x = (int) (wx / town.sizeM() * heatN), y = (int) (wy / town.sizeM() * heatN);
+        return x < 0 || y < 0 || x >= heatN || y >= heatN ? 0 : heat[y * heatN + x];
     }
 }

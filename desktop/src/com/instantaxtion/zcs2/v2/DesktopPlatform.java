@@ -79,6 +79,13 @@ public final class DesktopPlatform implements Platform {
         vibrations++;
     }
 
+    public void vibrate(long[] pattern) {
+        vibrations++;
+        patterns++;
+    }
+
+    public int patterns;
+
     public void exit() {
         System.exit(0);
     }

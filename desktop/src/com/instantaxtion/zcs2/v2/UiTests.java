@@ -6,7 +6,7 @@ final class UiTests {
     }
 
     static final String[] SCREENS = {"menu", "missions", "brief", "quick", "progress", "settings", "help", "planning", "live", "pause",
-            "debrief"};
+            "debrief", "world", "world-card"};
 
     static Driver driver() {
         Driver r = new Driver(540, 1170, 1.4f);
@@ -35,6 +35,11 @@ final class UiTests {
         }
         r.mustTap(Game.A_MISSIONS, 0);
         if (screen.equals("missions")) return;
+        if (screen.startsWith("world")) {
+            r.mustTap(Game.A_VIEW, 0);
+            if (screen.equals("world-card")) r.mustTap(Game.A_PIN, 0);
+            return;
+        }
         r.mustTap(Game.A_MISSION, 0);
         if (screen.equals("brief")) return;
         r.mustTap(Game.A_PLAN, 0);

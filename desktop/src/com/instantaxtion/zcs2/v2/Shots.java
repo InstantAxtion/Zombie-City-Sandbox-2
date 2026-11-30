@@ -60,6 +60,10 @@ public final class Shots {
             first.sim.step();
         }
         r.game.debrief(first);
+        r.settle();
+        // the stars part way through their reveal, the score counting up
+        r.game.debriefAt(Game.D_STAR0 + Game.D_STAR_GAP * 1.3f);
+        r.shotNow(dir, "05a-debrief-reveal");
         r.shot(dir, "05-debrief-unlocked");
         r.mustTap(Game.A_TO_MENU, 0);
         r.mustTap(Game.A_PROGRESS, 0);
@@ -79,7 +83,15 @@ public final class Shots {
         r.game.back();
         r.settle();
         r.mustTap(Game.A_MISSIONS, -1);
+        Thumbs.waitAll(60000);
         r.shot(dir, "09-missions");
+        // the world map: a pin for each town, with the stars won there
+        r.mustTap(Game.A_VIEW, 0);
+        r.shot(dir, "09a-world-map");
+        for (int k = 0; k < r.game.world.pins.size(); k++)
+            if (r.game.world.pins.get(k).name.startsWith("Mystic")) r.mustTap(Game.A_PIN, k);
+        r.shot(dir, "09b-world-card");
+        r.mustTap(Game.A_VIEW, 1);
         int fair = missionIndex("county-fair");
         r.mustTap(Game.A_MISSION, fair);
         r.shot(dir, "10-brief");
@@ -117,6 +129,10 @@ public final class Shots {
         r.run(9);
         p.view.fit();
         r.shot(dir, "15-live-overview");
+        r.mustTap(Play.A_HEAT, 0);
+        r.run(0.5f);
+        r.shot(dir, "15a-live-heat");
+        r.mustTap(Play.A_HEAT, 0);
         Sim s = p.sim;
         // the outbreak, close up
         float[] hot = hotspot(s, 1350, 585);
@@ -124,6 +140,9 @@ public final class Shots {
         r.mustTap(Play.A_SPEED, 1);
         r.run(1.5f);
         r.shot(dir, "16-live-closeup");
+        r.game.colorBlind = true;
+        r.shot(dir, "16a-live-colorblind");
+        r.game.colorBlind = false;
         // the army squad: its card, with ammunition
         int army = -1;
         for (int q = 0; q < s.squads; q++) if (s.squadKind[q] == Sim.ARMY && s.squadAlive[q] > 0) army = q;
@@ -207,6 +226,33 @@ public final class Shots {
         r.settle();
         r.mustTap(Game.A_SETTINGS, 0);
         r.shot(dir, "33-settings");
+        r.mustTap(Game.A_LARGE, 0);
+        r.game.back();
+        r.settle();
+        r.mustTap(Game.A_MISSIONS, -1);
+        r.shot(dir, "34-missions-large-text");
+        // the tour, on a first start
+        DesktopPlatform tp = new DesktopPlatform(null);
+        tp.setPref("tutorial", "");
+        Driver t = new Driver(w, h, density, tp);
+        t.settle();
+        t.mustTap(Game.A_MISSIONS, -1);
+        t.mustTap(Game.A_MISSION, 0);
+        t.mustTap(Game.A_PLAN, 0);
+        t.settle();
+        t.shot(dir, "35-tutorial-welcome");
+        t.mustTap(Tutorial.A_NEXT, 0);
+        t.shot(dir, "36-tutorial-tools");
+        t.mustTap(Play.A_TOOL, Plan.POLICE);
+        t.shot(dir, "37-tutorial-place");
+        Play tpl = t.game.play;
+        float[] sp = t.spot(Plan.POLICE, tpl.pzX + 220, tpl.pzY);
+        tpl.view.cx = sp[0];
+        tpl.view.cy = sp[1];
+        t.frame(1 / 60f);
+        t.tapWorld(sp[0], sp[1]);
+        t.mustTap(Play.A_START, 0);
+        t.shot(dir, "38-tutorial-speed");
         System.out.println("screenshots in " + dir + "; unhandled taps: " + r.game.unhandled);
     }
 

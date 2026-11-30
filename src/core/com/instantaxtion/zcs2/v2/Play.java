@@ -4,12 +4,15 @@ package com.instantaxtion.zcs2.v2;
  * One game on screen: the planning phase (budget, placing things, patient zero, Start), then the live phase (time
  * controls, the alarm, reinforcements and placements, squads, checkpoints and safe zones to look at and order, the
  * pause menu), until the outbreak ends.
+ *
+ * Drawing only reads the simulation. The few things a frame needs (the marks' arrays, the labels that rarely change)
+ * are kept between frames, so drawing a frame allocates next to nothing.
  */
 final class Play {
     // actions (Ui ids)
     static final int A_MENU = 100, A_TOOL = 101, A_START = 102, A_UNDO = 103, A_REMOVE = 104, A_KEEP = 105, A_SPEED = 106,
             A_ALARM = 107, A_DONE = 108, A_RESUME = 109, A_RESTART = 110, A_END = 111, A_SAVE_QUIT = 112, A_HELP = 113,
-            A_FIT = 114, A_CONFIRM_END = 115, A_CANCEL_END = 116, A_RESUPPLY = 117, A_LOCKED = 118;
+            A_FIT = 114, A_CONFIRM_END = 115, A_CANCEL_END = 116, A_RESUPPLY = 117, A_LOCKED = 118, A_HEAT = 119;
     static final int TOOL_PZ = 20;
     /** The order the tools are shown in. */
     static final int[] TOOL_ORDER = {Plan.POLICE, Plan.ARMY, Plan.SNIPER, Plan.ROADBLOCK, Plan.FENCE, Plan.CHECKPOINT, Plan.ZONE, Plan.DEPOT};
@@ -50,10 +53,18 @@ final class Play {
     float acc;
     /** Seconds since the game was shown (for the pulsing marks). */
     float time;
+    /** When the pause menu opened (for its animation). */
+    private float menuAt;
     /** The patient zero shown while planning (a fixed one from the mission, or the player's pick). */
     float pzX = -1, pzY = -1;
     private boolean fitted;
-    private final float[] tmp2 = new float[2];
+    private final float[] tmp2 = new float[2], tri = new float[16];
+    private float lastDt;
+
+    // ---- alerts: pulsing rings where something went wrong (an infected person out, a zone overrun, a checkpoint lost)
+    static final int ALERTS = 16;
+    private final float[] alertX = new float[ALERTS], alertY = new float[ALERTS], alertAt = new float[ALERTS];
+    private int alertN, marksSeen = -1;
 
     Play(Game game, Scenario sc, Town town, Plan plan, Sim sim) {
         this.game = game;
@@ -91,11 +102,19 @@ final class Play {
         return java.util.Arrays.copyOf(t, n);
     }
 
+    private int[] toolsPlan, toolsLive, locked;
+
+    private int[] toolsCached(boolean live) {
+        if (live) return toolsLive != null ? toolsLive : (toolsLive = tools(true));
+        return toolsPlan != null ? toolsPlan : (toolsPlan = tools(false));
+    }
+
     /**
      * The tools this game would have but the player hasn't unlocked yet (shown locked while planning, with the stars
      * they take, the nearest first): a mission's own tools, or for a quick game every tool.
      */
     int[] lockedTools() {
+        if (locked != null) return locked;
         Missions.Mission m = Missions.byId(sc.id);
         int n = 0;
         int[] t = new int[TOOL_ORDER.length];
@@ -104,7 +123,7 @@ final class Play {
                 boolean would = m == null ? sc.id.equals("quick") : m.base.allowed[k];
                 if (would && !sc.allowed[k] && Progress.TOOL_STARS[k] == s) t[n++] = k;
             }
-        return java.util.Arrays.copyOf(t, n);
+        return locked = java.util.Arrays.copyOf(t, n);
     }
 
     /** How long reinforcements of a Plan kind take to arrive, in game seconds (with the upgrade, when live). */
@@ -122,6 +141,8 @@ final class Play {
 
     void update(float dt) {
         time += dt;
+        lastDt = dt;
+        view.update(dt);
         if (sim == null || menuOpen || speed == 0) return;
         acc += dt * Sim.TICKS_PER_SECOND * speed;
         int steps = 0;
@@ -145,27 +166,45 @@ final class Play {
         return k + " " + (q + 1);
     }
 
-    /** What happened in the last steps, as toasts (the most important last, so it's the one shown). */
+    private void alert(float x, float y) {
+        int k = alertN++ % ALERTS;
+        alertX[k] = x;
+        alertY[k] = y;
+        alertAt[k] = time;
+    }
+
+    /** What happened in the last steps, as toasts (the most important last, so it's the one shown), sounds and buzzes. */
     private void news() {
+        Audio au = game.audio;
         for (int k = 0; k + 1 < sim.eventsN; k += 2) {
             int e = sim.events[k], a = sim.events[k + 1];
+            au.event(e);
             switch (e) {
                 case Sim.E_ZONE_FULL: game.toast("Safe zone " + (a + 1) + " is full: its bus will make room"); break;
-                case Sim.E_ZONE_BREACHED: game.toast("Zombies are in safe zone " + (a + 1) + "!"); game.buzz(60); break;
+                case Sim.E_ZONE_BREACHED:
+                    game.toast("Zombies are in safe zone " + (a + 1) + "!");
+                    game.haptic(Game.H_BREACH);
+                    alert(sim.zoneX[a], sim.zoneY[a]);
+                    break;
                 case Sim.E_ZONE_REOPENED: game.toast("Safe zone " + (a + 1) + " is clear again"); break;
                 case Sim.E_ZONE_ROOM: game.toast("Safe zone " + (a + 1) + "'s bus left: room for more"); break;
                 case Sim.E_ROADBLOCK_DOWN: game.toast("A roadblock has fallen"); break;
-                case Sim.E_FENCE_DOWN: game.toast("A crowd of zombies broke through a fence"); game.buzz(60); break;
+                case Sim.E_FENCE_DOWN:
+                    game.toast("A crowd of zombies broke through a fence");
+                    game.haptic(Game.H_BREACH);
+                    alert((sim.fX0[a] + sim.fX1[a]) / 2, (sim.fY0[a] + sim.fY1[a]) / 2);
+                    break;
                 case Sim.E_SQUAD_LOST:
                     game.toast(squadName(sim, a) + " is lost");
-                    game.buzz(80);
+                    game.haptic(Game.H_LOST);
                     if (selSquad == a) selSquad = -1;
                     break;
                 case Sim.E_CHECKPOINT_LOST:
                     game.toast("Checkpoint " + (a + 1) + " is overrun: that exit is open, unscreened");
-                    game.buzz(80);
+                    game.haptic(Game.H_LOST);
+                    alert(sim.cpX[a], sim.cpY[a]);
                     break;
-                case Sim.E_GUARDS_LOST: game.toast("Safe zone " + (a + 1) + " has lost its guards"); game.buzz(60); break;
+                case Sim.E_GUARDS_LOST: game.toast("Safe zone " + (a + 1) + " has lost its guards"); game.haptic(Game.H_LOST); break;
                 case Sim.E_LOW_AMMO:
                     if (sim.squadRole[a] == Sim.ROLE_FIELD) game.toast(squadName(sim, a) + " is low on ammo: tap it to resupply");
                     else if (sim.squadRole[a] == Sim.ROLE_CHECKPOINT) game.toast("Checkpoint " + (sim.squadRef[a] + 1) + " is low on ammo");
@@ -181,50 +220,75 @@ final class Play {
                 case Sim.E_BRIDGE_DOWN: game.toast("The bridge is down again"); break;
                 case Sim.E_MOP_UP:
                     game.toast("Everyone is out. Hunt down the zombies left to contain the outbreak, or end the operation");
-                    game.buzz(30);
+                    game.haptic(Game.H_WARN);
                     break;
                 case Sim.E_WARN:
                     game.toast(sc.events.get(a).warn);
-                    game.buzz(30);
+                    game.haptic(Game.H_WARN);
                     break;
                 case Sim.E_MISSION:
                     if (sc.events.get(a).text.length() > 0) game.toast(sc.events.get(a).text);
-                    game.buzz(60);
+                    game.haptic(Game.H_WARN);
                     break;
                 case Sim.E_BREACH:
                     if (sim.breaches == 1) game.toast("An infected person got out of town");
                     else if (sim.breaches == sc.breachesAllowed + 1) game.toast("Too many breaches: the infection is spreading beyond town");
+                    if (sim.breaches == 1 || sim.breaches % 5 == 0) game.haptic(Game.H_BREACH);
                     break;
                 default:
             }
         }
         sim.eventsN = 0;
+        // breaches, as pulsing rings where they got out
+        if (marksSeen < 0) marksSeen = sim.markN;
+        int fresh = Math.min(sim.markN - marksSeen, Sim.MARKS);
+        for (int k = fresh - 1; k >= 0; k--) {
+            int m = (sim.markN - 1 - k) & (Sim.MARKS - 1);
+            if (sim.markType[m] != Sim.MARK_BREACH) continue;
+            // one ring a place (a line of breaches at one exit is one alert, kept pulsing)
+            boolean near = false;
+            for (int q = 0; q < Math.min(alertN, ALERTS) && !near; q++)
+                if (time - alertAt[q] < 4 && Sim.d2(alertX[q], alertY[q], sim.markX[m], sim.markY[m]) < 60 * 60) {
+                    alertAt[q] = time;
+                    near = true;
+                }
+            if (!near) alert(sim.markX[m], sim.markY[m]);
+        }
+        marksSeen = sim.markN;
     }
 
     // ------------------------------------------------------------------ drawing
 
+    float topBar(Ui ui) {
+        return ui.top + 84 * ui.d;
+    }
+
     float sheetHeight(Ui ui) {
         float d = ui.d;
         if (sim == null) {
-            int rows = Math.max(2, (tools(false).length + lockedTools().length + 2 + 3) / 4);
-            return (40 + rows * 56 + 74) * d;
+            int rows = Math.max(2, (toolsCached(false).length + lockedTools().length + 2 + 3) / 4);
+            return (44 + rows * (TILE_H + 6) + 72) * d + ui.bottom;
         }
-        int rows = (tools(true).length + 2) / 3;
-        return (78 + Math.max(rows * 56, 112) + 10) * d;
+        int rows = (toolsCached(true).length + 2) / 3;
+        return (80 + Math.max(rows * (TILE_H_LIVE + 6), 118) + 8) * d + ui.bottom;
     }
+
+    static final float TILE_H = 64, TILE_H_LIVE = 62;
 
     void draw(Ui ui, Gfx g) {
         float d = ui.d;
         view.vw = ui.w;
         view.vh = ui.h;
-        view.padTop = 84 * d;
+        view.padTop = topBar(ui);
         view.padBottom = sheetHeight(ui);
+        view.colorBlind(game.colorBlind);
         if (!fitted) {
             view.fit();
             fitted = true;
         }
         view.clamp();
         view.drawMap(g, 6);
+        if (sim != null && game.heat) view.drawHeat(g, sim, lastDt);
         if (sim != null) drawSpans(g, d);
         drawExits(g, d);
         view.drawLabels(g, d);
@@ -236,10 +300,15 @@ final class Play {
             drawVehicles(g, d);
             drawSquadBadges(g, d);
             drawReinforcements(g, d);
+            drawAlerts(ui, g, d);
         }
         drawCredit(ui, g, d);
         drawTopBar(ui, g, d);
-        if (sim != null) drawNextEvent(ui, g, d);
+        if (sim != null) {
+            drawNextEvent(ui, g, d);
+            float by = topBar(ui) + 30 * d;
+            ui.iconButton(ui.w - 30 * d, by, 20 * d, 10 + Icons.HEAT, true, game.heat, A_HEAT, 0);
+        }
         if (sim == null) drawPlanSheet(ui, g, d);
         else drawLiveSheet(ui, g, d);
         if (sim != null && tool >= 0) drawToolHint(ui, g, d);
@@ -264,6 +333,8 @@ final class Play {
                 exitSX[drawn] = x;
                 exitSY[drawn++] = y;
             }
+            g.color(0x33000000);
+            g.fillCircle(x, y + 1.5f * d, r + 2.5f * d);
             g.color(0xFFFFFFFF);
             g.fillCircle(x, y, r + 2 * d);
             g.color(closed ? 0xFF8A919C : Ui.GREEN);
@@ -278,40 +349,63 @@ final class Play {
             // an arrow pointing out of town
             float ax = e.edge == 1 ? 1 : e.edge == 3 ? -1 : 0, ay = e.edge == 0 ? -1 : e.edge == 2 ? 1 : 0;
             float s = r * 0.55f;
-            float[] tri = {x + ax * s, y + ay * s, x - ax * s * 0.6f - ay * s * 0.8f, y - ay * s * 0.6f + ax * s * 0.8f,
-                    x - ax * s * 0.6f + ay * s * 0.8f, y - ay * s * 0.6f - ax * s * 0.8f};
-            g.fillPoly(tri, 3);
+            float[] t = tri;
+            t[0] = x + ax * s;
+            t[1] = y + ay * s;
+            t[2] = x - ax * s * 0.6f - ay * s * 0.8f;
+            t[3] = y - ay * s * 0.6f + ax * s * 0.8f;
+            t[4] = x - ax * s * 0.6f + ay * s * 0.8f;
+            t[5] = y - ay * s * 0.6f - ax * s * 0.8f;
+            g.fillPoly(t, 3);
         }
     }
 
+    /** A label on the map: white pill, colored bold text. */
     private void label(Gfx g, float d, float x, float y, String s, int color) {
-        float ts = 12 * d, tw = g.textWidth(s, ts, true);
-        g.color(0xEEFFFFFF);
-        g.fillRoundRect(x - tw / 2 - 5 * d, y, tw + 10 * d, ts + 7 * d, 6 * d);
+        float ts = 12 * d * game.ui.textScale, tw = g.textWidth(s, ts, true);
+        g.color(0x26000000);
+        g.fillRoundRect(x - tw / 2 - 6 * d, y + 1.2f * d, tw + 12 * d, ts + 8 * d, 7 * d);
+        g.color(0xF2FFFFFF);
+        g.fillRoundRect(x - tw / 2 - 6 * d, y, tw + 12 * d, ts + 8 * d, 7 * d);
         g.color(color);
-        g.text(s, x, y + ts + 1 * d, ts, Gfx.ALIGN_CENTER, true);
+        g.text(s, x, y + ts + 1.5f * d, ts, Gfx.ALIGN_CENTER, true);
+    }
+
+    /** A round marker with an icon: the white rim, the shadow, the color. */
+    private void marker(Gfx g, float d, float x, float y, float r, int color, int icon) {
+        g.color(0x33000000);
+        g.fillCircle(x, y + 1.8f * d, r + 2.5f * d);
+        g.color(0xFFFFFFFF);
+        g.fillCircle(x, y, r + 2.2f * d);
+        g.color(color);
+        g.fillCircle(x, y, r);
+        Icons.cutColor(color);
+        Icons.draw(g, icon, x, y, r * 1.35f, 0xFFFFFFFF, d);
+        Icons.cutColor(0);
+    }
+
+    private void ring(Gfx g, float d, float x, float y, float r) {
+        float rr = r + 2 * d * (float) Math.sin(time * 6);
+        g.color(0xFFFFFFFF);
+        g.strokeCircle(x, y, rr, 5 * d);
+        g.color(Ui.PANEL_SEL);
+        g.strokeCircle(x, y, rr, 2.5f * d);
     }
 
     private void drawZone(Gfx g, float d, float zx, float zy, int status, String label, float fill, boolean selected) {
         float x = view.sx(zx), y = view.sy(zy), r = Math.max(14 * d, Sim.ZONE_RADIUS * view.zoom);
         int c = status == Sim.ZONE_BREACHED ? Ui.ACCENT : status == Sim.ZONE_FULL ? Ui.BLUE : Ui.GREEN;
-        if (selected) {
-            g.color(0xFFFFFFFF);
-            g.strokeCircle(x, y, r + 6 * d + 2 * d * (float) Math.sin(time * 6), 4 * d);
-        }
-        g.color(Ui.alpha(c, 0.22f));
+        if (selected) ring(g, d, x, y, r + 6 * d);
+        g.color(Ui.alpha(c, 0.18f));
         g.fillCircle(x, y, r);
         g.color(c);
         g.strokeCircle(x, y, r, 2.5f * d);
-        // a little house
-        float s = 6 * d;
-        g.fillRect(x - s, y - s * 0.2f, s * 2, s * 1.3f);
-        g.fillPoly(new float[]{x - s * 1.4f, y - s * 0.1f, x, y - s * 1.4f, x + s * 1.4f, y - s * 0.1f}, 3);
+        marker(g, d, x, y, 10 * d, c, Icons.ZONE);
         if (label != null) {
-            label(g, d, x, y + r + 3 * d, label, c);
+            label(g, d, x, y + Math.max(r, 13 * d) + 3 * d, label, c);
             if (fill >= 0) {
                 // how full it is
-                float bw = 44 * d, by = y + r + 3 * d + 21 * d;
+                float bw = 44 * d, by = y + Math.max(r, 13 * d) + 3 * d + 22 * d * game.ui.textScale;
                 g.color(0xCCFFFFFF);
                 g.fillRoundRect(x - bw / 2 - 2 * d, by - 2 * d, bw + 4 * d, 8 * d, 4 * d);
                 g.color(0xFFE3E6EA);
@@ -325,6 +419,8 @@ final class Play {
     private void drawRoadblock(Gfx g, float d, float bx, float by, float hpShare) {
         float x = view.sx(bx), y = view.sy(by);
         float r = Math.max(8 * d, Sim.ROADBLOCK_RADIUS * view.zoom);
+        g.color(0x33000000);
+        g.fillRoundRect(x - r - 2 * d, y - r * 0.45f, r * 2 + 4 * d, r * 0.9f + 4 * d, 4 * d);
         g.color(0xFFFFFFFF);
         g.fillRoundRect(x - r - 2 * d, y - r * 0.45f - 2 * d, r * 2 + 4 * d, r * 0.9f + 4 * d, 4 * d);
         g.color(C_ROADBLOCK);
@@ -339,9 +435,9 @@ final class Play {
 
     private void bar(Gfx g, float d, float x, float y, float w, float share) {
         g.color(0xAA000000);
-        g.fillRect(x, y, w, 3 * d);
+        g.fillRoundRect(x, y, w, 3.5f * d, 1.75f * d);
         g.color(share > 0.5f ? Ui.GREEN : share > 0.25f ? Ui.AMBER : Ui.ACCENT);
-        g.fillRect(x, y, w * Math.max(0, share), 3 * d);
+        g.fillRoundRect(x, y, w * Math.max(0.05f, share), 3.5f * d, 1.75f * d);
     }
 
     private void drawFence(Gfx g, float d, float ax, float ay, float bx, float by, float hpShare, boolean selected) {
@@ -351,6 +447,8 @@ final class Play {
             g.color(0xFFFFFFFF);
             g.line(x0, y0, x1, y1, w + 8 * d);
         }
+        g.color(0x33000000);
+        g.line(x0, y0 + 1.5f * d, x1, y1 + 1.5f * d, w + 3 * d);
         g.color(0xFFFFFFFF);
         g.line(x0, y0, x1, y1, w + 3 * d);
         g.color(hpShare < 0.34f ? Ui.ACCENT : C_FENCE);
@@ -366,18 +464,17 @@ final class Play {
     /** A checkpoint: a gate at the exit, with the line waiting there. */
     private void drawCheckpoint(Gfx g, float d, float wx, float wy, boolean manned, String label, boolean selected) {
         float x = view.sx(wx), y = view.sy(wy), r = 11 * d;
-        if (selected) {
-            g.color(0xFFFFFFFF);
-            g.strokeCircle(x, y, r + 9 * d + 2 * d * (float) Math.sin(time * 6), 4 * d);
-        }
+        if (selected) ring(g, d, x, y, r + 9 * d);
+        g.color(0x33000000);
+        g.fillRoundRect(x - r - 2.5f * d, y - r, r * 2 + 5 * d, r * 2 + 5 * d, 7 * d);
         g.color(0xFFFFFFFF);
         g.fillRoundRect(x - r - 2 * d, y - r - 2 * d, r * 2 + 4 * d, r * 2 + 4 * d, 6 * d);
-        g.color(manned ? C_CHECKPOINT : 0xFF8A919C);
+        int c = manned ? C_CHECKPOINT : 0xFF8A919C;
+        g.color(c);
         g.fillRoundRect(x - r, y - r, r * 2, r * 2, 5 * d);
-        g.color(0xFFFFFFFF);
-        // a barrier arm on a post
-        g.fillRect(x - r * 0.6f, y - r * 0.55f, r * 0.3f, r * 1.2f);
-        g.fillRect(x - r * 0.45f, y - r * 0.2f, r * 1.1f, r * 0.28f);
+        Icons.cutColor(c);
+        Icons.draw(g, Icons.CHECKPOINT, x, y, r * 1.5f, 0xFFFFFFFF, d);
+        Icons.cutColor(0);
         if (!manned) {
             g.color(Ui.ACCENT);
             g.line(x - r * 0.7f, y + r * 0.7f, x + r * 0.7f, y - r * 0.7f, 2.2f * d);
@@ -394,45 +491,31 @@ final class Play {
             g.color(Ui.alpha(C_SNIPER, 0.5f));
             g.strokeCircle(x, y, Sim.RANGE[Sim.SNIPER] * view.zoom, 1.5f * d);
         }
-        g.color(0xFFFFFFFF);
-        g.fillCircle(x, y, r + 2.5f * d);
-        g.color(C_SNIPER);
-        g.fillCircle(x, y, r);
-        g.color(0xFFFFFFFF);
-        g.strokeCircle(x, y, r * 0.55f, 1.6f * d);
-        g.line(x - r * 0.85f, y, x - r * 0.25f, y, 1.6f * d);
-        g.line(x + r * 0.25f, y, x + r * 0.85f, y, 1.6f * d);
-        g.line(x, y - r * 0.85f, x, y - r * 0.25f, 1.6f * d);
-        g.line(x, y + r * 0.25f, x, y + r * 0.85f, 1.6f * d);
+        marker(g, d, x, y, r, C_SNIPER, Icons.SNIPER);
     }
 
     private void drawDepot(Gfx g, float d, float wx, float wy, float stockShare, boolean selected) {
         float x = view.sx(wx), y = view.sy(wy), r = 10 * d;
-        if (selected) {
-            g.color(0xFFFFFFFF);
-            g.strokeCircle(x, y, r + 10 * d + 2 * d * (float) Math.sin(time * 6), 4 * d);
-        }
+        if (selected) ring(g, d, x, y, r + 10 * d);
         g.color(Ui.alpha(C_DEPOT, 0.12f));
         g.fillCircle(x, y, Math.max(r, 30 * view.zoom));
+        g.color(0x33000000);
+        g.fillRoundRect(x - r - 2.5f * d, y - r, r * 2 + 5 * d, r * 2 + 5 * d, 5 * d);
         g.color(0xFFFFFFFF);
-        g.fillRoundRect(x - r - 2 * d, y - r - 2 * d, r * 2 + 4 * d, r * 2 + 4 * d, 4 * d);
+        g.fillRoundRect(x - r - 2 * d, y - r - 2 * d, r * 2 + 4 * d, r * 2 + 4 * d, 5 * d);
         g.color(C_DEPOT);
-        g.fillRoundRect(x - r, y - r, r * 2, r * 2, 3 * d);
-        g.color(0xFFFFFFFF);
-        g.line(x - r, y - r, x + r, y + r, 1.6f * d);
-        g.line(x + r, y - r, x - r, y + r, 1.6f * d);
+        g.fillRoundRect(x - r, y - r, r * 2, r * 2, 4 * d);
+        Icons.cutColor(C_DEPOT);
+        Icons.draw(g, Icons.DEPOT, x, y + 1 * d, r * 1.45f, 0xFFFFFFFF, d);
+        Icons.cutColor(0);
         if (stockShare < 1) bar(g, d, x - r, y + r + 3 * d, r * 2, stockShare);
     }
 
     private void drawSquadMark(Gfx g, float d, float wx, float wy, int color, String label, boolean selected) {
         float x = view.sx(wx), y = view.sy(wy), r = 12 * d;
-        if (selected) {
-            float rr = r + 8 * d + 2 * d * (float) Math.sin(time * 6);
-            g.color(0xFFFFFFFF);
-            g.strokeCircle(x, y, rr, 5 * d);
-            g.color(Ui.PANEL_SEL);
-            g.strokeCircle(x, y, rr, 2.5f * d);
-        }
+        if (selected) ring(g, d, x, y, r + 8 * d);
+        g.color(0x33000000);
+        g.fillRoundRect(x - r - 2.5f * d, y - r, r * 2 + 5 * d, r * 2 + 5 * d, 8 * d);
         g.color(0xFFFFFFFF);
         g.fillRoundRect(x - r - 2 * d, y - r - 2 * d, r * 2 + 4 * d, r * 2 + 4 * d, 7 * d);
         g.color(color);
@@ -445,17 +528,13 @@ final class Play {
         if (pzX < 0) return;
         float x = view.sx(pzX), y = view.sy(pzY);
         float pulse = 0.5f + 0.5f * (float) Math.sin(time * 4);
-        g.color(Ui.alpha(Ui.ACCENT, 0.15f));
+        g.color(Ui.alpha(Ui.ACCENT, 0.13f));
         g.fillCircle(x, y, Plan.PZ_CLEAR * view.zoom);
         g.color(Ui.alpha(Ui.ACCENT, 0.5f));
         g.strokeCircle(x, y, Plan.PZ_CLEAR * view.zoom, 1.5f * d);
-        g.color(Ui.alpha(Ui.ACCENT, 0.35f + 0.3f * pulse));
-        g.fillCircle(x, y, (14 + 5 * pulse) * d);
-        g.color(Ui.ACCENT);
-        g.fillCircle(x, y, 9 * d);
-        g.color(0xFFFFFFFF);
-        g.fillRect(x - 1.5f * d, y - 5 * d, 3 * d, 6 * d);
-        g.fillCircle(x, y + 3.5f * d, 1.6f * d);
+        g.color(Ui.alpha(Ui.ACCENT, 0.3f + 0.3f * pulse));
+        g.fillCircle(x, y, (14 + 6 * pulse) * d);
+        marker(g, d, x, y, 10 * d, Ui.ACCENT, Icons.PZ);
         label(g, d, x, y + 18 * d, "Patient zero", Ui.ACCENT);
     }
 
@@ -464,7 +543,7 @@ final class Play {
         int zone = 0, squad = 0, cp = 0;
         for (int k = 0; k < plan.items.size(); k++) {
             Plan.Item it = plan.items.get(k);
-            if (it.kind == Plan.ZONE) drawZone(g, d, it.x, it.y, Sim.ZONE_OPEN, "Safe zone " + (++zone) + " · 250 places", -1, k == selItem);
+            if (it.kind == Plan.ZONE) drawZone(g, d, it.x, it.y, Sim.ZONE_OPEN, zoneLabel(++zone), -1, k == selItem);
             else if (it.kind == Plan.DEPOT) drawDepot(g, d, it.x, it.y, 1, k == selItem);
         }
         for (int k = 0; k < plan.items.size(); k++) {
@@ -474,7 +553,7 @@ final class Play {
         }
         for (int k = 0; k < plan.items.size(); k++) {
             Plan.Item it = plan.items.get(k);
-            if (it.kind == Plan.CHECKPOINT) drawCheckpoint(g, d, it.x, it.y, true, "Checkpoint " + (++cp), k == selItem);
+            if (it.kind == Plan.CHECKPOINT) drawCheckpoint(g, d, it.x, it.y, true, NUM.get(++cp, "Checkpoint "), k == selItem);
             else if (it.kind == Plan.SNIPER) drawSniperPost(g, d, it.x, it.y, k == selItem || tool == Plan.SNIPER);
         }
         for (int k = 0; k < plan.items.size(); k++) {
@@ -482,13 +561,45 @@ final class Play {
             if (it.kind == Plan.POLICE || it.kind == Plan.ARMY || it.kind == Plan.SNIPER) {
                 squad++;
                 if (it.kind != Plan.SNIPER)
-                    drawSquadMark(g, d, it.x, it.y, kindColor(it.kind), Integer.toString(squad), k == selItem);
-            } else if (k == selItem && it.kind == Plan.ROADBLOCK) {
-                g.color(0xFFFFFFFF);
-                g.strokeCircle(view.sx(it.x), view.sy(it.y), 22 * d + 2 * d * (float) Math.sin(time * 6), 3 * d);
-            }
+                    drawSquadMark(g, d, it.x, it.y, kindColor(it.kind), NUM.get(squad, ""), k == selItem);
+            } else if (k == selItem && it.kind == Plan.ROADBLOCK) ring(g, d, view.sx(it.x), view.sy(it.y), 22 * d);
         }
         drawFenceStart(g, d);
+    }
+
+    private static final Num NUM = new Num();
+
+    /** Strings for small numbers with a prefix, made once ("Checkpoint 3"), so drawing doesn't make new ones. */
+    static final class Num {
+        private final java.util.HashMap<String, String[]> made = new java.util.HashMap<String, String[]>();
+
+        String get(int n, String prefix) {
+            String[] a = made.get(prefix);
+            if (a == null) made.put(prefix, a = new String[256]);
+            if (n < 0 || n >= a.length) return prefix + n;
+            if (a[n] == null) a[n] = prefix + n;
+            return a[n];
+        }
+    }
+
+    private final String[] zonePre = new String[Sim.MAX_ZONES + 1], zonePlan = new String[Sim.MAX_ZONES + 1];
+    private static final String ZONE_OF = "/" + Sim.ZONE_CAPACITY;
+
+    private String zoneLabel(int z) {
+        if (z >= zonePlan.length) return "Safe zone " + z;
+        return zonePlan[z] != null ? zonePlan[z] : (zonePlan[z] = "Safe zone " + z + " · " + Sim.ZONE_CAPACITY + " places");
+    }
+
+    // labels that change now and then: kept until their number changes
+    private final int[] lblVal = new int[64];
+    private final String[] lblStr = new String[64];
+
+    private String cached(int slot, int value, String prefix, String suffix) {
+        if (lblStr[slot] == null || lblVal[slot] != value) {
+            lblVal[slot] = value;
+            lblStr[slot] = prefix + Ui.thousands(value) + suffix;
+        }
+        return lblStr[slot];
     }
 
     private void drawFenceStart(Gfx g, float d) {
@@ -512,14 +623,24 @@ final class Play {
             g.fillCircle(x, y, r);
             g.color(Ui.ACCENT);
             g.strokeCircle(x, y, r, 2.5f * d);
-            label(g, d, x, y + r + 3 * d, sim.spUntil[s] < 0 ? "Bridge up" : "Bridge up · down at " + clock(sim.spUntil[s] * Sim.DT), Ui.ACCENT);
+            label(g, d, x, y + r + 3 * d, sim.spUntil[s] < 0 ? "Bridge up" : cachedStr(40 + s, sim.spUntil[s], "Bridge up · down at "), Ui.ACCENT);
         }
     }
 
+    private String cachedStr(int slot, int tick, String prefix) {
+        if (lblStr[slot] == null || lblVal[slot] != tick) {
+            lblVal[slot] = tick;
+            lblStr[slot] = prefix + clock(tick * Sim.DT);
+        }
+        return lblStr[slot];
+    }
+
     private void drawLive(Gfx g, float d) {
-        for (int z = 0; z < sim.zones; z++)
-            drawZone(g, d, sim.zoneX[z], sim.zoneY[z], sim.zoneStatus[z], "Zone " + (z + 1) + " · " + sim.zoneCount[z] + "/" + Sim.ZONE_CAPACITY,
+        for (int z = 0; z < sim.zones; z++) {
+            if (zonePre[z] == null) zonePre[z] = "Zone " + (z + 1) + " · ";
+            drawZone(g, d, sim.zoneX[z], sim.zoneY[z], sim.zoneStatus[z], cached(z, sim.zoneCount[z], zonePre[z], ZONE_OF),
                     sim.zoneCount[z] / (float) Sim.ZONE_CAPACITY, z == selZone);
+        }
         for (int k = 0; k < sim.depots; k++) drawDepot(g, d, sim.depX[k], sim.depY[k], sim.depStock[k] / (float) Sim.DEPOT_STOCK, false);
         for (int r = 0; r < sim.roadblocks; r++)
             if (sim.rbHp[r] > 0) drawRoadblock(g, d, sim.rbX[r], sim.rbY[r], sim.rbHp[r] / (float) sim.roadblockHp);
@@ -528,7 +649,7 @@ final class Play {
         for (int c = 0; c < sim.checkpoints; c++) {
             boolean manned = sim.manned(c);
             int q = sim.queued(c);
-            drawCheckpoint(g, d, sim.cpX[c], sim.cpY[c], manned, !manned ? "Overrun" : q > 0 ? q + " in line" : null, c == selCp);
+            drawCheckpoint(g, d, sim.cpX[c], sim.cpY[c], manned, !manned ? "Overrun" : q > 0 ? cached(8 + c, q, "", " in line") : null, c == selCp);
         }
         for (int s = 0; s < sim.squads; s++)
             if (sim.squadKind[s] == Sim.SNIPER && sim.squadAlive[s] > 0) drawSniperPost(g, d, sim.squadX[s], sim.squadY[s], s == selSquad);
@@ -544,13 +665,17 @@ final class Play {
             float wx = sim.vPX[v] + (sim.vX[v] - sim.vPX[v]) * a, wy = sim.vPY[v] + (sim.vY[v] - sim.vPY[v]) * a;
             float x = view.sx(wx), y = view.sy(wy);
             if (x < -20 || y < -20 || x > view.vw + 20 || y > view.vh + 20) continue;
-            float w = (bus ? 11 : 8) * d, h = 6.5f * d;
+            float w = (bus ? 12 : 9) * d, h = 7.5f * d;
+            g.color(0x33000000);
+            g.fillRoundRect(x - w - 2 * d, y - h, w * 2 + 4 * d, h * 2 + 4 * d, 5 * d);
             g.color(0xFFFFFFFF);
-            g.fillRoundRect(x - w - 2 * d, y - h - 2 * d, w * 2 + 4 * d, h * 2 + 4 * d, 4 * d);
-            g.color(bus ? C_BUS : C_TRUCK);
-            g.fillRoundRect(x - w, y - h, w * 2, h * 2, 3 * d);
-            g.color(bus ? 0xFF1C2330 : 0xFFFFFFFF);
-            g.text(bus ? "BUS" : "S", x, y + 3.5f * d, 9 * d, Gfx.ALIGN_CENTER, true);
+            g.fillRoundRect(x - w - 2 * d, y - h - 2 * d, w * 2 + 4 * d, h * 2 + 4 * d, 5 * d);
+            int c = bus ? C_BUS : C_TRUCK;
+            g.color(c);
+            g.fillRoundRect(x - w, y - h, w * 2, h * 2, 4 * d);
+            Icons.cutColor(c);
+            Icons.draw(g, bus ? Icons.BUS : Icons.TRUCK, x, y, h * 1.7f, bus ? 0xFF1C2330 : 0xFFFFFFFF, d);
+            Icons.cutColor(0);
         }
     }
 
@@ -562,9 +687,20 @@ final class Play {
             g.line(x, y, x, y - 24 * d, 5 * d);
             g.color(c);
             g.line(x, y, x, y - 24 * d, 2.5f * d);
-            g.fillPoly(new float[]{x, y - 24 * d, x + 14 * d, y - 19 * d, x, y - 14 * d}, 3);
+            float[] t = tri;
+            t[0] = x;
+            t[1] = y - 24 * d;
+            t[2] = x + 14 * d;
+            t[3] = y - 19 * d;
+            t[4] = x;
+            t[5] = y - 14 * d;
+            g.fillPoly(t, 3);
             int left = Math.max(0, (int) ((sim.rfTick[k] - sim.tick) * Sim.DT));
-            label(g, d, x, y + 4 * d, Plan.SHORT[sim.rfKind[k]] + " in " + (left / 60) + ":" + (left % 60 < 10 ? "0" : "") + left % 60, c);
+            if (lblStr[24 + k] == null || lblVal[24 + k] != left) {
+                lblVal[24 + k] = left;
+                lblStr[24 + k] = Plan.SHORT[sim.rfKind[k]] + " in " + minSec(left);
+            }
+            label(g, d, x, y + 4 * d, lblStr[24 + k], c);
         }
     }
 
@@ -572,19 +708,26 @@ final class Play {
         for (int s = 0; s < sim.squads; s++) {
             if (sim.squadAlive[s] == 0 || sim.squadRole[s] != Sim.ROLE_FIELD || sim.squadKind[s] == Sim.SNIPER) continue;
             boolean sel = s == selSquad;
-            int color = sim.squadKind[s] == Sim.ARMY ? MapView.C_ARMY : MapView.C_POLICE;
+            int color = sim.squadKind[s] == Sim.ARMY ? view.pal[MapView.P_ARMY] : view.pal[MapView.P_POLICE];
             if (sim.squadMoving[s] || sel) {
                 // a flag where they're going
                 float x = view.sx(sim.squadX[s]), y = view.sy(sim.squadY[s]);
                 g.color(color);
                 g.line(x, y, x, y - 22 * d, 2.5f * d);
-                g.fillPoly(new float[]{x, y - 22 * d, x + 13 * d, y - 17 * d, x, y - 12 * d}, 3);
+                float[] t = tri;
+                t[0] = x;
+                t[1] = y - 22 * d;
+                t[2] = x + 13 * d;
+                t[3] = y - 17 * d;
+                t[4] = x;
+                t[5] = y - 12 * d;
+                g.fillPoly(t, 3);
                 g.fillCircle(x, y, 3 * d);
             }
             // the badge sits over the squad (their middle)
             if (sim.squadCenter(s, tmp2) == null) continue;
             float lift = 22 * d / view.zoom;
-            drawSquadMark(g, d, tmp2[0], tmp2[1] - lift, color, Integer.toString(s + 1), sel);
+            drawSquadMark(g, d, tmp2[0], tmp2[1] - lift, color, NUM.get(s + 1, ""), sel);
             if (sim.squadAmmo[s] * 4 < sim.squadAmmoMax[s]) {
                 // low on ammo: a small amber dot
                 float x = view.sx(tmp2[0]) + 12 * d, y = view.sy(tmp2[1] - lift) - 12 * d;
@@ -593,6 +736,50 @@ final class Play {
                 g.color(sim.squadAmmo[s] == 0 ? Ui.ACCENT : Ui.AMBER);
                 g.fillCircle(x, y, 4 * d);
             }
+        }
+    }
+
+    /** Pulsing rings where something just went wrong; an arrow at the edge of the map for one out of sight. */
+    private void drawAlerts(Ui ui, Gfx g, float d) {
+        float top = topBar(ui), bottom = ui.h - view.padBottom;
+        for (int k = 0; k < Math.min(alertN, ALERTS); k++) {
+            float age = time - alertAt[k];
+            if (age > 6 || age < 0) continue;
+            float fade = Math.min(1, (6 - age) / 1.5f);
+            float x = view.sx(alertX[k]), y = view.sy(alertY[k]);
+            boolean on = x > 0 && x < ui.w && y > top && y < bottom;
+            if (on) {
+                for (int r = 0; r < 2; r++) {
+                    float ph = (age * 1.2f + r * 0.5f) % 1;
+                    g.color(Ui.alpha(Ui.ACCENT, (1 - ph) * 0.8f * fade));
+                    g.strokeCircle(x, y, (10 + 34 * ph) * d, 3 * d);
+                }
+                g.color(Ui.alpha(Ui.ACCENT, fade));
+                g.fillCircle(x, y, 5 * d);
+                continue;
+            }
+            // out of sight: a chevron at the edge, pointing to it
+            float cx = ui.w / 2f, cy = (top + bottom) / 2;
+            float dx = x - cx, dy = y - cy, m = 22 * d;
+            float sxk = dx == 0 ? 1e9f : ((dx > 0 ? ui.w - m : m) - cx) / dx;
+            float syk = dy == 0 ? 1e9f : ((dy > 0 ? bottom - m : top + m) - cy) / dy;
+            float s = Math.min(sxk, syk);
+            float ex = cx + dx * s, ey = cy + dy * s, l = (float) Math.sqrt(dx * dx + dy * dy) + 0.001f;
+            float ux = dx / l, uy = dy / l, pulse = 0.75f + 0.25f * (float) Math.sin(age * 8);
+            g.color(Ui.alpha(0xFFFFFFFF, fade));
+            g.fillCircle(ex, ey, 15 * d * pulse);
+            g.color(Ui.alpha(Ui.ACCENT, fade));
+            g.fillCircle(ex, ey, 12.5f * d * pulse);
+            float[] t = tri;
+            float a = 7 * d;
+            t[0] = ex + ux * a;
+            t[1] = ey + uy * a;
+            t[2] = ex - ux * a * 0.6f - uy * a * 0.8f;
+            t[3] = ey - uy * a * 0.6f + ux * a * 0.8f;
+            t[4] = ex - ux * a * 0.6f + uy * a * 0.8f;
+            t[5] = ey - uy * a * 0.6f - ux * a * 0.8f;
+            g.color(Ui.alpha(0xFFFFFFFF, fade));
+            g.fillPoly(t, 3);
         }
     }
 
@@ -628,42 +815,51 @@ final class Play {
     }
 
     private void drawTopBar(Ui ui, Gfx g, float d) {
-        float bh = 84 * d;
+        float t0 = ui.top, bh = topBar(ui);
+        ui.shadow(0, -20 * d, ui.w, bh + 20 * d, 0, 1.2f);
         g.color(0xFFFFFFFF);
         g.fillRect(0, 0, ui.w, bh);
         g.color(Ui.PANEL_LINE);
         g.fillRect(0, bh - 1, ui.w, 1);
-        ui.iconButton(30 * d, 28 * d, 19 * d, 0, true, A_MENU, 0);
+        ui.iconButton(30 * d, t0 + 28 * d, 19 * d, 0, true, A_MENU, 0);
         float x = 60 * d;
-        if (sim == null) {
-            ui.text("Planning", x, 26 * d, 18, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
-            ui.text(sc.title, x, 44 * d, 12, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
-        } else {
-            ui.text(clock(sim.seconds()), x, 27 * d, 20, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
-            int left = Math.max(0, sc.timeLimit - (int) sim.seconds());
-            String sub = speed == 0 ? "Paused" : speed + "x";
-            ui.text(sub + "  ·  " + (left / 60) + " min left", x, 44 * d, 12, speed == 0 ? Ui.ACCENT : Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
-        }
         int budget = sim == null ? sc.budget - plan.spent() : sim.budget;
-        ui.text(Ui.money(budget), ui.w - 14 * d, 27 * d, 18, Ui.PANEL_TEXT, Gfx.ALIGN_RIGHT, true);
-        ui.text(sim == null ? "budget left" : "to spend", ui.w - 14 * d, 44 * d, 12, Ui.PANEL_MUTED, Gfx.ALIGN_RIGHT, false);
+        String money = cached(60, budget, "$", "");
+        float right = ui.w - 14 * d, moneyW = ui.tw(money, Ui.T_H1, true);
+        float room = right - moneyW - 12 * d - x;
+        if (sim == null) {
+            ui.textFit("Planning", x, t0 + 26 * d, room, Ui.T_H1, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
+            ui.textFit(sc.title, x, t0 + 44 * d, room, Ui.T_SMALL, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
+        } else {
+            ui.text(cachedStr(61, ((int) (sim.seconds() / 60)) * 240, ""), x, t0 + 27 * d, 20, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
+            int left = Math.max(0, sc.timeLimit - (int) sim.seconds()) / 60, key = left * 8 + speed;
+            if (lblStr[62] == null || lblVal[62] != key) {
+                lblVal[62] = key;
+                lblStr[62] = (speed == 0 ? "Paused  ·  " : speed + "x  ·  ") + left + " min left";
+            }
+            String sub = lblStr[62];
+            ui.textFit(sub, x, t0 + 44 * d, room, Ui.T_SMALL, speed == 0 ? Ui.ACCENT : Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
+        }
+        ui.text(money, right, t0 + 27 * d, Ui.T_H1, Ui.PANEL_TEXT, Gfx.ALIGN_RIGHT, true);
+        ui.text(sim == null ? "budget left" : "to spend", right, t0 + 44 * d, Ui.T_SMALL, Ui.PANEL_MUTED, Gfx.ALIGN_RIGHT, false);
         // the counts
-        float y = 70 * d;
+        float y = t0 + 70 * d;
         String a, b, c;
         if (sim == null) {
-            a = Ui.thousands(sc.population) + " people";
-            b = town.exits.size() + " exits";
-            c = sc.pzCount + " infected";
+            a = cached(63, sc.population, "", " people");
+            b = cached(50, town.exits.size(), "", " exits");
+            c = cached(51, sc.pzCount, "", " infected");
         } else {
-            a = Ui.thousands(sim.civs) + " in town";
-            b = Ui.thousands(sim.evacuated + sim.sheltered()) + " saved";
-            c = Ui.thousands(sim.zombies) + " zombies";
+            a = cached(63, sim.civs, "", " in town");
+            b = cached(50, sim.evacuated + sim.sheltered(), "", " saved");
+            c = cached(51, sim.zombies, "", " zombies");
         }
         float cw = (ui.w - 24 * d) / 3;
-        chip(ui, g, 12 * d, y, cw, MapView.C_CIV, a);
+        int[] pal = view.pal;
+        chip(ui, g, 12 * d, y, cw, pal[MapView.P_CIV], a);
         chip(ui, g, 12 * d + cw, y, cw, Ui.GREEN, b);
-        chip(ui, g, 12 * d + cw * 2, y, cw, MapView.C_ZOMBIE, c);
-        if (game.showFps) ui.text(Math.round(game.fps) + " fps", ui.w - 14 * d, bh + 16 * d, 11, 0xFF1C2330, Gfx.ALIGN_RIGHT, true);
+        chip(ui, g, 12 * d + cw * 2, y, cw, pal[MapView.P_ZOMBIE], c);
+        if (game.showFps) ui.text(cached(52, Math.round(game.fps), "", " fps"), ui.w - 56 * d, bh + 16 * d, Ui.T_TINY, 0xFF1C2330, Gfx.ALIGN_RIGHT, true);
     }
 
     /** The next mission event, under the top bar, from two minutes before it. */
@@ -671,27 +867,36 @@ final class Play {
         if (sim.evNext >= sc.events.size()) return;
         Scenario.Event e = sc.events.get(sim.evNext);
         if (e.at - sim.seconds() > 120) return;
-        String s = clock(e.at) + "  ·  " + eventName(e);
-        float ts = 12, tw = ui.tw(s, ts, true), x = 12 * d, y = 92 * d, h = 24 * d;
+        if (lblStr[54] == null || lblVal[54] != sim.evNext) {
+            lblVal[54] = sim.evNext;
+            lblStr[54] = clock(e.at) + "  ·  " + eventName(e);
+        }
+        String s = lblStr[54];
+        float ts = 12, tw = ui.tw(s, ts, true), x = 12 * d, y = topBar(ui) + 8 * d, h = 26 * d;
+        float pulse = 0.6f + 0.4f * (float) Math.sin(time * 5);
+        ui.shadow(x, y, tw + 34 * d, h, h / 2, 1);
         g.color(0xF21C2330);
         g.fillRoundRect(x, y, tw + 34 * d, h, h / 2);
-        float pulse = 0.6f + 0.4f * (float) Math.sin(time * 5);
         g.color(Ui.alpha(Ui.AMBER, pulse));
         g.fillCircle(x + 13 * d, y + h / 2, 4 * d);
-        ui.text(s, x + 24 * d, y + h / 2 + 4.5f * d, ts, 0xFFFFFFFF, Gfx.ALIGN_LEFT, true);
+        ui.text(s, x + 24 * d, y + h / 2 + 4.5f * d * ui.textScale, ts, 0xFFFFFFFF, Gfx.ALIGN_LEFT, true);
     }
 
     private void chip(Ui ui, Gfx g, float x, float y, float w, int color, String s) {
         float d = ui.d;
-        float tw = ui.tw(s, 13, true);
+        float size = ui.fit(s, 13, true, w - 18 * d);
+        float tw = ui.tw(s, size, true);
         float x0 = x + (w - tw - 14 * d) / 2;
         g.color(color);
         g.fillCircle(x0 + 5 * d, y - 4.5f * d, 4.5f * d);
-        ui.text(s, x0 + 14 * d, y, 13, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
+        ui.box(x, x + w);
+        ui.text(s, x0 + 14 * d, y, size, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
+        ui.unbox();
     }
 
     private float sheet(Ui ui, Gfx g, float h) {
         float d = ui.d, y = ui.h - h;
+        ui.shadow(0, y, ui.w, h + 20 * d, 18 * d, 1.6f);
         g.color(0xFFFFFFFF);
         g.fillRoundRect(0, y, ui.w, h + 20 * d, 18 * d);
         g.color(Ui.PANEL_LINE);
@@ -699,11 +904,11 @@ final class Play {
         return y;
     }
 
-    /** A tool button: its name (shrunk to fit), a second line, and a bar in the tool's color. */
-    private void tile(Ui ui, Gfx g, float x, float y, float w, float h, String label, String sub, int color, boolean sel,
+    /** A tool button: its icon in a colored disc, its name (shrunk to fit), and a second line. */
+    private void tile(Ui ui, Gfx g, float x, float y, float w, float h, int icon, String label, String sub, int color, boolean sel,
                       boolean enabled, int id, int arg) {
         float d = ui.d;
-        boolean pressed = enabled && ui.pressX >= x && ui.pressY >= y && ui.pressX < x + w && ui.pressY < y + h;
+        boolean pressed = enabled && ui.pressed(x, y, w, h);
         int bg = sel ? Ui.PANEL_SEL : pressed ? 0xFFE2E6EB : Ui.PANEL_BTN;
         int fg = sel ? 0xFFFFFFFF : Ui.PANEL_TEXT, sc2 = sel ? 0xFFC9D1DB : Ui.PANEL_MUTED;
         if (!enabled) {
@@ -712,34 +917,48 @@ final class Play {
             sc2 = (sc2 & 0x00FFFFFF) | 0x66000000;
             color = (color & 0x00FFFFFF) | 0x55000000;
         }
+        float in = pressed ? 1.5f * d : 0;
         g.color(bg);
-        g.fillRoundRect(x, y, w, h, 11 * d);
-        g.color(color);
-        g.fillRoundRect(x + w / 2 - 9 * d, y + h - 7 * d, 18 * d, 3 * d, 1.5f * d);
-        float size = 14;
-        while (size > 10 && ui.tw(label, size, true) > w - 10 * d) size -= 0.5f;
-        ui.text(label, x + w / 2, y + h / 2 - 3 * d, size, fg, Gfx.ALIGN_CENTER, true);
-        float ss = 11.5f;
-        while (ss > 9 && ui.tw(sub, ss, false) > w - 8 * d) ss -= 0.5f;
-        ui.text(sub, x + w / 2, y + h / 2 + 11 * d, ss, sc2, Gfx.ALIGN_CENTER, false);
+        g.fillRoundRect(x + in, y + in, w - in * 2, h - in * 2, 12 * d);
+        float ir = 10.5f * d, icy = y + 7 * d + ir;
+        g.color(sel ? 0xFFFFFFFF : color);
+        g.fillCircle(x + w / 2, icy, ir);
+        int glyph = sel ? Ui.PANEL_SEL : 0xFFFFFFFF;
+        Icons.cutColor(sel ? 0xFFFFFFFF : color);
+        Icons.draw(g, icon, x + w / 2, icy, ir * 1.35f, glyph, d);
+        Icons.cutColor(0);
+        ui.box(x + 2 * d, x + w - 2 * d);
+        float room = w - 8 * d;
+        float size = ui.fit(label, 13, true, room), ss = ui.fit(sub, 11, false, room);
+        // the label under the icon, the second line at the foot, each by its own size
+        float subY = y + h - 6 * d, labelY = Math.min(subY - ss * d * ui.textScale - 3 * d, icy + ir + 3 * d + size * 0.8f * d * ui.textScale);
+        ui.text(ui.ellipsize(label, size, true, room), x + w / 2, labelY, size, fg, Gfx.ALIGN_CENTER, true);
+        ui.text(ui.ellipsize(sub, ss, false, room), x + w / 2, subY, ss, sc2, Gfx.ALIGN_CENTER, false);
+        ui.unbox();
         if (enabled) ui.hit(x, y, w, h, id, arg);
     }
 
     /** A tool not unlocked yet: greyed, a padlock and the stars it takes; a tap says how far off it is. */
     private void lockedTile(Ui ui, Gfx g, float x, float y, float w, float h, int kind) {
         float d = ui.d;
-        boolean pressed = ui.pressX >= x && ui.pressY >= y && ui.pressX < x + w && ui.pressY < y + h;
+        boolean pressed = ui.pressed(x, y, w, h);
         g.color(pressed ? 0xFFE2E6EB : 0xFFE9ECF0);
-        g.fillRoundRect(x, y, w, h, 11 * d);
-        float size = 13;
+        g.fillRoundRect(x, y, w, h, 12 * d);
+        float ir = 10.5f * d, icy = y + 7 * d + ir;
+        g.color(0xFFD5DAE0);
+        g.fillCircle(x + w / 2, icy, ir);
+        Ui.lock(g, x + w / 2, icy + 1 * d, 5 * d, 0xFF9AA3AE);
+        ui.box(x + 2 * d, x + w - 2 * d);
+        float room = w - 8 * d;
         String label = Plan.SHORT[kind];
-        while (size > 10 && ui.tw(label, size, true) > w - 10 * d) size -= 0.5f;
-        ui.text(label, x + w / 2, y + h / 2 - 3 * d, size, 0xFF9AA3AE, Gfx.ALIGN_CENTER, true);
+        float size = ui.fit(label, 13, true, room);
+        ui.text(label, x + w / 2, icy + ir + 4 * d + size * 0.85f * d * ui.textScale, size, 0xFF9AA3AE, Gfx.ALIGN_CENTER, true);
         String sub = Progress.stars(Progress.TOOL_STARS[kind]);
-        float tw = ui.tw(sub, 11, true), lx = x + w / 2 - (tw + 22 * d) / 2;
-        Ui.lock(g, lx + 6 * d, y + h / 2 + 7 * d, 5 * d, 0xFF9AA3AE);
-        ui.star(lx + 18 * d, y + h / 2 + 7 * d, 5 * d, true, 0xFFC9A43A);
-        ui.text(sub, lx + 26 * d, y + h / 2 + 11 * d, 11, 0xFF8A94A0, Gfx.ALIGN_LEFT, true);
+        float ss = ui.fit(sub, 11, true, room - 12 * d);
+        float tw = ui.tw(sub, ss, true), lx = x + w / 2 - (tw + 12 * d) / 2;
+        ui.star(lx + 5 * d, y + h - 10 * d, 5 * d, true, 0xFFC9A43A);
+        ui.text(sub, lx + 12 * d, y + h - 6 * d, ss, 0xFF8A94A0, Gfx.ALIGN_LEFT, true);
+        ui.unbox();
         ui.hit(x, y, w, h, A_LOCKED, kind);
     }
 
@@ -759,39 +978,45 @@ final class Play {
     }
 
     private void drawPlanSheet(Ui ui, Gfx g, float d) {
-        float h = sheetHeight(ui), y = sheet(ui, g, h), pad = 12 * d, gap = 6 * d;
+        float h = sheetHeight(ui), y = sheet(ui, g, h), pad = 12 * d, gap = 6 * d, bottom = ui.h - ui.bottom;
         if (selItem >= 0 && selItem < plan.items.size()) {
             Plan.Item it = plan.items.get(selItem);
-            ui.text(Plan.NAME[it.kind], pad, y + 40 * d, 18, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
-            ui.text(Plan.WHAT[it.kind], pad, y + 62 * d, 13, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
+            int c = kindColor(it.kind);
+            g.color(c);
+            g.fillCircle(pad + 16 * d, y + 40 * d, 16 * d);
+            Icons.cutColor(c);
+            Icons.draw(g, it.kind, pad + 16 * d, y + 40 * d, 22 * d, 0xFFFFFFFF, d);
+            Icons.cutColor(0);
+            float tx = pad + 42 * d, room = ui.w - pad - tx;
+            ui.textFit(Plan.NAME[it.kind], tx, y + 38 * d, room, Ui.T_H1, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
+            ui.textFit(Plan.WHAT[it.kind], tx, y + 58 * d, room, Ui.T_SMALL, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
             float bw = (ui.w - pad * 2 - gap) / 2;
-            ui.button(pad, y + 84 * d, bw, 56 * d, "Remove", "+" + Ui.money(it.cost()), Ui.S_LIGHT, true, A_REMOVE, 0);
-            ui.button(pad + bw + gap, y + 84 * d, bw, 56 * d, "Keep", null, Ui.S_LIGHT, true, A_KEEP, 0);
+            ui.button(pad, y + 80 * d, bw, 56 * d, "Remove", "+" + Ui.money(it.cost()), Ui.S_LIGHT, true, A_REMOVE, 0);
+            ui.button(pad + bw + gap, y + 80 * d, bw, 56 * d, "Keep", null, Ui.S_LIGHT, true, A_KEEP, 0);
         } else {
-            ui.text(hint(), pad, y + 32 * d, 12.5f, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
-            int[] kinds = tools(false), locked = lockedTools();
+            ui.textFit(hint(), pad, y + 32 * d, ui.w - pad * 2, Ui.T_SMALL, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
+            int[] kinds = toolsCached(false), locked = lockedTools();
             int budget = sc.budget - plan.spent();
-            float bw = (ui.w - pad * 2 - gap * 3) / 4, bh = 50 * d, y0 = y + 44 * d;
+            float bw = (ui.w - pad * 2 - gap * 3) / 4, bh = TILE_H * d, y0 = y + 44 * d;
             int n = kinds.length + 2 + locked.length;
             for (int k = 0; k < n; k++) {
                 float bx = pad + (k % 4) * (bw + gap), by = y0 + (k / 4) * (bh + gap);
                 if (k >= kinds.length + 2) {
-                    int kind = locked[k - kinds.length - 2];
-                    lockedTile(ui, g, bx, by, bw, bh, kind);
+                    lockedTile(ui, g, bx, by, bw, bh, locked[k - kinds.length - 2]);
                 } else if (k < kinds.length) {
                     int kind = kinds[k];
-                    tile(ui, g, bx, by, bw, bh, Plan.SHORT[kind], costText(kind), kindColor(kind), tool == kind,
+                    tile(ui, g, bx, by, bw, bh, Icons.forKind(kind), Plan.SHORT[kind], costText(kind), kindColor(kind), tool == kind,
                             budget >= Plan.COST[kind] || tool == kind, A_TOOL, kind);
                 } else if (k == kinds.length) {
-                    tile(ui, g, bx, by, bw, bh, "Patient zero", sc.pzFixed ? "reported" : sc.pzHidden ? "unknown" : pzX < 0 ? "random" : "picked",
+                    tile(ui, g, bx, by, bw, bh, Icons.PZ, "Patient zero", sc.pzFixed ? "reported" : sc.pzHidden ? "unknown" : pzX < 0 ? "random" : "picked",
                             Ui.ACCENT, tool == TOOL_PZ, !sc.pzFixed && !sc.pzHidden, A_TOOL, TOOL_PZ);
                 } else {
-                    tile(ui, g, bx, by, bw, bh, "Undo", plan.items.isEmpty() ? "nothing yet" : "last placed", 0xFF9AA3AE, false,
+                    tile(ui, g, bx, by, bw, bh, Icons.UNDO, "Undo", plan.items.isEmpty() ? "nothing yet" : "last placed", 0xFF9AA3AE, false,
                             !plan.items.isEmpty(), A_UNDO, 0);
                 }
             }
         }
-        ui.button(pad, ui.h - 66 * d, ui.w - pad * 2, 54 * d, "Start the outbreak", Ui.S_PRIMARY, A_START, 0);
+        ui.button(pad, bottom - 64 * d, ui.w - pad * 2, 54 * d, "Start the outbreak", Ui.S_PRIMARY, A_START, 0);
     }
 
     private void drawToolHint(Ui ui, Gfx g, float d) {
@@ -802,10 +1027,12 @@ final class Play {
         else if (tool == Plan.POLICE || tool == Plan.ARMY)
             s = "Tap where they should go: in at an exit, " + minSec(reinforceSeconds(tool));
         else s = "Tap the map to place a " + Plan.NAME[tool].toLowerCase();
-        float ts = 13, tw = ui.tw(s, ts, true), h = 30 * d, y = ui.h - view.padBottom - h - 26 * d;
+        float ts = ui.fit(s, 13, true, ui.w - 60 * d), tw = ui.tw(s, ts, true), h = 32 * d, y = ui.h - view.padBottom - h - 26 * d;
+        ui.shadow((ui.w - tw) / 2 - 14 * d, y, tw + 28 * d, h, h / 2, 1);
         g.color(0xF21C2330);
         g.fillRoundRect((ui.w - tw) / 2 - 14 * d, y, tw + 28 * d, h, h / 2);
-        ui.text(s, ui.w / 2f, y + h / 2 + 4.5f * d, ts, 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
+        ui.layer();
+        ui.text(s, ui.w / 2f, y + h / 2 + 4.5f * d * ui.textScale, ts, 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
     }
 
     private void drawLiveSheet(Ui ui, Gfx g, float d) {
@@ -814,22 +1041,24 @@ final class Play {
         float segW = (ui.w - pad * 2 - gap) * 0.62f, segH = 52 * d, sy = y + 20 * d;
         g.color(Ui.PANEL_BTN);
         g.fillRoundRect(pad, sy, segW, segH, 12 * d);
-        String[] labels = {"Pause", "1x", "2x", "4x"};
-        int[] speeds = {0, 1, 2, 4};
+        String[] labels = SPEED_LABELS;
+        int[] speeds = SPEEDS;
         float sw = segW / 4;
         for (int k = 0; k < 4; k++) {
             boolean on = speed == speeds[k];
             float bx = pad + k * sw;
-            if (on) {
-                g.color(Ui.PANEL_SEL);
+            boolean p = ui.pressed(bx, sy, sw, segH);
+            if (on || p) {
+                g.color(on ? Ui.PANEL_SEL : 0xFFE2E6EB);
                 g.fillRoundRect(bx + 3 * d, sy + 3 * d, sw - 6 * d, segH - 6 * d, 10 * d);
             }
-            if (k == 0) {
-                g.color(on ? 0xFFFFFFFF : Ui.PANEL_TEXT);
-                float cx = bx + sw / 2, cy = sy + segH / 2;
-                g.fillRect(cx - 6 * d, cy - 8 * d, 4 * d, 16 * d);
-                g.fillRect(cx + 2 * d, cy - 8 * d, 4 * d, 16 * d);
-            } else ui.text(labels[k], bx + sw / 2, sy + segH / 2 + 6 * d, 16, on ? 0xFFFFFFFF : Ui.PANEL_TEXT, Gfx.ALIGN_CENTER, true);
+            int fg = on ? 0xFFFFFFFF : Ui.PANEL_TEXT;
+            float cx = bx + sw / 2, cy = sy + segH / 2;
+            if (k == 0) Icons.draw(g, Icons.PAUSE, cx, cy - 6 * d, 15 * d, fg, d);
+            else Icons.draw(g, k == 1 ? Icons.PLAY : Icons.FAST, cx, cy - 6 * d, 14 * d, fg, d);
+            ui.box(bx, bx + sw);
+            ui.text(labels[k], cx, cy + 15 * d, Ui.T_TINY, on ? 0xFFC9D1DB : Ui.PANEL_MUTED, Gfx.ALIGN_CENTER, true);
+            ui.unbox();
             ui.hit(bx, sy, sw, segH, A_SPEED, speeds[k]);
         }
         float ax = pad + segW + gap, aw = ui.w - pad - ax;
@@ -842,28 +1071,38 @@ final class Play {
         else if (selCp >= 0 && selCp < sim.checkpoints) checkpointCard(ui, g, d, pad, ry);
         else if (selZone >= 0 && selZone < sim.zones) zoneCard(ui, g, d, pad, ry);
         else {
-            int[] kinds = tools(true);
-            float bw = (ui.w - pad * 2 - gap * 2) / 3, bh = 50 * d;
+            int[] kinds = toolsCached(true);
+            float bw = (ui.w - pad * 2 - gap * 2) / 3, bh = TILE_H_LIVE * d;
             for (int k = 0; k < kinds.length; k++) {
                 int kind = kinds[k];
-                String sub = costText(kind);
-                if (Sim.REINFORCE_SECONDS[kind] > 0) sub += "  ·  " + minSec(reinforceSeconds(kind));
-                tile(ui, g, pad + (k % 3) * (bw + gap), ry + (k / 3) * (bh + gap), bw, bh, Plan.SHORT[kind], sub, kindColor(kind),
-                        tool == kind, sim.budget >= Plan.COST[kind] || tool == kind, A_TOOL, kind);
+                if (liveSub[kind] == null || liveSubVal[kind] != reinforceSeconds(kind)) {
+                    liveSubVal[kind] = reinforceSeconds(kind);
+                    String sub = costText(kind);
+                    if (Sim.REINFORCE_SECONDS[kind] > 0) sub += "  ·  " + minSec(reinforceSeconds(kind));
+                    liveSub[kind] = sub;
+                }
+                tile(ui, g, pad + (k % 3) * (bw + gap), ry + (k / 3) * (bh + gap), bw, bh, Icons.forKind(kind), Plan.SHORT[kind], liveSub[kind],
+                        kindColor(kind), tool == kind, sim.budget >= Plan.COST[kind] || tool == kind, A_TOOL, kind);
             }
         }
     }
 
+    private static final String[] SPEED_LABELS = {"Pause", "1x", "2x", "4x"};
+    private static final int[] SPEEDS = {0, 1, 2, 4};
+    private final String[] liveSub = new String[Plan.KINDS];
+    private final int[] liveSubVal = new int[Plan.KINDS];
+
     /** A meter with a label and a percentage. */
     private void meter(Ui ui, Gfx g, float x, float y, float w, String label, float share, int color) {
         float d = ui.d;
+        float lw = Math.max(56 * d, ui.tw(label, 11.5f, true) + 8 * d);
         ui.text(label, x, y + 4 * d, 11.5f, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, true);
-        float lx = x + 56 * d, bw = w - 56 * d - 40 * d;
+        float lx = x + lw, bw = w - lw - 44 * d;
         g.color(Ui.PANEL_LINE);
         g.fillRoundRect(lx, y - 3 * d, bw, 7 * d, 3.5f * d);
         g.color(color);
         g.fillRoundRect(lx, y - 3 * d, Math.max(7 * d, bw * Math.max(0, Math.min(1, share))), 7 * d, 3.5f * d);
-        ui.text(Math.round(share * 100) + "%", x + w, y + 4 * d, 11.5f, Ui.PANEL_TEXT, Gfx.ALIGN_RIGHT, true);
+        ui.text(cached(55, Math.round(share * 100), "", "%"), x + w, y + 4 * d, 11.5f, Ui.PANEL_TEXT, Gfx.ALIGN_RIGHT, true);
     }
 
     private void cardButtons(Ui ui, float d, float pad, float y, boolean resupply, int squad) {
@@ -880,12 +1119,13 @@ final class Play {
     private void squadCard(Ui ui, Gfx g, float d, float pad, float y) {
         int s = selSquad;
         boolean sniper = sim.squadKind[s] == Sim.SNIPER;
-        ui.text(squadName(sim, s) + "  ·  " + sim.squadAlive[s] + " of " + sim.squadSize[s], pad, y + 16 * d, 15, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
+        float room = ui.w - pad * 2;
+        ui.textFit(squadName(sim, s) + "  ·  " + sim.squadAlive[s] + " of " + sim.squadSize[s], pad, y + 16 * d, room, 15, Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
         String sub = sniper ? "On a rooftop, " + (int) Sim.RANGE[Sim.SNIPER] + " m range: they hold it"
                 : !sim.squadReady[s] && sim.squadMoving[s] ? "Finding the way there..." : "Tap the map to send them there";
-        ui.text(sub, pad, y + 34 * d, 12.5f, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
+        ui.textFit(sub, pad, y + 34 * d, room, Ui.T_SMALL, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
         float share = sim.squadAmmoMax[s] == 0 ? 0 : sim.squadAmmo[s] / (float) sim.squadAmmoMax[s];
-        meter(ui, g, pad, y + 52 * d, ui.w - pad * 2, "Ammo", share, share < 0.25f ? Ui.ACCENT : share < 0.5f ? Ui.AMBER : Ui.GREEN);
+        meter(ui, g, pad, y + 52 * d, room, "Ammo", share, share < 0.25f ? Ui.ACCENT : share < 0.5f ? Ui.AMBER : Ui.GREEN);
         cardButtons(ui, d, pad, y + 64 * d, true, s);
     }
 
@@ -894,61 +1134,47 @@ final class Play {
     private void checkpointCard(Ui ui, Gfx g, float d, float pad, float y) {
         int c = selCp, s = sim.cpSquad[c];
         boolean manned = sim.manned(c);
-        ui.text("Checkpoint " + (c + 1) + "  ·  " + EDGE[town.exits.get(sim.cpExit[c]).edge] + " exit", pad, y + 16 * d, 15,
+        float room = ui.w - pad * 2;
+        ui.textFit("Checkpoint " + (c + 1) + "  ·  " + EDGE[town.exits.get(sim.cpExit[c]).edge] + " exit", pad, y + 16 * d, room, 15,
                 Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
         String sub = !manned ? (sim.exitClosed[sim.cpExit[c]] ? "The road is closed" : "Overrun: people leave unscreened")
                 : sim.squadAlive[s] + " of " + sim.squadSize[s] + " staff  ·  " + sim.queued(c) + " in line  ·  "
                 + Ui.thousands(sim.cpScreened[c]) + " screened  ·  " + sim.cpStopped[c] + " stopped";
-        ui.text(sub, pad, y + 34 * d, 12.5f, manned ? Ui.PANEL_MUTED : Ui.ACCENT, Gfx.ALIGN_LEFT, false);
+        ui.textFit(sub, pad, y + 34 * d, room, Ui.T_SMALL, manned ? Ui.PANEL_MUTED : Ui.ACCENT, Gfx.ALIGN_LEFT, false);
         float share = sim.squadAmmoMax[s] == 0 ? 0 : sim.squadAmmo[s] / (float) sim.squadAmmoMax[s];
-        meter(ui, g, pad, y + 52 * d, ui.w - pad * 2, "Ammo", share, share < 0.25f ? Ui.ACCENT : share < 0.5f ? Ui.AMBER : Ui.GREEN);
+        meter(ui, g, pad, y + 52 * d, room, "Ammo", share, share < 0.25f ? Ui.ACCENT : share < 0.5f ? Ui.AMBER : Ui.GREEN);
         cardButtons(ui, d, pad, y + 64 * d, manned, s);
     }
 
     private void zoneCard(Ui ui, Gfx g, float d, float pad, float y) {
         int z = selZone, s = sim.zoneGuard[z], v = sim.zoneBus[z];
+        float room = ui.w - pad * 2;
         String status = sim.zoneStatus[z] == Sim.ZONE_BREACHED ? "  ·  zombies inside!" : sim.zoneStatus[z] == Sim.ZONE_FULL ? "  ·  full" : "";
-        ui.text("Safe zone " + (z + 1) + "  ·  " + sim.zoneCount[z] + " of " + Sim.ZONE_CAPACITY + status, pad, y + 16 * d, 15,
+        ui.textFit("Safe zone " + (z + 1) + "  ·  " + sim.zoneCount[z] + " of " + Sim.ZONE_CAPACITY + status, pad, y + 16 * d, room, 15,
                 sim.zoneStatus[z] == Sim.ZONE_BREACHED ? Ui.ACCENT : Ui.PANEL_TEXT, Gfx.ALIGN_LEFT, true);
         String bus = v < 0 ? "no bus" : sim.vState[v] == 0 ? (sim.zoneCount[z] >= 10 ? "bus boarding" : "bus waiting")
                 : sim.vState[v] == 1 ? "bus out with " + (sim.vLoad[v] + sim.vCarr[v]) : "bus coming back";
         String guards = s >= 0 && sim.squadAlive[s] > 0 ? sim.squadAlive[s] + " of " + sim.squadSize[s] + " guards" : "no guards left";
-        ui.text(guards + "  ·  " + bus + "  ·  " + Ui.thousands(sim.zoneBused[z]) + " taken out", pad, y + 34 * d, 12.5f, Ui.PANEL_MUTED,
+        ui.textFit(guards + "  ·  " + bus + "  ·  " + Ui.thousands(sim.zoneBused[z]) + " taken out", pad, y + 34 * d, room, Ui.T_SMALL, Ui.PANEL_MUTED,
                 Gfx.ALIGN_LEFT, false);
-        meter(ui, g, pad, y + 52 * d, ui.w - pad * 2, "Places", sim.zoneCount[z] / (float) Sim.ZONE_CAPACITY, Ui.BLUE);
+        meter(ui, g, pad, y + 52 * d, room, "Places", sim.zoneCount[z] / (float) Sim.ZONE_CAPACITY, Ui.BLUE);
         cardButtons(ui, d, pad, y + 64 * d, s >= 0 && sim.squadAlive[s] > 0, Math.max(0, s));
     }
 
     private void drawMenu(Ui ui, Gfx g, float d) {
-        g.color(0x99000000);
-        g.fillRect(0, 0, ui.w, ui.h);
-        ui.hit(0, 0, ui.w, ui.h, A_RESUME, 0); // tapping outside closes it
-        float cw = Math.min(ui.w - 32 * d, 340 * d), bh = 52 * d, gap = 8 * d;
-        int buttons = confirmEnd ? 2 : sim == null ? 4 : 5;
-        float ch = 76 * d + buttons * (bh + gap) + 12 * d;
-        float x = (ui.w - cw) / 2, y = (ui.h - ch) / 2;
-        g.color(Ui.BG2);
-        g.fillRoundRect(x, y, cw, ch, 20 * d);
-        ui.hit(x, y, cw, ch, -1, 0); // the card itself does nothing
-        float bx = x + 16 * d, bw = cw - 32 * d, by = y + 66 * d;
+        float t = Ui.easeOut((time - menuAt) / 0.22f);
         if (confirmEnd) {
-            ui.text("End the operation?", x + cw / 2, y + 42 * d, 19, Ui.TEXT, Gfx.ALIGN_CENTER, true);
-            ui.button(bx, by, bw, bh, "End and see the debrief", Ui.S_PRIMARY, A_CONFIRM_END, 0);
-            ui.button(bx, by + bh + gap, bw, bh, "Keep playing", Ui.S_SECONDARY, A_CANCEL_END, 0);
+            game.dialog(t, "End the operation?", "The outbreak stops here and you go to the debrief.",
+                    new String[]{"End and see the debrief", "Keep playing"}, new int[]{A_CONFIRM_END, A_CANCEL_END},
+                    new int[]{Ui.S_PRIMARY, Ui.S_SECONDARY}, A_CANCEL_END);
             return;
         }
-        ui.text(sim == null ? "Planning paused" : "Paused", x + cw / 2, y + 42 * d, 20, Ui.TEXT, Gfx.ALIGN_CENTER, true);
-        ui.button(bx, by, bw, bh, "Resume", Ui.S_PRIMARY, A_RESUME, 0);
-        by += bh + gap;
-        ui.button(bx, by, bw, bh, "How to play", Ui.S_SECONDARY, A_HELP, 0);
-        by += bh + gap;
-        ui.button(bx, by, bw, bh, "Restart", Ui.S_SECONDARY, A_RESTART, 0);
-        by += bh + gap;
-        if (sim != null) {
-            ui.button(bx, by, bw, bh, "End operation", Ui.S_SECONDARY, A_END, 0);
-            by += bh + gap;
-        }
-        ui.button(bx, by, bw, bh, "Save and quit", Ui.S_GHOST, A_SAVE_QUIT, 0);
+        String[] labels = sim == null ? new String[]{"Resume", "How to play", "Restart", "Save and quit"}
+                : new String[]{"Resume", "How to play", "Restart", "End operation", "Save and quit"};
+        int[] ids = sim == null ? new int[]{A_RESUME, A_HELP, A_RESTART, A_SAVE_QUIT} : new int[]{A_RESUME, A_HELP, A_RESTART, A_END, A_SAVE_QUIT};
+        int[] styles = sim == null ? new int[]{Ui.S_PRIMARY, Ui.S_SECONDARY, Ui.S_SECONDARY, Ui.S_GHOST}
+                : new int[]{Ui.S_PRIMARY, Ui.S_SECONDARY, Ui.S_SECONDARY, Ui.S_SECONDARY, Ui.S_GHOST};
+        game.dialog(t, sim == null ? "Planning paused" : "Paused", null, labels, ids, styles, A_RESUME);
     }
 
     // ------------------------------------------------------------------ touch
@@ -962,6 +1188,7 @@ final class Play {
             case A_MENU:
                 menuOpen = true;
                 confirmEnd = false;
+                menuAt = time;
                 break;
             case A_RESUME:
                 menuOpen = false;
@@ -976,9 +1203,11 @@ final class Play {
                 break;
             case A_END:
                 confirmEnd = true;
+                menuAt = time;
                 break;
             case A_CANCEL_END:
                 confirmEnd = false;
+                menuAt = time;
                 break;
             case A_CONFIRM_END:
                 menuOpen = false;
@@ -996,13 +1225,17 @@ final class Play {
                 deselect();
                 break;
             case A_UNDO:
-                if (!plan.items.isEmpty()) plan.items.remove(plan.items.size() - 1);
+                if (!plan.items.isEmpty()) {
+                    plan.items.remove(plan.items.size() - 1);
+                    game.audio.ui(Sfx.THUD, 0.4f, 1.3f);
+                }
                 selItem = -1;
                 break;
             case A_REMOVE:
                 if (selItem >= 0 && selItem < plan.items.size()) {
                     game.toast(Plan.NAME[plan.items.get(selItem).kind] + " removed");
                     plan.items.remove(selItem);
+                    game.audio.ui(Sfx.MONEY, 0.7f, 0.8f);
                 }
                 selItem = -1;
                 break;
@@ -1015,18 +1248,23 @@ final class Play {
             case A_SPEED:
                 speed = arg;
                 break;
+            case A_HEAT:
+                game.setHeat(!game.heat);
+                game.toast(game.heat ? "Infection heat on: where the zombies are thick" : "Infection heat off");
+                break;
             case A_ALARM:
                 if (sim != null && !sim.alarm) {
                     sim.command(Sim.C_ALARM, 0, 0, 0);
                     game.toast("Alarm: everyone is leaving town");
-                    game.buzz(30);
+                    game.haptic(Game.H_WARN);
                 }
                 break;
             case A_RESUPPLY:
                 if (sim != null) {
                     sim.command(Sim.C_RESUPPLY, arg, 0, 0);
                     game.toast("A supply truck is on its way");
-                    game.buzz(10);
+                    game.audio.ui(Sfx.MONEY, 0.8f, 1);
+                    game.haptic(Game.H_PLACE);
                 }
                 break;
             case A_DONE:
@@ -1063,7 +1301,16 @@ final class Play {
         view.padBottom = sheetHeight(game.ui);
         if (view.zoom <= view.minZoom() * 1.05f) fitted = false; // zoomed right out: fit the town between the new bars
         game.toast("The outbreak has begun");
+        game.audio.ui(Sfx.CHIME, 0.7f, 0.75f);
+        game.haptic(Game.H_WARN);
         game.autosave();
+    }
+
+    /** Placed: a thud and the sound of money going out, and a short buzz. */
+    private void placed() {
+        game.audio.ui(Sfx.THUD, 0.8f, 1);
+        game.audio.ui(Sfx.MONEY, 0.55f, 1);
+        game.haptic(Game.H_PLACE);
     }
 
     /** A fence's two taps: the first end, then the second (which places it). True when it's placed. */
@@ -1076,6 +1323,7 @@ final class Play {
             fenceStarted = true;
             fenceX = wx;
             fenceY = wy;
+            game.audio.ui(Sfx.TAP, 0.8f, 0.8f);
             return false;
         }
         // too long: cut it to the longest a fence can be, toward the tap
@@ -1101,7 +1349,7 @@ final class Play {
         if (live) sim.command(Sim.C_FENCE, 0, fenceX, fenceY, wx, wy);
         else plan.items.add(new Plan.Item(Plan.FENCE, fenceX, fenceY, wx, wy));
         fenceStarted = false;
-        game.buzz(10);
+        placed();
         return true;
     }
 
@@ -1125,6 +1373,7 @@ final class Play {
                 pzY = plan.pzY = wy;
                 tool = -1;
                 game.toast("Patient zero picked");
+                game.audio.ui(Sfx.THUD, 0.6f, 0.8f);
                 return;
             }
             if (tool == Plan.FENCE) {
@@ -1143,7 +1392,7 @@ final class Play {
                     return;
                 }
                 plan.items.add(new Plan.Item(tool, p[0], p[1]));
-                game.buzz(10);
+                placed();
                 if (sc.budget - plan.spent() < Plan.COST[tool]) tool = -1;
                 return;
             }
@@ -1159,6 +1408,7 @@ final class Play {
                 }
             }
             selItem = best;
+            if (best >= 0) game.audio.ui(Sfx.TAP);
             return;
         }
         // live
@@ -1182,6 +1432,7 @@ final class Play {
         if (best >= 0 && best != selSquad) {
             deselect();
             selSquad = best;
+            game.audio.ui(Sfx.RADIO, 0.5f, 1.1f);
             return;
         }
         if (selSquad >= 0 && sim.squadKind[selSquad] != Sim.SNIPER) {
@@ -1191,6 +1442,8 @@ final class Play {
             }
             sim.command(Sim.C_MOVE, selSquad, wx, wy);
             game.toast(squadName(sim, selSquad) + " on the way");
+            game.audio.ui(Sfx.RADIO, 0.6f, 1);
+            game.haptic(Game.H_PLACE);
             selSquad = -1;
             return;
         }
@@ -1212,6 +1465,7 @@ final class Play {
         deselect();
         selCp = cp;
         selZone = zone;
+        if (cp >= 0 || zone >= 0) game.audio.ui(Sfx.TAP);
     }
 
     private void liveTap(float wx, float wy) {
@@ -1241,9 +1495,11 @@ final class Play {
             return;
         }
         sim.command(Sim.commandFor(kind), 0, p[0], p[1]);
-        game.buzz(10);
-        if (Sim.REINFORCE_SECONDS[kind] > 0)
+        placed();
+        if (Sim.REINFORCE_SECONDS[kind] > 0) {
             game.toast(Plan.NAME[kind] + " called in: there about " + clock(sim.seconds() + reinforceSeconds(kind)));
+            game.audio.ui(Sfx.RADIO, 0.7f, 1);
+        }
         if (sim.budget - Plan.COST[kind] < Plan.COST[kind] || kind == Plan.CHECKPOINT || Sim.REINFORCE_SECONDS[kind] > 0) tool = -1;
     }
 
@@ -1263,7 +1519,10 @@ final class Play {
         } else if (fenceStarted) fenceStarted = false;
         else if (tool >= 0) tool = -1;
         else if (selItem >= 0 || selSquad >= 0 || selCp >= 0 || selZone >= 0) deselect();
-        else menuOpen = true;
+        else {
+            menuOpen = true;
+            menuAt = time;
+        }
         return true;
     }
 }

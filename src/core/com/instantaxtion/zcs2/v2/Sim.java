@@ -282,7 +282,15 @@ public final class Sim {
     public static final int FX = 128;
     public final float[] fxX0 = new float[FX], fxY0 = new float[FX], fxX1 = new float[FX], fxY1 = new float[FX];
     public final int[] fxTick = new int[FX];
+    /** Who fired each shot (POLICE, ARMY or SNIPER): the sound and the muzzle flash. */
+    public final byte[] fxKind = new byte[FX];
     public int fxN;
+    /** Where bites landed and the infected got out (MARK_*), for the marks on the map and the sounds. */
+    public static final int MARKS = 256, MARK_BITE = 1, MARK_BREACH = 2;
+    public final float[] markX = new float[MARKS], markY = new float[MARKS];
+    public final int[] markTick = new int[MARKS];
+    public final byte[] markType = new byte[MARKS];
+    public int markN;
     public static final int CORPSES = 512;
     public final float[] corpseX = new float[CORPSES], corpseY = new float[CORPSES];
     public final int[] corpseTick = new int[CORPSES];
@@ -868,6 +876,7 @@ public final class Sim {
                 if (cpStopped[cp] == 1 || cpStopped[cp] % 10 == 0) event(E_STOPPED, cp);
             } else {
                 breaches++;
+                mark(MARK_BREACH, x[i], y[i]);
                 event(E_BREACH, 0);
             }
         } else evacuated++;
@@ -1904,6 +1913,7 @@ public final class Sim {
                 cpScreened[cp]++;
             } else {
                 breaches++;
+                mark(MARK_BREACH, vX[v], vY[v]);
                 event(E_BREACH, 0);
             }
         }
@@ -2101,6 +2111,7 @@ public final class Sim {
             else {
                 breaches++;
                 infectedHumans--;
+                mark(MARK_BREACH, x[i], y[i]);
                 event(E_BREACH, 0);
             }
             civs--;
@@ -2414,6 +2425,7 @@ public final class Sim {
         cool[z] = BITE_TICKS;
         if (!rng.chance(BITE_CHANCE[kind[t]])) return;
         everInfected++;
+        mark(MARK_BITE, x[t], y[t]);
         infect[t] = INCUBATION_MIN + rng.nextInt(INCUBATION_RANGE);
         if (kind[t] != CIV) infect[t] = infect[t] / 2; // fighting at close quarters: a worse bite
         infectedHumans++;
@@ -2448,6 +2460,7 @@ public final class Sim {
                 fxX1[f] = x[z];
                 fxY1[f] = y[z];
                 fxTick[f] = tick;
+                fxKind[f] = k;
                 if (rng.chance(hit)) kill(z);
                 if (s >= 0 && squadNoise[s] == 0 && noiseN < noiseX.length) {
                     squadNoise[s] = 8;
@@ -2489,6 +2502,15 @@ public final class Sim {
         squadMoving[s] = false;
         squadReady[s] = false;
         releaseSquadField(s);
+    }
+
+    /** A mark for the screen (not part of the game state: never read by the game, not saved or hashed). */
+    private void mark(int type, float mx, float my) {
+        int m = markN++ & (MARKS - 1);
+        markX[m] = mx;
+        markY[m] = my;
+        markTick[m] = tick;
+        markType[m] = (byte) type;
     }
 
     private void kill(int z) {
