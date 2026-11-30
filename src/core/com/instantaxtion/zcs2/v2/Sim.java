@@ -76,6 +76,15 @@ public final class Sim {
 
     public final Town town;
     public final Scenario scenario;
+    /**
+     * The force upgrades, worked out once from the scenario (fixed for the game): the rounds a unit of each kind
+     * carries, the steps reinforcements of each Plan kind take to arrive, roadblocks' and fences' strength, and the
+     * checkpoints' screening rate (100: normal).
+     */
+    public final int[] ammoMax = new int[6];
+    final int[] reinforceTicks = new int[Plan.KINDS];
+    public final int roadblockHp, fenceHp;
+    final int screenRate;
     final int W, H;
 
     // ------------------------------------------------------------------ agents
@@ -366,6 +375,14 @@ public final class Sim {
     private Sim(Town town, Scenario sc, int cap) {
         this.town = town;
         this.scenario = sc;
+        int[] up = sc.upgrades;
+        for (int k = 0; k < AMMO.length; k++) ammoMax[k] = AMMO[k] * (100 + Progress.U_STEP[Progress.U_AMMO] * up[Progress.U_AMMO]) / 100;
+        for (int k = 0; k < Plan.KINDS; k++)
+            reinforceTicks[k] = (int) (REINFORCE_SECONDS[k] / DT) * (100 - Progress.U_STEP[Progress.U_REINFORCE] * up[Progress.U_REINFORCE]) / 100;
+        int tough = 100 + Progress.U_STEP[Progress.U_BARRIERS] * up[Progress.U_BARRIERS];
+        roadblockHp = ROADBLOCK_HP * tough / 100;
+        fenceHp = FENCE_HP * tough / 100;
+        screenRate = 100 + Progress.U_STEP[Progress.U_SCREEN] * up[Progress.U_SCREEN];
         W = town.W;
         H = town.H;
         this.cap = cap;
@@ -571,9 +588,9 @@ public final class Sim {
             x[i] = px[i] = hx[i];
             y[i] = py[i] = hy[i];
             stamina[i] = 1;
-            ammo[i] = AMMO[k];
-            squadAmmo[s] += AMMO[k];
-            squadAmmoMax[s] += AMMO[k];
+            ammo[i] = ammoMax[k];
+            squadAmmo[s] += ammoMax[k];
+            squadAmmoMax[s] += ammoMax[k];
             squadAlive[s]++;
             units++;
         }
@@ -598,7 +615,7 @@ public final class Sim {
         int r = roadblocks++;
         rbX[r] = bx;
         rbY[r] = by;
-        rbHp[r] = ROADBLOCK_HP;
+        rbHp[r] = roadblockHp;
         markBarrier(r, (byte) (r + 1));
     }
 
@@ -625,7 +642,7 @@ public final class Sim {
         fY0[f] = ay;
         fX1[f] = bx;
         fY1[f] = by;
-        fHp[f] = FENCE_HP;
+        fHp[f] = fenceHp;
         markFence(f, true);
     }
 
@@ -802,7 +819,7 @@ public final class Sim {
         cpExit[cp] = e;
         cpX[cp] = qx;
         cpY[cp] = qy;
-        cpTimer[cp] = SCREEN_TICKS;
+        cpTimer[cp] = SCREEN_TICKS * 10000 / screenRate;
         cpSquad[cp] = addSquad(POLICE, qx, qy, ROLE_CHECKPOINT, cp);
         if (cpSquad[cp] < 0) {
             checkpoints--;
@@ -827,8 +844,9 @@ public final class Sim {
                 if (cpHead[cp] < cpTail[cp]) releaseQueue(cp);
                 continue;
             }
-            if (--cpTimer[cp] > 0) continue;
-            cpTimer[cp] = Math.max(2, SCREEN_TICKS / squadAlive[cpSquad[cp]]);
+            // the timer is in hundredths of a step, so faster screening (the upgrade) can be a fraction of a step
+            if ((cpTimer[cp] -= 100) > 0) continue;
+            cpTimer[cp] += Math.max(2, SCREEN_TICKS / squadAlive[cpSquad[cp]]) * 10000 / screenRate;
             while (cpHead[cp] < cpTail[cp]) {
                 int i = cpQ[cp * QCAP + cpHead[cp] % QCAP];
                 cpHead[cp]++;
@@ -1411,7 +1429,7 @@ public final class Sim {
                 rfKind[rfN] = pk;
                 rfX[rfN] = p[0];
                 rfY[rfN] = p[1];
-                rfTick[rfN] = tick + (int) (REINFORCE_SECONDS[pk] / DT);
+                rfTick[rfN] = tick + reinforceTicks[pk];
                 rfN++;
                 break;
             }
@@ -1901,7 +1919,7 @@ public final class Sim {
         for (int i = 0; i < n && vRounds[v] > 0; i++) {
             byte k = kind[i];
             if (k < POLICE || d2(x[i], y[i], tx, ty) > TRUCK_RANGE * TRUCK_RANGE) continue;
-            int give = Math.min(AMMO[k] - ammo[i], vRounds[v]);
+            int give = Math.min(ammoMax[k] - ammo[i], vRounds[v]);
             if (give <= 0) continue;
             ammo[i] += give;
             squadAmmo[squadOf[i]] += give;
@@ -1914,13 +1932,13 @@ public final class Sim {
         if (depots == 0 && zones == 0 || (tick & 3) != 0) return;
         for (int i = 0; i < n; i++) {
             byte k = kind[i];
-            if (k < POLICE || ammo[i] >= AMMO[k]) continue;
+            if (k < POLICE || ammo[i] >= ammoMax[k]) continue;
             int s = squadOf[i];
             if (squadRole[s] == ROLE_GUARD) {
                 // a safe zone keeps rounds for its guards
                 int z = squadRef[s];
                 if (zoneStock[z] > 0 && d2(x[i], y[i], zoneX[z], zoneY[z]) < (ZONE_RADIUS + 8) * (ZONE_RADIUS + 8)) {
-                    int give = Math.min(Math.min(AMMO[k] - ammo[i], 6), zoneStock[z]);
+                    int give = Math.min(Math.min(ammoMax[k] - ammo[i], 6), zoneStock[z]);
                     ammo[i] += give;
                     squadAmmo[s] += give;
                     zoneStock[z] -= give;
@@ -1929,7 +1947,7 @@ public final class Sim {
             }
             for (int dp = 0; dp < depots; dp++) {
                 if (depStock[dp] <= 0 || d2(x[i], y[i], depX[dp], depY[dp]) > DEPOT_RANGE * DEPOT_RANGE) continue;
-                int give = Math.min(Math.min(AMMO[k] - ammo[i], 6), depStock[dp]);
+                int give = Math.min(Math.min(ammoMax[k] - ammo[i], 6), depStock[dp]);
                 ammo[i] += give;
                 squadAmmo[squadOf[i]] += give;
                 depStock[dp] -= give;
@@ -2208,7 +2226,7 @@ public final class Sim {
             if (s >= 0) {
                 squadAlive[s]--;
                 squadAmmo[s] -= ammo[i];
-                squadAmmoMax[s] -= AMMO[was];
+                squadAmmoMax[s] -= ammoMax[was];
                 if (squadAlive[s] == 0) {
                     event(squadRole[s] == ROLE_CHECKPOINT ? E_CHECKPOINT_LOST : squadRole[s] == ROLE_GUARD ? E_GUARDS_LOST : E_SQUAD_LOST,
                             squadRole[s] == ROLE_FIELD ? s : squadRef[s]);
@@ -2673,6 +2691,7 @@ public final class Sim {
         h = mix(h, budget);
         h = mix(h, detained);
         h = mix(h, bused);
+        h = mix(h, ammoMax[POLICE] * 31L + reinforceTicks[Plan.ARMY] * 7L + roadblockHp * 3L + fenceHp + screenRate * 101L);
         for (int r = 0; r < roadblocks; r++) h = mix(h, rbHp[r]);
         for (int f = 0; f < fences; f++) h = mix(h, fHp[f]);
         for (int v = 0; v < MAX_VEH; v++) h = mix(h, vType[v] == 0 ? 0 : Float.floatToIntBits(vX[v]) * 31 + vState[v]);
@@ -2694,7 +2713,7 @@ public final class Sim {
 
     // ------------------------------------------------------------------ saving
 
-    static final int STATE_VERSION = 2;
+    static final int STATE_VERSION = 3;
 
     public void write(DataOutputStream o) throws IOException {
         o.writeInt(STATE_VERSION);
@@ -2852,7 +2871,8 @@ public final class Sim {
     }
 
     public static Sim read(Town town, Scenario sc, DataInputStream in) throws IOException {
-        if (in.readInt() != STATE_VERSION) throw new IOException("This save is from a different version of the game.");
+        int version = in.readInt();
+        if (version < 2 || version > STATE_VERSION) throw new IOException("This save is from a different version of the game.");
         int cap = in.readInt();
         check(cap >= 0 && cap <= 1 << 20);
         Sim s = new Sim(town, sc, cap);
@@ -2978,7 +2998,7 @@ public final class Sim {
             s.cpStopped[cp] = in.readInt();
             s.cpHead[cp] = in.readInt();
             s.cpTail[cp] = in.readInt();
-            s.cpTimer[cp] = in.readInt();
+            s.cpTimer[cp] = in.readInt() * (version < 3 ? 100 : 1); // (2.1 counted whole steps)
             check(s.cpTail[cp] - s.cpHead[cp] >= 0 && s.cpTail[cp] - s.cpHead[cp] <= QCAP);
             for (int k = s.cpHead[cp]; k < s.cpTail[cp]; k++) s.cpQ[cp * QCAP + k % QCAP] = in.readInt();
         }

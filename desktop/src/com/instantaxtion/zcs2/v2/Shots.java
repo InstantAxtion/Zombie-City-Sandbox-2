@@ -27,17 +27,65 @@ public final class Shots {
         File dir = new File(args.length > 0 ? args[0] : "build/shots");
         int w = args.length > 2 ? Integer.parseInt(args[1]) : 720, h = args.length > 2 ? Integer.parseInt(args[2]) : 1560;
         float density = args.length > 3 ? Float.parseFloat(args[3]) : 1.85f;
+        // a first start: one mission open, the rest locked
         Driver r = new Driver(w, h, density);
         r.settle();
         r.shot(dir, "01-menu");
         r.mustTap(Game.A_MISSIONS, -1);
-        r.shot(dir, "02-missions");
+        r.shot(dir, "02-missions-locked");
+        // a quick game on a made-up town: the tools not unlocked yet, with the stars they take
+        Driver qd = new Driver(w, h, density);
+        qd.settle();
+        qd.mustTap(Game.A_QUICK, 0);
+        qd.mustTap(Game.A_QUICK_ROW, 1);
+        qd.shot(dir, "03-quick-town-locked");
+        qd.mustTap(Game.A_QUICK_ROW, 0);
+        qd.mustTap(Game.A_QUICK_PLAN, 0);
+        qd.settle();
+        qd.mustTap(Play.A_LOCKED, Plan.FENCE);
+        qd.shot(dir, "04-locked-tools");
+        // First Response won with a good plan: the debrief shows what opened
+        r.game.back();
+        r.settle();
+        r.mustTap(Game.A_MISSIONS, -1);
+        r.mustTap(Game.A_MISSION, 0);
+        r.mustTap(Game.A_PLAN, 0);
+        r.settle();
+        Play first = r.game.play;
+        first.plan.items.addAll(new Bot(Bot.GOOD, first.sc, first.town).plan().items);
+        r.mustTap(Play.A_START, 0);
+        Bot bot = new Bot(Bot.GOOD, first.sc, first.town);
+        while (first.sim.outcome == Sim.RUNNING) {
+            bot.act(first.sim);
+            first.sim.step();
+        }
+        r.game.debrief(first);
+        r.shot(dir, "05-debrief-unlocked");
+        r.mustTap(Game.A_TO_MENU, 0);
+        r.mustTap(Game.A_PROGRESS, 0);
+        r.shot(dir, "06-progress");
+        r.game.wheel(-30, w / 2f, h / 2f);
+        r.shot(dir, "07-progress-missions");
+        r.game.back();
+        r.settle();
+        // further on: six missions won, a few upgrades bought
+        r.game.progress = ProgressTests.with(3, 2, 2, 2, 1, 1);
+        r.game.progress.buy(Progress.U_AMMO);
+        r.game.progress.buy(Progress.U_AMMO);
+        r.game.progress.buy(Progress.U_SCREEN);
+        r.game.progress.buy(Progress.U_BUDGET);
+        r.mustTap(Game.A_PROGRESS, 0);
+        r.shot(dir, "08-progress-upgrades");
+        r.game.back();
+        r.settle();
+        r.mustTap(Game.A_MISSIONS, -1);
+        r.shot(dir, "09-missions");
         int fair = missionIndex("county-fair");
         r.mustTap(Game.A_MISSION, fair);
-        r.shot(dir, "03-brief");
+        r.shot(dir, "10-brief");
         r.mustTap(Game.A_PLAN, fair);
         r.settle();
-        r.shot(dir, "04-planning");
+        r.shot(dir, "11-planning");
         Play p = r.game.play;
         // County Fair (Birch Landing): patient zero in Lakeview to the north, the fair bus due downtown at 8:05.
         // Squads and snipers south of the outbreak, checkpoints on the north roads, a fence across a street,
@@ -54,28 +102,28 @@ public final class Shots {
         r.place(Plan.ZONE, 1350, 1750);
         if (p.tool >= 0) r.mustTap(Play.A_TOOL, p.tool); // put the tool down
         look(r, 1350, 640, 1.0f);
-        r.shot(dir, "05-plan-closeup");
+        r.shot(dir, "12-plan-closeup");
         // a placed item, picked: what it is, and its refund
         Plan.Item sn = null;
         for (Plan.Item it : p.plan.items) if (it.kind == Plan.SNIPER) sn = it;
         look(r, sn.x, sn.y + 40, 1.6f);
         r.tapWorld(sn.x, sn.y);
-        r.shot(dir, "06-plan-item");
+        r.shot(dir, "13-plan-item");
         r.mustTap(Play.A_KEEP, 0);
         p.view.fit();
-        r.shot(dir, "07-plan-overview");
+        r.shot(dir, "14-plan-overview");
         r.mustTap(Play.A_START, 0);
         r.mustTap(Play.A_SPEED, 4);
         r.run(9);
         p.view.fit();
-        r.shot(dir, "08-live-overview");
+        r.shot(dir, "15-live-overview");
         Sim s = p.sim;
         // the outbreak, close up
         float[] hot = hotspot(s, 1350, 585);
         look(r, hot[0], hot[1], 2.0f);
         r.mustTap(Play.A_SPEED, 1);
         r.run(1.5f);
-        r.shot(dir, "09-live-closeup");
+        r.shot(dir, "16-live-closeup");
         // the army squad: its card, with ammunition
         int army = -1;
         for (int q = 0; q < s.squads; q++) if (s.squadKind[q] == Sim.ARMY && s.squadAlive[q] > 0) army = q;
@@ -83,7 +131,7 @@ public final class Shots {
         if (army >= 0 && s.squadCenter(army, c) != null) {
             look(r, c[0], c[1], 2.5f);
             r.tapWorld(c[0], c[1]);
-            r.shot(dir, "10-squad-card");
+            r.shot(dir, "17-squad-card");
             r.mustTap(Play.A_DONE, 0);
         }
         // the fair bus: the warning chip, then the bus downtown
@@ -91,16 +139,16 @@ public final class Shots {
         p.view.fit();
         r.mustTap(Play.A_SPEED, 1);
         r.run(0.2f);
-        r.shot(dir, "11-event-coming");
+        r.shot(dir, "18-event-coming");
         while (s.seconds() < 312 && s.outcome == Sim.RUNNING) s.step();
         look(r, 1350, 1200, 1.6f);
         r.run(0.3f);
-        r.shot(dir, "12-bus-arrived");
+        r.shot(dir, "19-bus-arrived");
         // a live tool: reinforcements
         if (r.tap(Play.A_TOOL, Plan.POLICE)) {
-            r.shot(dir, "13-live-tool");
+            r.shot(dir, "20-live-tool");
             r.tapWorld(1300, 1150);
-            r.shot(dir, "14-reinforcements");
+            r.shot(dir, "21-reinforcements");
         }
         // a checkpoint and its line (the alarm sends everyone to the exits)
         r.mustTap(Play.A_SPEED, 4);
@@ -111,25 +159,25 @@ public final class Shots {
         for (int k = 0; k < s.checkpoints; k++) if (s.queued(k) > s.queued(cp)) cp = k;
         look(r, s.cpX[cp], s.cpY[cp] + 60, 1.8f);
         r.tapWorld(s.cpX[cp], s.cpY[cp]);
-        r.shot(dir, "15-checkpoint-card");
+        r.shot(dir, "22-checkpoint-card");
         r.mustTap(Play.A_DONE, 0);
         // the safe zone, its guards and its bus
         r.run(4);
         look(r, s.zoneX[0], s.zoneY[0] - 60, 1.4f);
         r.tapWorld(s.zoneX[0], s.zoneY[0]);
-        r.shot(dir, "16-zone-card");
+        r.shot(dir, "23-zone-card");
         r.mustTap(Play.A_DONE, 0);
         r.mustTap(Play.A_MENU, 0);
-        r.shot(dir, "17-pause");
+        r.shot(dir, "24-pause");
         r.mustTap(Play.A_END, 0);
         r.mustTap(Play.A_CONFIRM_END, 0);
-        r.shot(dir, "18-debrief");
+        r.shot(dir, "25-debrief");
         // Drawbridge: the bridge goes up
         r.mustTap(Game.A_TO_MISSIONS, 0);
         int bridge = missionIndex("drawbridge");
         r.game.action(Game.A_MISSION, bridge);
         r.settle();
-        r.shot(dir, "19-brief-drawbridge");
+        r.shot(dir, "26-brief-drawbridge");
         r.mustTap(Game.A_PLAN, bridge);
         r.settle();
         p = r.game.play;
@@ -141,24 +189,24 @@ public final class Shots {
         look(r, 1198, 1199, 1.5f);
         r.mustTap(Play.A_SPEED, 1);
         r.run(0.3f);
-        r.shot(dir, "20-bridge-up");
+        r.shot(dir, "27-bridge-up");
         r.mustTap(Play.A_MENU, 0);
         r.mustTap(Play.A_SAVE_QUIT, 0);
-        r.shot(dir, "21-menu-continue");
+        r.shot(dir, "28-menu-continue");
         r.mustTap(Game.A_QUICK, 0);
-        r.shot(dir, "22-quick");
+        r.shot(dir, "29-quick");
         r.game.back();
         r.settle();
         r.mustTap(Game.A_HELP, 0);
-        r.shot(dir, "23-help");
+        r.shot(dir, "30-help");
         r.mustTap(Game.A_TAB, 1);
-        r.shot(dir, "24-whats-new");
+        r.shot(dir, "31-whats-new");
         r.mustTap(Game.A_TAB, 2);
-        r.shot(dir, "25-credits");
+        r.shot(dir, "32-credits");
         r.game.back();
         r.settle();
         r.mustTap(Game.A_SETTINGS, 0);
-        r.shot(dir, "26-settings");
+        r.shot(dir, "33-settings");
         System.out.println("screenshots in " + dir + "; unhandled taps: " + r.game.unhandled);
     }
 

@@ -11,7 +11,9 @@ import java.util.concurrent.Future;
  * The balance pass: the bot plays every mission on several seeds at each level (nothing, basic, good, excellent) and
  * the stars are tallied. The target: doing nothing loses, a basic plan gets one star, a good one two, an excellent
  * one three.
- *   ./test.sh --balance [seeds] [mission id prefix]
+ *   ./test.sh --balance [seeds] [mission id prefix] [variant] [min level] [first seed] [upgrades: 0 none, 1 all]
+ * The targets are set with no force upgrades (the default) and every tool the mission has, as a player who has
+ * unlocked them; "1" plays with every upgrade at its top tier instead, to see how much they help.
  */
 public final class Balance {
     static final class Result {
@@ -28,6 +30,7 @@ public final class Balance {
         Bot.variant = args.length > 2 ? Integer.parseInt(args[2]) : 0;
         final int minLevel = args.length > 3 ? Integer.parseInt(args[3]) : 0;
         final int seedFrom = args.length > 4 ? Integer.parseInt(args[4]) : 0; // other seeds, to check the targets weren't fitted to these
+        final boolean upgraded = args.length > 5 && args[5].equals("1");
         int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
         ExecutorService ex = Executors.newFixedThreadPool(threads);
         List<Future<Result>> jobs = new ArrayList<Future<Result>>();
@@ -41,7 +44,8 @@ public final class Balance {
                 for (int level = minLevel; level < 4; level++) {
                     final int seed = k, lv = level;
                     jobs.add(ex.submit(() -> {
-                        Scenario sc = base.copy();
+                        Scenario sc = base.copy(); // upgrades at 0: the targets are for a player with none
+                        if (upgraded) ProgressTests.maxed().applyTo(sc);
                         sc.seed = base.seed + seed * 7919L;
                         Sim s = Bot.play(lv, sc, t);
                         Result r = new Result();

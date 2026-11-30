@@ -19,7 +19,9 @@ import java.util.zip.InflaterInputStream;
  */
 public final class SaveIO {
     static final int MAGIC = 0x5A435332; // "ZCS2"
-    static final int VERSION = 2;
+    static final int VERSION = 3;
+    /** The oldest format still read (2.1: before force upgrades). */
+    static final int OLDEST = 2;
     public static final String SLOT = "game.zcs";
 
     private SaveIO() {
@@ -64,7 +66,7 @@ public final class SaveIO {
         Loaded l = header(data);
         l.town = l.scenario.buildTown();
         DataInputStream in = body(data);
-        Scenario.read(in);
+        Scenario.read(in, version(data));
         Plan.read(in);
         if (in.readBoolean()) l.sim = Sim.read(l.town, l.scenario, in);
         return l;
@@ -74,16 +76,21 @@ public final class SaveIO {
     public static Loaded header(byte[] data) throws IOException {
         DataInputStream in = body(data);
         Loaded l = new Loaded();
-        l.scenario = Scenario.read(in);
+        l.scenario = Scenario.read(in, version(data));
         l.plan = Plan.read(in);
         return l;
+    }
+
+    private static int version(byte[] data) throws IOException {
+        DataInputStream h = new DataInputStream(new ByteArrayInputStream(data, 4, 4));
+        return h.readInt();
     }
 
     private static DataInputStream body(byte[] data) throws IOException {
         DataInputStream h = new DataInputStream(new ByteArrayInputStream(data));
         if (data.length < 20 || h.readInt() != MAGIC) throw new IOException("Not a saved game.");
         int v = h.readInt();
-        if (v != VERSION) throw new IOException("This save is from another version of the game.");
+        if (v < OLDEST || v > VERSION) throw new IOException("This save is from another version of the game.");
         int len = h.readInt();
         if (len < 0 || len > data.length - 20) throw new IOException("The save is damaged.");
         CRC32 crc = new CRC32();

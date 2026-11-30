@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android's backup of the app (Android 6-11, and the cloud backup where data_extraction_rules.xml isn't read): the
-  game in progress and the settings, stars and best scores. Not crash reports or half-written saves.
+  game in progress, the settings, and the progress file (stars, best scores, upgrades) with its backup copy. Not
+  crash reports or half-written saves.
 -->
 <full-backup-content>
     <include domain="sharedpref" path="zcs2v2.xml" />
     <include domain="file" path="game.zcs" />
+    <include domain="file" path="progress.zcp" />
+    <include domain="file" path="progress.zcp.bak" />
 </full-backup-content>

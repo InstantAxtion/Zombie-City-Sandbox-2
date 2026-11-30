@@ -5,6 +5,36 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
 (`Texts.WHATS_NEW`) says the same in a few lines.
 
+## 2.2 (2026-11-30)
+
+Unlocks.
+
+- Missions open in order: the first from the start, each next one when the one before has a star. Locked missions
+  are greyed with a padlock and what opens them.
+- Tools unlock by total stars: police, roadblocks and checkpoints from the start; safe zones at 1 star, sniper teams
+  at 2, army squads at 3, quarantine fences at 5, supply points at 7. Each mission only counts on tools a player can
+  have by the time it opens (a test checks the briefs). A tool the game would have but you haven't unlocked shows in
+  the planning bar with a padlock and its stars; the brief lists it under "Locked".
+- Quick game towns: a made-up town from the start; Mystic, Kinsale and Lindau once a mission there is won (imported
+  maps are always open). A quick game has every tool you've unlocked.
+- Force upgrades, bought with command points (one per star): Ammunition (+10% rounds a tier), Rapid response
+  (reinforcements 10% sooner), Emergency funds (+5% starting budget), Screening drills (checkpoints 10% faster) and
+  Heavy barriers (roadblocks and fences 10% tougher). Three tiers each, costing 1, 2 and 3 points: all fifteen take
+  all 30 stars. Reset upgrades gives every point back.
+- Upgrades are fixed in a game when it's set up and saved with it, so a saved game and a replay play the same
+  whatever is bought later. With none, a game plays exactly as in 2.1.
+- A Progress screen from the main menu: stars, missions won, the next unlock, the upgrades shop, the unlock track
+  (tools and towns) and every mission's best stars and score.
+- The debrief shows "NEW": the command points earned and what was unlocked.
+- Progress has its own file (`progress.zcp`: a magic, a version, a CRC-32), written to a temporary file and renamed,
+  with the last good copy kept as `progress.zcp.bak` and read if the file is damaged. It's in Android's backup. Stars
+  from 2.1 (kept in the settings) aren't carried over: everyone starts 2.2 with no progress.
+- Reset progress moved to the bottom of Settings, and says what will be lost before it asks.
+- Saves from 2.1 still load (with no upgrades) and play on exactly as 2.1 would (a test plays one on).
+- Balance: the targets are unchanged and still set with no upgrades (the bot's star table is the same as 2.1's). With
+  every upgrade, the basic bot earns the same stars on every mission and never three (a test checks it); the
+  excellent bot's three-star games go from 34 to 35 of 50.
+
 ## 2.1 (2026-11-30)
 
 Phase 2: the tools to contain it.

@@ -9,7 +9,7 @@ final class Play {
     // actions (Ui ids)
     static final int A_MENU = 100, A_TOOL = 101, A_START = 102, A_UNDO = 103, A_REMOVE = 104, A_KEEP = 105, A_SPEED = 106,
             A_ALARM = 107, A_DONE = 108, A_RESUME = 109, A_RESTART = 110, A_END = 111, A_SAVE_QUIT = 112, A_HELP = 113,
-            A_FIT = 114, A_CONFIRM_END = 115, A_CANCEL_END = 116, A_RESUPPLY = 117;
+            A_FIT = 114, A_CONFIRM_END = 115, A_CANCEL_END = 116, A_RESUPPLY = 117, A_LOCKED = 118;
     static final int TOOL_PZ = 20;
     /** The order the tools are shown in. */
     static final int[] TOOL_ORDER = {Plan.POLICE, Plan.ARMY, Plan.SNIPER, Plan.ROADBLOCK, Plan.FENCE, Plan.CHECKPOINT, Plan.ZONE, Plan.DEPOT};
@@ -89,6 +89,33 @@ final class Play {
         int[] t = new int[TOOL_ORDER.length];
         for (int k : TOOL_ORDER) if (sc.allowed[k] && (!live || Sim.commandFor(k) != 0)) t[n++] = k;
         return java.util.Arrays.copyOf(t, n);
+    }
+
+    /**
+     * The tools this game would have but the player hasn't unlocked yet (shown locked while planning, with the stars
+     * they take, the nearest first): a mission's own tools, or for a quick game every tool.
+     */
+    int[] lockedTools() {
+        Missions.Mission m = Missions.byId(sc.id);
+        int n = 0;
+        int[] t = new int[TOOL_ORDER.length];
+        for (int s = 1; s <= Missions.all().size() * 3; s++)
+            for (int k : TOOL_ORDER) {
+                boolean would = m == null ? sc.id.equals("quick") : m.base.allowed[k];
+                if (would && !sc.allowed[k] && Progress.TOOL_STARS[k] == s) t[n++] = k;
+            }
+        return java.util.Arrays.copyOf(t, n);
+    }
+
+    /** How long reinforcements of a Plan kind take to arrive, in game seconds (with the upgrade, when live). */
+    int reinforceSeconds(int kind) {
+        if (Sim.REINFORCE_SECONDS[kind] == 0) return 0;
+        if (sim == null) return Sim.REINFORCE_SECONDS[kind];
+        return Math.round(sim.reinforceTicks[kind] * Sim.DT);
+    }
+
+    static String minSec(int s) {
+        return s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
     }
 
     // ------------------------------------------------------------------ the clock
@@ -179,7 +206,7 @@ final class Play {
     float sheetHeight(Ui ui) {
         float d = ui.d;
         if (sim == null) {
-            int rows = Math.max(2, (tools(false).length + 2 + 3) / 4);
+            int rows = Math.max(2, (tools(false).length + lockedTools().length + 2 + 3) / 4);
             return (40 + rows * 56 + 74) * d;
         }
         int rows = (tools(true).length + 2) / 3;
@@ -495,9 +522,9 @@ final class Play {
                     sim.zoneCount[z] / (float) Sim.ZONE_CAPACITY, z == selZone);
         for (int k = 0; k < sim.depots; k++) drawDepot(g, d, sim.depX[k], sim.depY[k], sim.depStock[k] / (float) Sim.DEPOT_STOCK, false);
         for (int r = 0; r < sim.roadblocks; r++)
-            if (sim.rbHp[r] > 0) drawRoadblock(g, d, sim.rbX[r], sim.rbY[r], sim.rbHp[r] / (float) Sim.ROADBLOCK_HP);
+            if (sim.rbHp[r] > 0) drawRoadblock(g, d, sim.rbX[r], sim.rbY[r], sim.rbHp[r] / (float) sim.roadblockHp);
         for (int f = 0; f < sim.fences; f++)
-            if (sim.fHp[f] > 0) drawFence(g, d, sim.fX0[f], sim.fY0[f], sim.fX1[f], sim.fY1[f], sim.fHp[f] / (float) Sim.FENCE_HP, false);
+            if (sim.fHp[f] > 0) drawFence(g, d, sim.fX0[f], sim.fY0[f], sim.fX1[f], sim.fY1[f], sim.fHp[f] / (float) sim.fenceHp, false);
         for (int c = 0; c < sim.checkpoints; c++) {
             boolean manned = sim.manned(c);
             int q = sim.queued(c);
@@ -698,6 +725,24 @@ final class Play {
         if (enabled) ui.hit(x, y, w, h, id, arg);
     }
 
+    /** A tool not unlocked yet: greyed, a padlock and the stars it takes; a tap says how far off it is. */
+    private void lockedTile(Ui ui, Gfx g, float x, float y, float w, float h, int kind) {
+        float d = ui.d;
+        boolean pressed = ui.pressX >= x && ui.pressY >= y && ui.pressX < x + w && ui.pressY < y + h;
+        g.color(pressed ? 0xFFE2E6EB : 0xFFE9ECF0);
+        g.fillRoundRect(x, y, w, h, 11 * d);
+        float size = 13;
+        String label = Plan.SHORT[kind];
+        while (size > 10 && ui.tw(label, size, true) > w - 10 * d) size -= 0.5f;
+        ui.text(label, x + w / 2, y + h / 2 - 3 * d, size, 0xFF9AA3AE, Gfx.ALIGN_CENTER, true);
+        String sub = Progress.stars(Progress.TOOL_STARS[kind]);
+        float tw = ui.tw(sub, 11, true), lx = x + w / 2 - (tw + 22 * d) / 2;
+        Ui.lock(g, lx + 6 * d, y + h / 2 + 7 * d, 5 * d, 0xFF9AA3AE);
+        ui.star(lx + 18 * d, y + h / 2 + 7 * d, 5 * d, true, 0xFFC9A43A);
+        ui.text(sub, lx + 26 * d, y + h / 2 + 11 * d, 11, 0xFF8A94A0, Gfx.ALIGN_LEFT, true);
+        ui.hit(x, y, w, h, A_LOCKED, kind);
+    }
+
     private String hint() {
         if (tool == TOOL_PZ) return "Tap the map where the outbreak starts";
         if (tool == Plan.FENCE) return fenceStarted ? "Now tap where the fence ends (" + (int) Plan.FENCE_MAX + " m at most)" : "Tap where the fence starts, then where it ends";
@@ -724,13 +769,16 @@ final class Play {
             ui.button(pad + bw + gap, y + 84 * d, bw, 56 * d, "Keep", null, Ui.S_LIGHT, true, A_KEEP, 0);
         } else {
             ui.text(hint(), pad, y + 32 * d, 12.5f, Ui.PANEL_MUTED, Gfx.ALIGN_LEFT, false);
-            int[] kinds = tools(false);
+            int[] kinds = tools(false), locked = lockedTools();
             int budget = sc.budget - plan.spent();
             float bw = (ui.w - pad * 2 - gap * 3) / 4, bh = 50 * d, y0 = y + 44 * d;
-            int n = kinds.length + 2;
+            int n = kinds.length + 2 + locked.length;
             for (int k = 0; k < n; k++) {
                 float bx = pad + (k % 4) * (bw + gap), by = y0 + (k / 4) * (bh + gap);
-                if (k < kinds.length) {
+                if (k >= kinds.length + 2) {
+                    int kind = locked[k - kinds.length - 2];
+                    lockedTile(ui, g, bx, by, bw, bh, kind);
+                } else if (k < kinds.length) {
                     int kind = kinds[k];
                     tile(ui, g, bx, by, bw, bh, Plan.SHORT[kind], costText(kind), kindColor(kind), tool == kind,
                             budget >= Plan.COST[kind] || tool == kind, A_TOOL, kind);
@@ -752,8 +800,7 @@ final class Play {
         else if (tool == Plan.CHECKPOINT) s = "Tap an exit for the checkpoint";
         else if (tool == Plan.SNIPER) s = "Tap a rooftop: they fly in, 1 min";
         else if (tool == Plan.POLICE || tool == Plan.ARMY)
-            s = "Tap where they should go: in at an exit, " + Sim.REINFORCE_SECONDS[tool] / 60 + ":" + (Sim.REINFORCE_SECONDS[tool] % 60 < 10 ? "0" : "")
-                    + Sim.REINFORCE_SECONDS[tool] % 60;
+            s = "Tap where they should go: in at an exit, " + minSec(reinforceSeconds(tool));
         else s = "Tap the map to place a " + Plan.NAME[tool].toLowerCase();
         float ts = 13, tw = ui.tw(s, ts, true), h = 30 * d, y = ui.h - view.padBottom - h - 26 * d;
         g.color(0xF21C2330);
@@ -800,10 +847,7 @@ final class Play {
             for (int k = 0; k < kinds.length; k++) {
                 int kind = kinds[k];
                 String sub = costText(kind);
-                if (Sim.REINFORCE_SECONDS[kind] > 0) {
-                    int s = Sim.REINFORCE_SECONDS[kind];
-                    sub += "  ·  " + s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
-                }
+                if (Sim.REINFORCE_SECONDS[kind] > 0) sub += "  ·  " + minSec(reinforceSeconds(kind));
                 tile(ui, g, pad + (k % 3) * (bw + gap), ry + (k / 3) * (bh + gap), bw, bh, Plan.SHORT[kind], sub, kindColor(kind),
                         tool == kind, sim.budget >= Plan.COST[kind] || tool == kind, A_TOOL, kind);
             }
@@ -988,6 +1032,12 @@ final class Play {
             case A_DONE:
                 deselect();
                 break;
+            case A_LOCKED: {
+                int need = Progress.TOOL_STARS[arg] - game.progress.totalStars();
+                game.toast(Plan.NAME[arg] + "s unlock at " + Progress.stars(Progress.TOOL_STARS[arg])
+                        + (need > 0 ? ": " + need + " more to go" : ": you have them now, next game"));
+                break;
+            }
             default:
                 game.unhandled++;
         }
@@ -1193,7 +1243,7 @@ final class Play {
         sim.command(Sim.commandFor(kind), 0, p[0], p[1]);
         game.buzz(10);
         if (Sim.REINFORCE_SECONDS[kind] > 0)
-            game.toast(Plan.NAME[kind] + " called in: there about " + clock(sim.seconds() + Sim.REINFORCE_SECONDS[kind]));
+            game.toast(Plan.NAME[kind] + " called in: there about " + clock(sim.seconds() + reinforceSeconds(kind)));
         if (sim.budget - Plan.COST[kind] < Plan.COST[kind] || kind == Plan.CHECKPOINT || Sim.REINFORCE_SECONDS[kind] > 0) tool = -1;
     }
 

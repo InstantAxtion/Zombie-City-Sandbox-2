@@ -5,7 +5,8 @@ final class UiTests {
     private UiTests() {
     }
 
-    static final String[] SCREENS = {"menu", "missions", "brief", "quick", "settings", "help", "planning", "live", "pause", "debrief"};
+    static final String[] SCREENS = {"menu", "missions", "brief", "quick", "progress", "settings", "help", "planning", "live", "pause",
+            "debrief"};
 
     static Driver driver() {
         Driver r = new Driver(540, 1170, 1.4f);
@@ -18,6 +19,10 @@ final class UiTests {
         if (screen.equals("menu")) return;
         if (screen.equals("quick")) {
             r.mustTap(Game.A_QUICK, 0);
+            return;
+        }
+        if (screen.equals("progress")) {
+            r.mustTap(Game.A_PROGRESS, 0);
             return;
         }
         if (screen.equals("settings")) {

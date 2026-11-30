@@ -1,7 +1,8 @@
 # Zombie City Sandbox 2
 
-An outbreak containment game for Android phones. Version 2.0 was a new game, written from scratch; 2.1 adds
-checkpoints, snipers, quarantine fences, ammunition, reinforcements, better safe zones and ten missions.
+An outbreak containment game for Android phones. Version 2.0 was a new game, written from scratch; 2.1 added
+checkpoints, snipers, quarantine fences, ammunition, reinforcements, better safe zones and ten missions; 2.2 adds
+unlocks: missions in order, tools and towns opened by stars, and force upgrades bought with them.
 
 You get a town (a real one from OpenStreetMap, or a made-up one), a budget and a few minutes' warning. Plan your
 defenses: police, soldiers, snipers, roadblocks, fences, checkpoints at the exits, supply points and safe zones. Then
@@ -12,7 +13,7 @@ keeping the infection from getting out of town.
 The design, and the plan for later versions, is in [`docs/V2_DESIGN.md`](docs/V2_DESIGN.md). What changed in each
 version is in [`CHANGELOG.md`](CHANGELOG.md).
 
-## What's in it (2.1)
+## What's in it (2.2)
 
 * **Towns**: Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made from OpenStreetMap data
   (Map data © OpenStreetMap contributors, ODbL: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md)), and made-up towns from
@@ -27,6 +28,10 @@ version is in [`CHANGELOG.md`](CHANGELOG.md).
 * **Debrief**: lives saved, evacuated, sheltered, infected, breaches, a score and up to three stars.
 * **Missions**: First Response, County Line, River Crossing, County Fair, Harbor Lockdown, Drawbridge, Second Wave,
   Island Town, Lake Festival, Last Stand; and a quick game on any town.
+* **Progress**: each mission opens when the one before is won; tools unlock as stars add up (police, roadblocks and
+  checkpoints from the start, then safe zones, snipers, army, fences, supply points); Mystic, Kinsale and Lindau open
+  for quick games with their missions. Every star is a command point for force upgrades (ammunition, reinforcements,
+  budget, screening, barriers: three small tiers each, refundable). A Progress screen shows it all.
 * **Saving**: the game in progress is saved when the app is put away or you choose Save and quit; Continue picks it
   up exactly where it was.
 
@@ -46,6 +51,7 @@ Android shell is `src/android`; the desktop window, tests and tools are `desktop
 ./test.sh mission      # only the tests whose names start with "mission"
 ./test.sh --shots      # the tests, then every screen played through with taps, as screenshots in build/shots
 ./test.sh --balance 5  # the balance bot plays every mission on 5 seeds at 4 levels: the star table (about 90 s)
+./test.sh --balance 5 "" 0 0 0 1   # the same with every force upgrade bought
 ./build.sh             # the signed APK, into release/ZombieCitySandbox2.apk
 ./play.sh              # the game in a desktop window (mouse = finger, wheel = zoom, Esc = back)
 ```
@@ -55,7 +61,11 @@ and load mid-game (saved, loaded and played on gives the same game as played str
 mission's setup and events, a mission won and lost, checkpoints, fences, ammunition and resupply, reinforcements,
 the safe zone bus, 5,000 people (the time a step takes, and that it allocates nothing), no slow steps when fields
 are rebuilt, a save taken mid-rebuild, every button on every screen (each one does something), save and resume
-through the app, the planner's rules, and the OpenStreetMap converter.
+through the app, the planner's rules, and the OpenStreetMap converter. For progress (2.2): the unlock rules (and that
+every mission's brief only counts on tools a player can have by then), upgrades and their effects, the progress file
+(round trip, a damaged or cut-off file, the backup copy, reset from Settings), unlocking through the screens, a
+game with upgrades saved, loaded and played on the same, a save from 2.1 playing on as 2.1 did, and that every
+upgrade bought doesn't give the basic bot three stars on most missions.
 
 `java -cp build/test com.instantaxtion.zcs2.v2.Shots dir 1080 2340 2.75` takes the screenshots at another size.
 Making a town from OpenStreetMap data: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md).
@@ -68,7 +78,7 @@ builds the APK on every push (signed with the debug key).
 ## Building a release
 
 **The version** is kept in one place, `Texts.VERSION` in `src/core/com/instantaxtion/zcs2/v2/Texts.java`. `build.sh`
-reads it and writes `versionName` (2.1.0) and `versionCode` (major x 100 + minor x 10 + patch: 210) into the APK.
+reads it and writes `versionName` (2.2.0) and `versionCode` (major x 100 + minor x 10 + patch: 220) into the APK.
 For a new version: change `Texts.VERSION`, write its notes in `Texts.WHATS_NEW` and [`CHANGELOG.md`](CHANGELOG.md),
 and build.
 
@@ -97,7 +107,8 @@ and `privacy-policy.md` (no data collected, no network: the app has no Internet 
 
 **On the phone.** The app is full screen, portrait, and kept out of a camera cutout. It saves when put away. A crash
 is written to the app's files and offered next time, to read, copy or share (nothing is sent by the app). The game
-in progress and the settings are in Android's backup (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`).
+in progress, the settings and the progress file are in Android's backup (`res/xml/backup_rules.xml`,
+`data_extraction_rules.xml`).
 
 ## Layout
 
@@ -107,11 +118,12 @@ src/core/com/instantaxtion/zcs2/v2/   the game (no Android code)
     Sim                                 the outbreak: people, zombies, squads, roadblocks, safe zones
     Town, TownGen, ZcmMap, Maps         towns: the 4 m grid, made-up towns, the .zcm map format, the bundled maps
     Scenario, Plan, Missions, SaveIO    a game's setup, the player's plan, the missions, saves
+    Progress                            stars, unlocks, force upgrades and the progress file
     Texts                               the version, What's new, help and credits
 src/android/com/instantaxtion/zcs2/   the Android shell (MainActivity, GameView, AndroidGfx, ...)
-desktop/src/com/instantaxtion/zcs2/v2/ tests, the desktop window, the screenshot tool, OsmImport
+desktop/src/com/instantaxtion/zcs2/v2/ tests, the desktop window, the screenshot tool, OsmImport, the balance bot
 assets/maps/                           the bundled towns (.zcm, from OpenStreetMap)
-docs/                                  the design (2.1), map data and its license
+docs/                                  the design (2.2), map data and its license
 ```
 
 The 1.x game (a country-sized sandbox) is in the git history: 1.9 is commit 3eaa9ed.

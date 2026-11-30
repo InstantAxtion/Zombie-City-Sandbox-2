@@ -252,6 +252,13 @@ public final class Ui {
         }
     }
 
+    /** A padlock about 2r wide, centered on (cx, cy): something not unlocked yet. */
+    public static void lock(Gfx g, float cx, float cy, float r, int color) {
+        g.color(color);
+        g.strokeCircle(cx, cy - r * 0.35f, r * 0.62f, r * 0.34f);
+        g.fillRoundRect(cx - r, cy - r * 0.2f, r * 2, r * 1.45f, r * 0.3f);
+    }
+
     /** A toggle switch (on/off) with its touch target covering the whole row (x0..x1). */
     public void toggle(float x0, float y, float x1, float rowH, boolean on, int id) {
         float tw0 = 46 * d, th = 26 * d, tx = x1 - tw0, ty = y + (rowH - th) / 2;

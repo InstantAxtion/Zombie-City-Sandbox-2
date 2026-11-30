@@ -3,19 +3,23 @@ package com.instantaxtion.zcs2.v2;
 import java.util.List;
 
 /**
- * The app: its screens (main menu, missions, a mission's brief, quick game, settings, help, the game, the debrief),
+ * The app: its screens (main menu, missions, a mission's brief, quick game, progress, settings, help, the game, the
+ * debrief),
  * touch input, the frame loop, saving when the app is put away, and picking a game up again.
  */
 public final class Game {
     public static final int DOWN = 0, MOVE = 1, UP = 2, CANCEL = 3;
     static final int S_MENU = 0, S_MISSIONS = 1, S_BRIEF = 2, S_QUICK = 3, S_SETTINGS = 4, S_HELP = 5, S_LOADING = 6,
-            S_PLAY = 7, S_DEBRIEF = 8;
+            S_PLAY = 7, S_DEBRIEF = 8, S_PROGRESS = 9;
     // actions (Ui ids below 100; Play's are 100 and up)
     static final int A_CONTINUE = 1, A_MISSIONS = 2, A_QUICK = 3, A_SETTINGS = 4, A_HELP = 5, A_BACK = 6, A_MISSION = 7,
             A_PLAN = 8, A_QUICK_ROW = 9, A_QUICK_NEW = 10, A_FPS = 11, A_VIBRATE = 12, A_RESET = 13, A_YES = 14, A_NO = 15,
-            A_TAB = 16, A_RETRY = 17, A_NEXT = 18, A_TO_MENU = 19, A_TO_MISSIONS = 20, A_QUICK_PLAN = 21;
+            A_TAB = 16, A_RETRY = 17, A_NEXT = 18, A_TO_MENU = 19, A_TO_MISSIONS = 20, A_QUICK_PLAN = 21,
+            A_PROGRESS = 22, A_BUY = 23, A_RESET_UPGRADES = 24;
 
     final Platform pf;
+    /** Stars, best scores and upgrades (its own file); what's unlocked follows from it. */
+    Progress progress;
     public final Ui ui = new Ui();
     int screen = S_MENU;
     Play play;
@@ -67,12 +71,17 @@ public final class Game {
         int outcome, population, evacuated, sheltered, healthy, everInfected, killed, breaches, unitsLost, stars, score, detained, bused;
         int[] parts;
         boolean best;
+        /** What this result unlocked, and the command points it earned. */
+        List<String> unlocks = new java.util.ArrayList<String>();
+        int newPoints;
         float seconds;
     }
 
     public Game(Platform pf) {
         this.pf = pf;
         Maps.scan(pf);
+        progress = Progress.load(pf);
+        if (progress.damaged) toast("Your progress file was damaged: " + (progress.totalStars() > 0 ? "the last good copy is back" : "starting afresh"));
         showFps = Boolean.parseBoolean(pf.pref("fps", "false"));
         vibrate = Boolean.parseBoolean(pf.pref("vibrate", "true"));
         try {
@@ -112,6 +121,7 @@ public final class Game {
             case S_BRIEF: drawBrief(g); break;
             case S_QUICK: drawQuick(g); break;
             case S_SETTINGS: drawSettings(g); break;
+            case S_PROGRESS: drawProgress(g); break;
             case S_HELP: drawHelp(g); break;
             case S_LOADING: drawLoading(g); break;
             case S_PLAY: if (play != null) play.draw(ui, g); break;
@@ -218,11 +228,18 @@ public final class Game {
         g.fillRect(cx - 22 * d, ty + 50 * d, 44 * d, 3 * d);
         ui.text(Texts.TAGLINE, cx, ty + 78 * d, 15, Ui.MUTED, Gfx.ALIGN_CENTER, false);
 
-        float bw = Math.min(ui.w - 48 * d, 360 * d), bh = 58 * d, gap = 10 * d, bx = (ui.w - bw) / 2;
+        float bw = Math.min(ui.w - 48 * d, 360 * d), gap = 10 * d, bx = (ui.w - bw) / 2;
+        // five or six rows of buttons under the title: smaller on a short screen, 48 dp at least
+        int rows = continueInfo != null ? 6 : 5;
+        float bh = Math.max(48 * d, Math.min(58 * d, (ui.h - 48 * d - (ty + 96 * d) - (rows - 1) * gap) / rows));
         float y = ui.h - 48 * d - bh;
         float half = (bw - gap) / 2;
         ui.button(bx, y, half, bh, "Settings", Ui.S_SECONDARY, A_SETTINGS, 0);
         ui.button(bx + half + gap, y, half, bh, "Help", Ui.S_SECONDARY, A_HELP, 0);
+        y -= bh + gap;
+        int pts = progress.pointsFree();
+        ui.button(bx, y, bw, bh, "Progress", progress.totalStars() + " of " + Missions.all().size() * 3 + " stars"
+                + (pts > 0 ? "  ·  " + pts + " point" + (pts == 1 ? "" : "s") + " to spend" : ""), Ui.S_SECONDARY, true, A_PROGRESS, 0);
         y -= bh + gap;
         ui.button(bx, y, bw, bh, "Quick game", "any town, your rules", Ui.S_SECONDARY, true, A_QUICK, 0);
         y -= bh + gap;
@@ -236,25 +253,27 @@ public final class Game {
     }
 
     private int missionsDone() {
-        int n = 0;
-        for (Missions.Mission m : Missions.all()) if (stars(m.id) > 0) n++;
-        return n;
+        return progress.missionsWon();
     }
 
     int stars(String id) {
-        try {
-            return Integer.parseInt(pf.pref("stars." + id, "0"));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return progress.stars(id);
     }
 
     int best(String id) {
-        try {
-            return Integer.parseInt(pf.pref("best." + id, "0"));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return progress.best(id);
+    }
+
+    /** Mission idx's scenario, ready to play with the player's unlocks and upgrades (null if its town is missing). */
+    Scenario missionScenario(int idx) {
+        Scenario sc = Missions.all().get(idx).scenario();
+        if (sc != null) progress.applyTo(sc);
+        return sc;
+    }
+
+    /** Why mission idx is locked: the mission before it needs a star. */
+    static String lockedText(int idx) {
+        return "Win " + Missions.all().get(idx - 1).title + " (1 star) to unlock";
     }
 
     // ------------------------------------------------------------------ missions
@@ -273,10 +292,23 @@ public final class Game {
             g.color(p ? Ui.CARD_HI : Ui.CARD);
             g.fillRoundRect(x, y, w, ch, 16 * d);
             int st = stars(m.id);
+            float tx = x + 66 * d;
+            if (!progress.missionUnlocked(k)) {
+                // locked: greyed, a padlock, and what opens it
+                g.color(Ui.BG2);
+                g.fillRoundRect(x, y, w, ch, 16 * d);
+                g.color(Ui.CARD);
+                g.fillCircle(x + 34 * d, y + ch / 2, 18 * d);
+                Ui.lock(g, x + 34 * d, y + ch / 2, 7 * d, 0xFF5D6877);
+                ui.text(m.title, tx, y + 32 * d, 18, 0xFF6B7787, Gfx.ALIGN_LEFT, true);
+                ui.text(m.town, tx, y + 52 * d, 13, 0xFF505B69, Gfx.ALIGN_LEFT, false);
+                ui.text(lockedText(k), tx, y + 80 * d, 13, 0xFF8A7B5A, Gfx.ALIGN_LEFT, true);
+                if (y >= y0 - ch && y < y1) ui.hit(x, Math.max(y, y0), w, Math.min(y + ch, y1) - Math.max(y, y0), A_MISSION, k);
+                continue;
+            }
             g.color(st > 0 ? Ui.GREEN : Ui.CARD_HI);
             g.fillCircle(x + 34 * d, y + ch / 2, 18 * d);
             ui.text(Integer.toString(k + 1), x + 34 * d, y + ch / 2 + 6 * d, 17, Ui.TEXT, Gfx.ALIGN_CENTER, true);
-            float tx = x + 66 * d;
             ui.text(m.title, tx, y + 32 * d, 18, Ui.TEXT, Gfx.ALIGN_LEFT, true);
             ui.text(m.town, tx, y + 52 * d, 13, Ui.MUTED, Gfx.ALIGN_LEFT, false);
             ui.text(m.tagline, tx, y + 74 * d, 13, 0xFFC9D2DD, Gfx.ALIGN_LEFT, false);
@@ -295,12 +327,16 @@ public final class Game {
     private void drawBrief(Gfx g) {
         float d = ui.d;
         Missions.Mission m = Missions.all().get(missionIdx);
-        Scenario sc = m.scenario();
+        Scenario sc = missionScenario(missionIdx);
+        String locked = sc == null ? "" : lockedText(sc, m);
+        String ups = sc == null ? "" : upgradesText(sc);
         float top = header(g, m.title), pad = 18 * d, w = ui.w - pad * 2;
         float y0 = top, y1 = ui.h - 90 * d;
         float content = 40 * d + ui.paraHeight(sc == null ? "" : sc.brief, w, 15, false) + 330 * d;
         if (sc != null) {
             content += ui.paraHeight(allowedText(sc), w - 130 * d, 14, true) + (sc.events.size() > 0 ? 44 * d + sc.events.size() * 30 * d : 0);
+            if (locked.length() > 0) content += 38 * d + ui.paraHeight(locked, w - 130 * d, 14, false);
+            if (ups.length() > 0) content += 38 * d + ui.paraHeight(ups, w - 130 * d, 14, false);
             for (int s = 0; s < 3; s++) content += ui.paraHeight(targetText(sc, s), w - 70 * d, 14, false) - 18 * d;
         }
         float oy = scrollArea(g, y0, y1, content);
@@ -321,7 +357,7 @@ public final class Game {
         y += 12 * d;
         String[][] facts = {
                 {"People", Ui.thousands(sc.population)},
-                {"Budget", Ui.money(sc.budget)},
+                {"Budget", Ui.money(sc.budget) + (sc.upgrades[Progress.U_BUDGET] > 0 ? " (+" + Progress.U_STEP[Progress.U_BUDGET] * sc.upgrades[Progress.U_BUDGET] + "%)" : "")},
                 {"Clock", (sc.timeLimit / 60) + " minutes of game time"},
                 {"Patient zero", sc.pzCount + " cases, place known"},
                 {"Breaches allowed", Integer.toString(sc.breachesAllowed)},
@@ -340,6 +376,17 @@ public final class Game {
         java.util.List<String> lines = ui.wrap(allowedText(sc), 14, true, w - 130 * d);
         for (int k = 0; k < lines.size(); k++) ui.text(lines.get(k), pad + w, y + 26 * d + k * 20 * d, 14, Ui.TEXT, Gfx.ALIGN_RIGHT, true);
         y += 18 * d + lines.size() * 20 * d;
+        String[][] more = {{"Locked", locked}, {"Upgrades", ups}};
+        for (String[] r : more) {
+            if (r[1].length() == 0) continue;
+            y += 12 * d;
+            g.color(Ui.LINE);
+            g.fillRect(pad, y, w, 1);
+            ui.text(r[0], pad, y + 26 * d, 14, Ui.MUTED, Gfx.ALIGN_LEFT, false);
+            lines = ui.wrap(r[1], 14, false, w - 130 * d);
+            for (int k = 0; k < lines.size(); k++) ui.text(lines.get(k), pad + w, y + 26 * d + k * 20 * d, 14, 0xFFAEB8C4, Gfx.ALIGN_RIGHT, false);
+            y += 18 * d + lines.size() * 20 * d;
+        }
         if (sc.events.size() > 0) {
             y += 26 * d;
             ui.text("Expect", pad, y, 14, Ui.MUTED, Gfx.ALIGN_LEFT, true);
@@ -382,6 +429,29 @@ public final class Game {
         return s.length() == 0 ? "nothing" : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
+    /** The mission's tools the player hasn't unlocked yet, with the stars each takes ("" if none). */
+    private static String lockedText(Scenario sc, Missions.Mission m) {
+        StringBuilder b = new StringBuilder();
+        for (int k : Play.TOOL_ORDER) {
+            if (!m.base.allowed[k] || sc.allowed[k]) continue;
+            if (b.length() > 0) b.append(", ");
+            b.append(PLURAL[k]).append(" (").append(Progress.stars(Progress.TOOL_STARS[k])).append(")");
+        }
+        String s = b.toString();
+        return s.length() == 0 ? "" : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** The force upgrades this game is played with ("" if none). */
+    static String upgradesText(Scenario sc) {
+        StringBuilder b = new StringBuilder();
+        for (int u = 0; u < Progress.UPGRADES; u++) {
+            if (sc.upgrades[u] == 0) continue;
+            if (b.length() > 0) b.append(", ");
+            b.append(Progress.U_NAME[u]).append(' ').append(sc.upgrades[u]);
+        }
+        return b.toString();
+    }
+
     private static final String[] PLURAL = {"police", "army", "roadblocks", "safe zones", "checkpoints", "snipers", "fences", "supply points"};
 
     // ------------------------------------------------------------------ quick game
@@ -397,7 +467,8 @@ public final class Game {
         float d = ui.d, top = header(g, "Quick game"), pad = 16 * d, w = ui.w - pad * 2;
         List<Maps.Entry> maps = Maps.list();
         int t = floorMod(qTown, maps.size() + 1);
-        String sub = t == 0 ? "A new town from a seed" : maps.get(t - 1).region + "  ·  " + ZcmMap.OSM_CREDIT;
+        boolean open = quickTownOpen();
+        String sub = !open ? "Locked: w" + quickTownRequirement().substring(1) : t == 0 ? "A new town from a seed" : maps.get(t - 1).region + "  ·  " + ZcmMap.OSM_CREDIT;
         String[][] rows = {
                 {"Town", quickTownName(), sub},
                 {"Area", new String[]{"Small", "Medium", "Large"}[qArea] + "  ·  " + (Q_AREA[qArea] / 1000f) + " km", "How much of the town you defend"},
@@ -410,8 +481,14 @@ public final class Game {
             g.color(Ui.CARD);
             g.fillRoundRect(pad, y, w, rh - 8 * d, 14 * d);
             ui.text(rows[k][0], pad + 16 * d, y + 22 * d, 12, Ui.MUTED, Gfx.ALIGN_LEFT, true);
-            ui.text(rows[k][1], pad + 16 * d, y + 44 * d, 16, Ui.TEXT, Gfx.ALIGN_LEFT, true);
-            ui.text(rows[k][2], pad + 16 * d, y + 62 * d, 11, 0xFF6B7787, Gfx.ALIGN_LEFT, false);
+            boolean lockedRow = k == 0 && !open;
+            float lx = pad + 16 * d;
+            if (lockedRow) {
+                Ui.lock(g, lx + 7 * d, y + 39 * d, 6 * d, 0xFF8A7B5A);
+                lx += 22 * d;
+            }
+            ui.text(rows[k][1], lx, y + 44 * d, 16, lockedRow ? 0xFF6B7787 : Ui.TEXT, Gfx.ALIGN_LEFT, true);
+            ui.text(rows[k][2], pad + 16 * d, y + 62 * d, 11, lockedRow ? 0xFFB59A62 : 0xFF6B7787, Gfx.ALIGN_LEFT, false);
             float bs = 44 * d, by = y + (rh - 8 * d - bs) / 2;
             arrowButton(g, pad + w - bs * 2 - 14 * d, by, bs, false, k);
             arrowButton(g, pad + w - bs - 8 * d, by, bs, true, k);
@@ -421,7 +498,22 @@ public final class Game {
             ui.button(pad, y + 4 * d, w, 48 * d, "Make another town", Ui.S_GHOST, A_QUICK_NEW, 0);
             y += 56 * d;
         }
-        ui.button(pad, ui.h - 76 * d, w, 58 * d, "Plan defenses", Ui.S_PRIMARY, A_QUICK_PLAN, 0);
+        if (open) ui.button(pad, ui.h - 76 * d, w, 58 * d, "Plan defenses", Ui.S_PRIMARY, A_QUICK_PLAN, 0);
+        else ui.button(pad, ui.h - 76 * d, w, 58 * d, "Town locked", quickTownRequirement(), Ui.S_SECONDARY, true, A_QUICK_PLAN, 0);
+    }
+
+    /** Is the quick game's town open (a made-up one always is; a bundled real one once a mission there has a star)? */
+    boolean quickTownOpen() {
+        List<Maps.Entry> maps = Maps.list();
+        int t = floorMod(qTown, maps.size() + 1);
+        return t == 0 || progress.townUnlocked(maps.get(t - 1).name);
+    }
+
+    private String quickTownRequirement() {
+        List<Maps.Entry> maps = Maps.list();
+        int t = floorMod(qTown, maps.size() + 1);
+        Missions.Mission m = t == 0 ? null : Progress.firstMissionIn(maps.get(t - 1).name);
+        return m == null ? "" : "Win " + m.title + " to play here";
     }
 
     private void arrowButton(Gfx g, float x, float y, float s, boolean right, int row) {
@@ -477,7 +569,161 @@ public final class Game {
         s.pzCount = 2;
         s.timeLimit = 1800;
         s.breachesAllowed = 10;
+        progress.applyTo(s);
         return s;
+    }
+
+    // ------------------------------------------------------------------ progress
+
+    private void drawProgress(Gfx g) {
+        float d = ui.d, pad = 16 * d, w = ui.w - pad * 2;
+        g.color(Ui.BG);
+        g.fillRect(0, 0, ui.w, ui.h);
+        float y0 = 68 * d, y1 = ui.h;
+        List<Missions.Mission> all = Missions.all();
+        float upH = 98 * d, mRow = 52 * d, tRow = 36 * d;
+        float content = 150 * d + 66 * d + Progress.UPGRADES * upH + 60 * d + 50 * d + 4 * tRow + 3 * tRow + 50 * d + all.size() * mRow + 30 * d;
+        float y = scrollArea(g, y0, y1, content) + 6 * d;
+        int total = progress.totalStars(), max = all.size() * 3, free = progress.pointsFree();
+
+        // the summary: stars, missions won, points, and the next unlock
+        g.color(Ui.CARD);
+        g.fillRoundRect(pad, y, w, 136 * d, 16 * d);
+        ui.star(pad + 34 * d, y + 38 * d, 17 * d, true, Ui.STAR);
+        ui.text(total + " of " + max + " stars", pad + 62 * d, y + 38 * d, 22, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+        ui.text(progress.missionsWon() + " of " + all.size() + " missions won", pad + 62 * d, y + 58 * d, 13, Ui.MUTED, Gfx.ALIGN_LEFT, false);
+        g.color(Ui.CARD_HI);
+        g.fillRoundRect(pad + 14 * d, y + 74 * d, w - 28 * d, 8 * d, 4 * d);
+        g.color(Ui.STAR);
+        g.fillRoundRect(pad + 14 * d, y + 74 * d, Math.max(8 * d, (w - 28 * d) * total / (float) max), 8 * d, 4 * d);
+        int next = progress.nextTool();
+        String nextText = next < 0 ? "Every tool unlocked" : "Next: " + Plan.NAME[next].toLowerCase() + "s at " + Progress.stars(Progress.TOOL_STARS[next])
+                + " (" + (Progress.TOOL_STARS[next] - total) + " to go)";
+        ui.text(nextText, pad + 14 * d, y + 104 * d, 14, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+        ui.text(free + " command point" + (free == 1 ? "" : "s") + " to spend  ·  one for every star", pad + 14 * d, y + 124 * d, 12, Ui.MUTED, Gfx.ALIGN_LEFT, false);
+        y += 150 * d;
+
+        // the upgrades shop
+        ui.text("Force upgrades", pad, y + 22 * d, 17, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+        ui.text("Each is fixed for a game once you start planning it", pad, y + 40 * d, 11, Ui.MUTED, Gfx.ALIGN_LEFT, false);
+        y += 52 * d;
+        for (int u = 0; u < Progress.UPGRADES; u++) {
+            int lv = progress.upgrades[u], cost = progress.nextCost(u);
+            g.color(Ui.CARD);
+            g.fillRoundRect(pad, y, w, upH - 10 * d, 14 * d);
+            ui.text(Progress.U_NAME[u], pad + 14 * d, y + 26 * d, 16, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+            for (int t = 0; t < Progress.TIERS; t++) {
+                g.color(t < lv ? Ui.STAR : Ui.CARD_HI);
+                g.fillRoundRect(pad + 14 * d + t * 22 * d, y + 38 * d, 18 * d, 6 * d, 3 * d);
+            }
+            String now = lv == 0 ? "Next: " + Progress.effect(u, 1).toLowerCase() : Progress.effect(u, lv);
+            float bw = 104 * d;
+            List<String> lines = ui.wrap(now, 12, false, w - bw - 40 * d);
+            for (int k = 0; k < Math.min(2, lines.size()); k++)
+                ui.text(lines.get(k), pad + 14 * d, y + 62 * d + k * 15 * d, 12, lv == 0 ? Ui.MUTED : 0xFFC9D2DD, Gfx.ALIGN_LEFT, false);
+            float bx = pad + w - bw - 10 * d, by = y + 14 * d, bh = upH - 38 * d;
+            boolean can = cost > 0 && cost <= free;
+            if (cost == 0) progressButton(g, bx, by, bw, bh, "Maxed", "tier 3 of 3", Ui.S_SECONDARY, false, A_BUY, u, y0, y1);
+            else progressButton(g, bx, by, bw, bh, "Upgrade", cost + " point" + (cost == 1 ? "" : "s"), can ? Ui.S_PRIMARY : Ui.S_SECONDARY, can, A_BUY, u, y0, y1);
+            y += upH;
+        }
+        int spent = progress.pointsSpent();
+        progressButton(g, pad, y, w, 50 * d, "Reset upgrades", spent > 0 ? "all " + spent + " points back" : "nothing bought yet",
+                Ui.S_GHOST, spent > 0, A_RESET_UPGRADES, 0, y0, y1);
+        y += 64 * d;
+
+        // the unlock track: tools by stars, then the quick game's towns
+        ui.text("Unlocks", pad, y + 22 * d, 17, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+        y += 36 * d;
+        float cw = (w - 8 * d) / 2;
+        for (int k = 0; k < Play.TOOL_ORDER.length; k++) {
+            int kind = Play.TOOL_ORDER[k];
+            float cx = pad + (k % 2) * (cw + 8 * d), cy = y + (k / 2) * tRow;
+            boolean open = progress.toolUnlocked(kind);
+            g.color(open ? Ui.CARD : Ui.BG2);
+            g.fillRoundRect(cx, cy, cw, tRow - 6 * d, 10 * d);
+            if (open) {
+                g.color(Play.kindColor(kind));
+                g.fillCircle(cx + 14 * d, cy + (tRow - 6 * d) / 2, 5 * d);
+            } else Ui.lock(g, cx + 14 * d, cy + (tRow - 6 * d) / 2, 5 * d, 0xFF5D6877);
+            ui.text(Plan.SHORT[kind], cx + 28 * d, cy + 20 * d, 13, open ? Ui.TEXT : 0xFF6B7787, Gfx.ALIGN_LEFT, true);
+            String when = Progress.TOOL_STARS[kind] == 0 ? "from the start" : Progress.stars(Progress.TOOL_STARS[kind]);
+            ui.text(when, cx + cw - 10 * d, cy + 20 * d, 11, open ? Ui.MUTED : 0xFFB59A62, Gfx.ALIGN_RIGHT, false);
+        }
+        y += 4 * tRow + 4 * d;
+        for (String town : new String[]{"Mystic", "Kinsale", "Lindau"}) {
+            Missions.Mission m = Progress.firstMissionIn(town);
+            if (m == null) continue;
+            boolean open = progress.townUnlocked(town);
+            g.color(open ? Ui.CARD : Ui.BG2);
+            g.fillRoundRect(pad, y, w, tRow - 6 * d, 10 * d);
+            if (open) {
+                g.color(Ui.GREEN);
+                g.fillCircle(pad + 14 * d, y + (tRow - 6 * d) / 2, 5 * d);
+            } else Ui.lock(g, pad + 14 * d, y + (tRow - 6 * d) / 2, 5 * d, 0xFF5D6877);
+            ui.text(town + " for quick games", pad + 28 * d, y + 20 * d, 13, open ? Ui.TEXT : 0xFF6B7787, Gfx.ALIGN_LEFT, true);
+            ui.text(open ? "open" : "win " + m.title, pad + w - 10 * d, y + 20 * d, 11, open ? Ui.MUTED : 0xFFB59A62, Gfx.ALIGN_RIGHT, false);
+            y += tRow;
+        }
+        y += 14 * d;
+
+        // the missions: best stars and score
+        ui.text("Missions", pad, y + 22 * d, 17, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+        y += 36 * d;
+        for (int k = 0; k < all.size(); k++) {
+            Missions.Mission m = all.get(k);
+            boolean open = progress.missionUnlocked(k);
+            g.color(open ? Ui.CARD : Ui.BG2);
+            g.fillRoundRect(pad, y, w, mRow - 6 * d, 12 * d);
+            if (open) ui.text(Integer.toString(k + 1), pad + 18 * d, y + 28 * d, 14, Ui.MUTED, Gfx.ALIGN_CENTER, true);
+            else Ui.lock(g, pad + 18 * d, y + 23 * d, 5 * d, 0xFF5D6877);
+            ui.text(m.title, pad + 36 * d, y + 20 * d, 14, open ? Ui.TEXT : 0xFF6B7787, Gfx.ALIGN_LEFT, true);
+            int st = progress.stars(m.id), b = progress.best(m.id);
+            ui.text(!open ? lockedText(k) : b > 0 ? "Best " + Ui.thousands(b) : "Not won yet", pad + 36 * d, y + 37 * d, 11,
+                    open ? Ui.MUTED : 0xFFB59A62, Gfx.ALIGN_LEFT, false);
+            for (int s = 0; s < 3; s++)
+                ui.star(pad + w - 60 * d + s * 20 * d, y + (mRow - 6 * d) / 2, 8 * d, s < st, s < st ? Ui.STAR : 0xFF3A4656);
+            y += mRow;
+        }
+        endScroll(g, y0, y1);
+        // the header on top (the list scrolls under it)
+        g.color(Ui.BG);
+        g.fillRect(0, 0, ui.w, y0);
+        ui.hit(0, 0, ui.w, y0, -1, 0); // taps here aren't for a button scrolled under it
+        ui.iconButton(30 * d, 32 * d, 20 * d, 1, false, A_BACK, 0);
+        ui.text("Progress", 62 * d, 40 * d, 22, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+    }
+
+    /** A button in the scrolling progress list: tappable only where it shows (between y0 and y1). */
+    private void progressButton(Gfx g, float x, float y, float w, float h, String label, String sub, int style, boolean enabled,
+                                int id, int arg, float y0, float y1) {
+        // drawn faded when it can't be used, but a tap still says why
+        ui.button(x, y, w, h, label, sub, style, enabled, id, arg);
+        if (!enabled && y + h > y0 && y < y1) ui.hit(x, Math.max(y, y0), w, Math.min(y + h, y1) - Math.max(y, y0), id, arg);
+    }
+
+    private void saveProgress() {
+        try {
+            progress.save(pf);
+        } catch (java.io.IOException e) {
+            toast("Couldn't save your progress: " + e.getMessage());
+        }
+    }
+
+    private void buy(int u) {
+        int cost = progress.nextCost(u);
+        if (cost == 0) {
+            toast(Progress.U_NAME[u] + " is at its top tier");
+            return;
+        }
+        if (!progress.buy(u)) {
+            int need = cost - progress.pointsFree();
+            toast("That takes " + cost + " point" + (cost == 1 ? "" : "s") + ": earn " + need + " more star" + (need == 1 ? "" : "s"));
+            return;
+        }
+        saveProgress();
+        toast(Progress.U_NAME[u] + " " + progress.upgrades[u] + ": " + Progress.effect(u, progress.upgrades[u]).toLowerCase());
+        buzz(10);
     }
 
     // ------------------------------------------------------------------ settings and help
@@ -496,9 +742,9 @@ public final class Game {
             y += rh;
         }
         y += 8 * d;
-        ui.button(pad, y, w, 52 * d, "Reset progress", "clears stars, best scores and the saved game", Ui.S_DANGER, true, A_RESET, 0);
-        y += 72 * d;
-        ui.text(Texts.NAME + " " + Texts.VERSION, ui.w / 2f, y, 12, Ui.MUTED, Gfx.ALIGN_CENTER, false);
+        ui.text(Texts.NAME + " " + Texts.VERSION, ui.w / 2f, y + 16 * d, 12, Ui.MUTED, Gfx.ALIGN_CENTER, false);
+        // out of the way at the bottom, and it asks first
+        ui.button(pad, ui.h - 74 * d, w, 52 * d, "Reset progress", "stars, unlocks, upgrades and the saved game", Ui.S_DANGER, true, A_RESET, 0);
     }
 
     private void drawHelp(Gfx g) {
@@ -584,7 +830,8 @@ public final class Game {
         g.color(Ui.BG);
         g.fillRect(0, 0, ui.w, ui.h);
         float y0 = 0, y1 = ui.h - 150 * d;
-        float y = scrollArea(g, y0, y1, 700 * d) + 54 * d;
+        float newH = b.unlocks.isEmpty() && b.newPoints == 0 ? 0 : 58 * d + b.unlocks.size() * 24 * d;
+        float y = scrollArea(g, y0, y1, 700 * d + newH) + 54 * d;
         boolean won = b.stars > 0;
         ui.text(outcomeTitle(b.outcome, won), ui.w / 2f, y, 24, Ui.TEXT, Gfx.ALIGN_CENTER, true);
         ui.text(b.sc.title + "  ·  " + Play.clock(b.seconds), ui.w / 2f, y + 24 * d, 13, Ui.MUTED, Gfx.ALIGN_CENTER, false);
@@ -594,6 +841,22 @@ public final class Game {
         ui.text(Ui.thousands(b.score), ui.w / 2f, y, 40, Ui.TEXT, Gfx.ALIGN_CENTER, true);
         ui.text(b.best ? "points  ·  new best!" : "points", ui.w / 2f, y + 22 * d, 13, b.best ? Ui.STAR : Ui.MUTED, Gfx.ALIGN_CENTER, true);
         y += 46 * d;
+        if (newH > 0) {
+            // what this result opened up
+            g.color(0xFF2A2418);
+            g.fillRoundRect(pad, y, w, newH - 12 * d, 14 * d);
+            g.color(Ui.STAR);
+            g.fillRoundRect(pad + 14 * d, y + 14 * d, 44 * d, 20 * d, 10 * d);
+            ui.text("NEW", pad + 36 * d, y + 29 * d, 12, 0xFF1C2330, Gfx.ALIGN_CENTER, true);
+            String pts = b.newPoints > 0 ? "+" + b.newPoints + " command point" + (b.newPoints == 1 ? "" : "s") + " to spend in Progress" : "Unlocked";
+            ui.text(pts, pad + 68 * d, y + 29 * d, 13, Ui.STAR, Gfx.ALIGN_LEFT, true);
+            float ly = y + 58 * d;
+            for (String u : b.unlocks) {
+                ui.text("Unlocked: " + u, pad + 14 * d, ly, 14, Ui.TEXT, Gfx.ALIGN_LEFT, true);
+                ly += 24 * d;
+            }
+            y += newH;
+        }
         int saved = b.evacuated + b.sheltered + (b.outcome == Sim.CONTAINED ? b.healthy : 0);
         // the big number: lives saved, as a bar
         g.color(Ui.CARD);
@@ -745,16 +1008,22 @@ public final class Game {
         b.score = b.parts[5];
         b.seconds = s.seconds();
         String id = p.sc.id;
-        if (b.score > best(id)) {
-            b.best = best(id) > 0;
-            pf.setPref("best." + id, Integer.toString(b.score));
-        }
-        if (b.stars > stars(id)) pf.setPref("stars." + id, Integer.toString(b.stars));
+        Progress before = progress.copy();
+        b.best = progress.best(id) > 0 && b.score > progress.best(id);
+        progress.record(id, b.stars, b.score);
+        b.unlocks = progress.unlockedSince(before);
+        b.newPoints = progress.totalStars() - before.totalStars();
+        saveProgress();
         debrief = b;
         pf.delete(SaveIO.SLOT);
         refreshContinue();
         go(S_DEBRIEF);
         buzz(b.stars > 0 ? 20 : 120);
+    }
+
+    /** The debrief shown last (for tests). */
+    Debrief lastDebrief() {
+        return debrief;
     }
 
     void saveAndQuit(Play p) {
@@ -820,6 +1089,19 @@ public final class Game {
             case A_MISSIONS:
             case A_TO_MISSIONS: go(S_MISSIONS); break;
             case A_QUICK: go(S_QUICK); break;
+            case A_PROGRESS: go(S_PROGRESS); break;
+            case A_BUY: buy(arg); break;
+            case A_RESET_UPGRADES: {
+                int spent = progress.pointsSpent();
+                if (spent == 0) {
+                    toast("No upgrades bought yet");
+                    break;
+                }
+                progress.resetUpgrades();
+                saveProgress();
+                toast("Upgrades reset: " + spent + " points back to spend");
+                break;
+            }
             case A_SETTINGS: go(S_SETTINGS); break;
             case A_HELP:
                 helpFromGame = false;
@@ -828,17 +1110,27 @@ public final class Game {
                 break;
             case A_BACK: back(); break;
             case A_MISSION:
+                if (!progress.missionUnlocked(arg)) {
+                    toast(lockedText(arg));
+                    break;
+                }
                 missionIdx = arg;
                 go(S_BRIEF);
                 break;
-            case A_PLAN: startPlanning(Missions.all().get(arg).scenario()); break;
+            case A_PLAN:
+                if (progress.missionUnlocked(arg)) startPlanning(missionScenario(arg));
+                else toast(lockedText(arg));
+                break;
             case A_QUICK_ROW: quickRow(arg); break;
             case A_QUICK_NEW:
                 qSeed = qSeed * 6364136223846793005L + 1442695040888963407L;
                 qSeed = (qSeed >>> 16) & 0xFFFFFFFL;
                 saveQuick();
                 break;
-            case A_QUICK_PLAN: startPlanning(quickScenario()); break;
+            case A_QUICK_PLAN:
+                if (quickTownOpen()) startPlanning(quickScenario());
+                else toast(quickTownRequirement());
+                break;
             case A_FPS:
                 showFps = !showFps;
                 pf.setPref("fps", Boolean.toString(showFps));
@@ -849,17 +1141,15 @@ public final class Game {
                 if (vibrate) pf.vibrate(20);
                 break;
             case A_RESET:
-                confirm = "Reset all stars and best scores, and delete the saved game?";
+                confirm = "Reset all your progress? " + progress.totalStars() + " stars, best scores, unlocks and upgrades will be "
+                        + "gone, and the saved game deleted. This can't be undone.";
                 confirmAction = A_RESET;
                 break;
             case A_YES:
                 confirm = null;
                 if (arg == A_RESET) {
-                    for (Missions.Mission m : Missions.all()) {
-                        pf.setPref("stars." + m.id, "0");
-                        pf.setPref("best." + m.id, "0");
-                    }
-                    pf.setPref("best.quick", "0");
+                    progress.clear();
+                    Progress.erase(pf);
                     pf.delete(SaveIO.SLOT);
                     refreshContinue();
                     toast("Progress reset");
@@ -872,7 +1162,7 @@ public final class Game {
                 break;
             case A_RETRY:
                 if (debrief.sc.id.equals("quick")) startPlanning(debrief.sc);
-                else startPlanning(Missions.byId(debrief.sc.id).scenario());
+                else startPlanning(missionScenario(missionIndex(debrief.sc.id)));
                 break;
             case A_NEXT:
                 missionIdx = arg;

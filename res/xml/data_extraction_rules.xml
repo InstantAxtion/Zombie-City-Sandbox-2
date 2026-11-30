@@ -7,6 +7,8 @@
     <cloud-backup>
         <include domain="sharedpref" path="zcs2v2.xml" />
         <include domain="file" path="game.zcs" />
+        <include domain="file" path="progress.zcp" />
+        <include domain="file" path="progress.zcp.bak" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />

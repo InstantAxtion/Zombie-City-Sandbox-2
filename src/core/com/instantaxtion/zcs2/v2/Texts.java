@@ -6,13 +6,22 @@ public final class Texts {
     }
 
     /** The one place the version lives: build.sh makes versionName from it and versionCode = major*100+minor*10+patch. */
-    public static final String VERSION = "2.1.0";
+    public static final String VERSION = "2.2.0";
 
     public static final String NAME = "Zombie City Sandbox 2";
     public static final String TAGLINE = "Outbreak containment";
 
     /** What's new (Help, What's new), newest version first: the version, then its lines. */
     public static final String[][] WHATS_NEW = {
+            {"2.2",
+                    "Unlocks: the missions open one by one. Win a mission (one star or more) to open the next.",
+                    "Tools unlock as you earn stars: police, roadblocks and checkpoints from the start, then safe zones, snipers, army squads, quarantine fences and supply points.",
+                    "Quick game towns open as you win the missions played there: Mystic, Kinsale and Lindau.",
+                    "Force upgrades: every star is a command point to spend on more ammunition, faster reinforcements, a bigger budget, faster checkpoints or tougher barriers. Three small tiers each, and you can take the points back.",
+                    "A Progress screen: your stars, what unlocks next, the upgrades and every mission's best.",
+                    "The debrief shows what you just unlocked.",
+                    "Your progress is kept in its own file, with a backup copy. Reset progress is at the bottom of Settings, and asks first.",
+            },
             {"2.1",
                     "Checkpoints at the town's exits screen everyone leaving: they stop the infected, but the line moves slowly and needs its staff alive.",
                     "Sniper teams on the rooftops: long range, slow fire, out of reach.",
@@ -74,6 +83,10 @@ public final class Texts {
                     + "down to end the outbreak, or end the operation from the menu. You score 10 points for each life "
                     + "saved, a bonus for containing the outbreak and for money left, and lose points for breaches and units "
                     + "lost. Each mission sets its targets for the stars; too many breaches and you can't earn more than one."},
+            {"Unlocks and upgrades", "The first mission is open from the start; win one (a star or more) to open the "
+                    + "next. Some tools unlock as your stars add up: a tool you don't have yet shows its stars in the "
+                    + "planning bar. Each star is also a command point: spend them in Progress on force upgrades, three "
+                    + "tiers each. A game keeps the upgrades it was planned with; Reset upgrades gives every point back."},
             {"Controls", "Drag to move the map, pinch to zoom, double tap to zoom in. The back button pauses the game."},
     };
 

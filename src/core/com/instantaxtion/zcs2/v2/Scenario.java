@@ -44,6 +44,12 @@ public final class Scenario {
     public int breaches3 = -1;
     /** Which Plan kinds may be placed. */
     public boolean[] allowed = {true, true, true, true, true, true, true, true};
+    /**
+     * The force upgrades this game is played with (Progress.U_*, levels 0 to 3): set once when the game is set up and
+     * saved with it, so a saved game or a replay plays the same whatever the player buys later. The budget upgrade is
+     * already in budget.
+     */
+    public int[] upgrades = new int[Progress.UPGRADES];
 
     /** Something that happens at a set time in a mission. */
     public static final class Event {
@@ -118,9 +124,16 @@ public final class Scenario {
             o.writeUTF(e.warn);
             o.writeUTF(e.text);
         }
+        o.writeInt(Progress.UPGRADES);
+        for (int u = 0; u < Progress.UPGRADES; u++) o.writeByte(upgrades[u]);
     }
 
     public static Scenario read(DataInputStream in) throws IOException {
+        return read(in, SaveIO.VERSION);
+    }
+
+    /** Reads a scenario written by save format version (2: before upgrades, read as none). */
+    public static Scenario read(DataInputStream in, int version) throws IOException {
         Scenario s = new Scenario();
         s.id = in.readUTF();
         s.title = in.readUTF();
@@ -164,6 +177,15 @@ public final class Scenario {
             e.text = in.readUTF();
             s.events.add(e);
         }
+        if (version >= 3) {
+            int nu = in.readInt();
+            if (nu < 0 || nu > 64) throw new IOException("save is damaged");
+            for (int u = 0; u < nu; u++) {
+                int lv = in.readByte();
+                if (lv < 0 || lv > Progress.TIERS) throw new IOException("save is damaged");
+                if (u < Progress.UPGRADES) s.upgrades[u] = lv;
+            }
+        }
         return s;
     }
 
@@ -193,6 +215,7 @@ public final class Scenario {
         s.breaches3 = breaches3;
         s.allowed = allowed.clone();
         s.pzHidden = pzHidden;
+        s.upgrades = upgrades.clone();
         for (Event e : events) s.events.add(new Event(e.type, e.at, e.x, e.y, e.n, e.m, e.warn, e.text));
         return s;
     }

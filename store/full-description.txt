@@ -12,6 +12,9 @@ Play in Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made 
 MISSIONS AND QUICK GAMES
 Ten missions, each with its own town, budget, goals and surprises (a bus of infected, a drawbridge going up, a road closing), and a quick game on any town with your own rules. Every game ends in a debrief: lives saved, evacuated and sheltered, breaches, a score and up to three stars.
 
+EARN YOUR TOOLS
+Win a mission to open the next. Stars unlock new tools (safe zones, snipers, army squads, fences, supply points) and new towns for quick games, and every star is a command point to spend on force upgrades: more ammunition, faster reinforcements, a bigger budget, faster checkpoints, tougher barriers.
+
 CLEAN AND FAST
 A flat, readable map you can drag and pinch, made for one hand in portrait. Smooth with thousands of people on screen on a mid-range phone. Your game is saved when you leave and picks up exactly where it was.
 

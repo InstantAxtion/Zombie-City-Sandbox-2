@@ -32,6 +32,7 @@ public final class Tests {
         Maps.scan(pf);
         register();
         UiTests.register();
+        ProgressTests.register();
         String only = args.length > 0 ? args[0] : "";
         int passed = 0, failed = 0;
         for (int k = 0; k < tests.size(); k++) {

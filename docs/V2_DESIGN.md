@@ -1,14 +1,15 @@
-# Zombie City Sandbox 2, version 2.1: design
+# Zombie City Sandbox 2, version 2.2: design
 
 Version 2.0 is a new game written from scratch. It has one mode: **outbreak containment**. You get a real town
 (from OpenStreetMap) or a generated one, a budget and a few minutes' warning. You plan your defenses, then watch the
 outbreak spread in real time and react. You win by keeping people alive: getting them out of town or into safe
 zones, and stopping the infection before it gets out.
 
-This document is the spec. Phase 1 was 2.0; **Phase 2 is 2.1** (this release): checkpoints, snipers, quarantine
-fences, ammunition and resupply, reinforcements, safe zones with guards and a bus, ten missions with goals and
-events, a balance pass with a bot, and the slow field rebuilds spread over several steps. Later phases are listed at
-the end.
+This document is the spec. Phase 1 was 2.0; Phase 2 was 2.1: checkpoints, snipers, quarantine fences, ammunition and
+resupply, reinforcements, safe zones with guards and a bus, ten missions with goals and events, a balance pass with a
+bot, and the slow field rebuilds spread over several steps. **2.2 (this release) adds progression** (section 6a):
+missions in order, tools and quick game towns unlocked by stars, and force upgrades bought with command points.
+Later phases are listed at the end.
 
 ## 1. Core loop
 
@@ -17,6 +18,9 @@ the end.
         ▲                                                                       │
         │                                                                       ▼
    DEBRIEF (lives saved, evacuated, infected, score, stars) ◀── LIVE (watch, order, call in help, alarm)
+        │
+        ▼
+   PROGRESS (stars open missions, tools and towns; stars buy force upgrades for the next game)
 ```
 
 One game is 5 to 15 minutes at 1x. Every game ends in a debrief with a score, so there's always a "one more try".
@@ -37,8 +41,9 @@ One game is 5 to 15 minutes at 1x. Every game ends in a debrief with a score, so
 
 ## 3. Planning phase
 
-The clock is stopped. A bottom sheet lists the mission's tools (only those it allows) in a grid of four, each with
-its cost and a bar in its color, plus Patient zero and Undo. Tap a tool, then tap the map. Tap a placed item to see
+The clock is stopped. A bottom sheet lists the mission's tools (only those it allows and the player has unlocked) in
+a grid of four, each with its cost and a bar in its color, plus Patient zero and Undo; after them, greyed, the
+mission's tools not unlocked yet, each with a padlock and the stars it takes (a tap says how many more). Tap a tool, then tap the map. Tap a placed item to see
 what it is and remove it (full refund while planning).
 
 | Asset | Cost | What it does |
@@ -194,7 +199,7 @@ and Lindau (twice).
 **Quick game**: any town (bundled, imported or generated with a seed), area size, population, budget, patient zero;
 every tool, no events.
 
-Personal bests (score, stars) are kept per mission.
+Personal bests (score, stars) are kept per mission, in the progress file (section 6a).
 
 ### Balance
 
@@ -225,6 +230,68 @@ what lift a good plan to two; three stars take containment or very few breaches,
 spots: Island Town (the island empties slowly, so basic and good plans score alike) and Second Wave, where a basic
 plan sometimes slips under the breach line.
 
+## 6a. Progress and unlocks (2.2)
+
+Progress is the best stars and score per mission, and the force upgrades bought. Everything else follows from it by
+fixed rules (`Progress`):
+
+* **Missions** open in order: the first from the start, mission N+1 once mission N has at least one star. A locked
+  mission is greyed in the list with a padlock and "Win (mission) (1 star) to unlock"; a tap says so.
+* **Tools** unlock by total stars (of 30):
+
+  | Tool | Stars |
+  |---|---|
+  | Police, roadblocks, checkpoints | from the start (First Response teaches all three) |
+  | Safe zones | 1 |
+  | Sniper teams | 2 (River Crossing's brief counts on them; it opens with 2 stars at the least) |
+  | Army squads | 3 |
+  | Quarantine fences | 5 (Second Wave's brief counts on them; it opens with 6 at the least) |
+  | Supply points | 7 |
+
+  Mission N can be reached with N−1 stars (one in each before it), so a tool its brief counts on must unlock at
+  N−1 or fewer; a test reads every brief for the tools it names and checks. A game has the mission's tools that are
+  unlocked (a quick game: every unlocked tool). Help sent by a mission event (the free army squads) comes whatever is
+  unlocked.
+* **Quick game towns**: a made-up town from the start; a bundled real town (Mystic, Kinsale, Lindau) once any mission
+  played there has a star; an imported map always.
+* **Command points**: one per star earned. Upgrades have three tiers costing 1, 2 and 3 points, so all fifteen
+  tiers take all 30 stars. Reset upgrades gives every point back; there is no other refund.
+
+| Upgrade | Per tier | At tier 3 |
+|---|---|---|
+| Ammunition | +10% rounds per officer, soldier and marksman (and their refill cap) | police 52, army 117, snipers 39 |
+| Rapid response | reinforcements arrive 10% sooner | police 31.5 s, army 63 s, snipers 42 s |
+| Emergency funds | +5% starting budget (not mission money events) | +15% |
+| Screening drills | checkpoints screen 10% faster | 30% faster |
+| Heavy barriers | roadblocks and fences 10% stronger | roadblock 780, fence 1,560 |
+
+The upgrades are **fixed per game**: when a mission or quick game is set up, `Progress.applyTo` writes the unlocked
+tools into `Scenario.allowed`, the levels into `Scenario.upgrades` and the bigger budget into `Scenario.budget`. The
+scenario is saved with the game, and `Sim` works the effects out once from it (`ammoMax`, `reinforceTicks`,
+`roadblockHp`, `fenceHp`, `screenRate`), so a saved game or a replay plays the same whatever is bought later; Back to
+planning keeps the game's upgrades, Try again takes the current ones. The checkpoint timer counts hundredths of a
+step so a faster rate can be a fraction of a step; with no upgrades every value is the 2.1 one and a game plays
+exactly as 2.1's (a test plays a 2.1 save on).
+
+**The debrief** shows a "NEW" card when the result earned stars: the command points and each unlock (tools, the next
+mission, towns). **The Progress screen** (main menu): stars of 30 with a bar, missions won, the next tool to unlock
+and how many stars to go, points to spend; the upgrades shop (tier pips, the effect now or next, Upgrade with its
+price, Reset upgrades); the unlock track (every tool with its stars, the three towns and the mission that opens each);
+every mission with its best stars and score, or why it's locked.
+
+**On disk**: `progress.zcp`: "ZCSP", a format version (1), the payload's length, the payload (records: id, stars,
+best score; then the upgrade levels), a CRC-32. Saved after every debrief and purchase: written to a temporary file
+(synced), the current file (if it reads back) renamed to `progress.zcp.bak`, then the new one renamed into place. On
+start the file is read, else the backup (with a note that it was damaged), else nothing. Both files are in Android's
+backup and stay through app updates. 2.1 kept stars in the settings; they aren't carried over, so 2.2 starts with
+no progress. **Reset progress** is at the bottom of Settings and asks first (saying how many stars go); it deletes
+both files and the saved game.
+
+**Balance**: the targets are set with no upgrades and every tool the mission has (the bot's table in section 6 is
+unchanged in 2.2). With every upgrade bought (`./test.sh --balance 5 "" 0 0 0 1`), on the tuning seeds: basic 0 / 40
+/ 10 / 0 (the same), good 0 / 13 / 33 / 4, excellent 0 / 5 / 10 / 35. A test (`balance.upgrades`) checks that every
+upgrade doesn't give the basic bot three stars on most missions.
+
 ## 7. Phone UI (portrait, one hand)
 
 * The map fills the screen. **Top bar** (thin): clock, budget, and the live counts (people, saved, zombies). Under
@@ -244,9 +311,11 @@ plan sometimes slips under the breach line.
 * Pan with one finger, pinch to zoom (double tap zooms in). The map is drawn from cached 512 px tiles at six
   power-of-two scales (0.25 to 8 px a meter), made a few a frame nearest the middle first; a coarser tile stands in
   until a finer one is ready.
-* Menus: Main (Play, Quick game, Settings, Help), Missions (list with stars and best scores), the brief (facts, tools,
-  events, targets), Quick game setup, Settings (show FPS, vibration, reset progress), Help (how to play, What's new by
-  version, credits and map attribution). Every button drawn is handled (a test taps them all).
+* Menus: Main (Continue, Missions, Quick game, Progress, Settings, Help), Missions (list with stars and best scores,
+  locked ones greyed), the brief (facts, tools, locked tools, upgrades, events, targets), Quick game setup (a locked
+  town says which mission opens it), Progress (section 6a), Settings (show FPS, vibration; reset progress at the
+  bottom, with a confirmation), Help (how to play, What's new by version, credits and map attribution). Every button
+  drawn is handled (a test taps them all, on every screen including Progress).
 
 ## 8. Time controls
 
@@ -255,11 +324,12 @@ Pause, 1x, 2x, 4x. The game pauses itself when the app goes to the background. P
 ## 9. Save and load
 
 * One save slot plus an autosave when the app is paused or the player leaves a game. Main menu shows Continue.
-* A save holds: format version (2), mission (or quick game settings, with events and goals), map id (FNV-1a hash of
+* A save holds: format version (3; 2.1's version 2 still loads, with no upgrades), mission (or quick game settings, with events and goals), map id (FNV-1a hash of
   the .zcm, the map itself is not copied) or generated town seed, the plan, the command log and pending commands, and
   the full simulation state (agents as arrays with their rounds, squads, roadblocks, fences, raised bridges, zones,
   checkpoints and their lines, supply points, vehicles and their paths, reinforcements on the way, counters, random
-  number generator, the zombies' scent, and the field jobs under way). Derived data (the town grid, regions, the exit,
+  number generator, the zombies' scent, and the field jobs under way), and the force upgrades it was set up with (in
+  the scenario). Derived data (the town grid, regions, the exit,
   zone and squad fields) is rebuilt on load, deterministically; a field whose job is under way is saved as it was
   (the one in use), and the job is worked out again at once but takes effect at the step it would have.
 * Format: a small binary stream with a magic, a version and a CRC, written to a temp file and renamed. 2.0 saves are
@@ -317,7 +387,8 @@ Pause, 1x, 2x, 4x. The game pauses itself when the app goes to the background. P
 | Phase | Content |
 |---|---|
 | 1 (2.0) | Towns (3 real, generated), flat renderer with pan and pinch, civilians (calm, flee, evacuate), contact infection with incubation, zombies (wander, chase, scent, noise), police and army squads that shoot and move, roadblocks, safe zones, planning with budget and patient zero, live phase with pause/1x/2x/4x and town alarm, debrief and score, 4 missions and quick game, save and resume, determinism, save/load, mission and 5,000-agent performance tests. |
-| **2 (2.1, this release)** | Checkpoints at exits (the answer to breaches), snipers, quarantine fences, ammunition with supply points and trucks, reinforcements arriving at exits, safe zones with guards, capacity and a bus, 10 missions with goals and events (bus, bridge, road closed, money, outbreak, help), mop-up after the town empties, a balance pass with a bot over every mission and seed, field rebuilds spread over steps. |
+| 2 (2.1) | Checkpoints at exits (the answer to breaches), snipers, quarantine fences, ammunition with supply points and trucks, reinforcements arriving at exits, safe zones with guards, capacity and a bus, 10 missions with goals and events (bus, bridge, road closed, money, outbreak, help), mop-up after the town empties, a balance pass with a bot over every mission and seed, field rebuilds spread over steps. |
+| **2.2 (this release)** | Progression: missions in order, tools and quick game towns unlocked by stars, force upgrades bought with command points (fixed per game, saved with it), a Progress screen, a progress file with a CRC and a backup copy. |
 | 3 | Air support and mortars with friendly fire, night and weather, sound (synth effects, sparse music), haptics. |
 | 4 | Replays (watch, scrub, share as a code), a challenge code for quick games, a daily outbreak. |
 | 5 | Map import on the phone (pick a .zcm), larger towns (up to 8 km) with a streamed grid, OpenGL renderer if Canvas is the limit. |
