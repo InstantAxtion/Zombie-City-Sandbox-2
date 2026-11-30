@@ -17,6 +17,11 @@ public final class MapArt {
             POLICE = 0xFFC0D3EF, SCHOOL = 0xFFEDDDAE, CHURCH = 0xFFDDCFE8, CIVIC = 0xFFDAD2EC, SHADOW = 0x2E3A2A18;
 
     private final Town t;
+    /** What buildings show: their kind (0), their height (1), their class (2). */
+    public static final int MODE_PLAIN = 0, MODE_HEIGHT = 1, MODE_CLASS = 2;
+    public int mode;
+    /** Our class colors: civic violet-blue, economy amber, support pink, hazard red. */
+    public static final int[] GROUP_COLOR = {0xFFD8D0C3, 0xFF7B6CF6, 0xFFF2B233, 0xFFEC6FA9, 0xFFE0452F};
     private final int[] lineStamp, buildingStamp;
     private int stamp;
     private final float[] poly = new float[16];
@@ -127,10 +132,11 @@ public final class MapArt {
                     Town.Shape b = t.buildings.get(k);
                     if (b.x1 < x0 || b.y1 < y0 || b.x0 > x1 || b.y0 > y1) continue;
                     int n = b.xy.length / 2;
+                    int fill = fill(k, b);
                     if (outline) {
                         g.color(BUILDING_EDGE);
                         g.fillPoly(b.xy, n);
-                        g.color(buildingColor(b.kind));
+                        g.color(fill);
                         g.save();
                         float cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
                         float w = Math.max(1, b.x1 - b.x0), h = Math.max(1, b.y1 - b.y0);
@@ -141,10 +147,24 @@ public final class MapArt {
                         g.fillPoly(b.xy, n);
                         g.restore();
                     } else {
-                        g.color(buildingColor(b.kind));
+                        g.color(fill);
                         g.fillPoly(b.xy, n);
                     }
                 }
+    }
+
+    /** A building's fill in the current mode. */
+    private int fill(int k, Town.Shape b) {
+        if (mode == MODE_HEIGHT && k < t.bN) {
+            // light sand for one floor, to deep teal for towers (30 m and up)
+            float h = Math.min(1, Math.max(0, (t.bHeight[k] - 4) / 26f));
+            return Ui.mix(0xFFE8E1C8, 0xFF0F5C6E, (float) Math.sqrt(h));
+        }
+        if (mode == MODE_CLASS && k < t.bN) {
+            int c = t.bClass[k];
+            return c == 0 ? 0xFFDDD8CF : GROUP_COLOR[Rules.CLASS_GROUP[c]];
+        }
+        return buildingColor(b.kind);
     }
 
     private int clampB(int v) {

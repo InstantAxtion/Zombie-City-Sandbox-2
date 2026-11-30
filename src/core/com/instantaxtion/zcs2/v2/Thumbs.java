@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * Small pictures of each mission's town for the mission cards and the loading screen. Making one means building the
  * town (a fraction of a second each), so they're made one at a time on a background thread of low priority the first
- * time the missions are shown, and kept for as long as the app runs. A card shows a placeholder until its picture is
+ * time the campaigns are shown, and kept for as long as the app runs. A card shows a placeholder until its picture is
  * ready, then fades it in.
  */
 final class Thumbs {
@@ -21,7 +21,7 @@ final class Thumbs {
     /** Starts making them (once). */
     static synchronized void start(final Platform pf) {
         if (worker != null) return;
-        final List<Missions.Mission> all = Missions.all();
+        final List<Campaign> all = Campaign.all();
         img = new GImage[all.size()];
         shownAt = new float[all.size()];
         stop = false;
@@ -29,7 +29,7 @@ final class Thumbs {
             public void run() {
                 for (int k = 0; k < all.size() && !stop; k++) {
                     try {
-                        Scenario sc = all.get(k).scenario();
+                        Scenario sc = all.get(k).stage(k, 3);
                         if (sc == null) continue;
                         Town t = sc.buildTown();
                         GImage im = pf.newImage(SIZE, SIZE, true);
@@ -53,12 +53,12 @@ final class Thumbs {
         worker.start();
     }
 
-    /** Mission k's picture, or null if it isn't ready. */
+    /** Campaign k's picture, or null if it isn't ready. */
     static synchronized GImage get(int k) {
         return img == null || k < 0 || k >= img.length ? null : img[k];
     }
 
-    /** How far mission k's picture has faded in (0..1), given the time now. */
+    /** How far campaign k's picture has faded in (0..1), given the time now. */
     static synchronized float fade(int k, float now) {
         if (get(k) == null) return 0;
         if (shownAt[k] == 0) shownAt[k] = now;

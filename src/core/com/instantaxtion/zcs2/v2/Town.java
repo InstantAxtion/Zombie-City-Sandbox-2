@@ -23,6 +23,19 @@ public final class Town {
     public final int originX, originY;
     public final byte[] cell;
 
+    // ---- bridges: road or path cells over water (each connected group is one bridge; 0 = not a bridge)
+    public short[] bridgeId;
+    public int bridges;
+    public int[][] bridgeCells = new int[0][];
+    public float[] bridgeX = new float[0], bridgeY = new float[0];
+
+    // ---- buildings (the same order as the buildings list): the cells each covers, what it is, its class
+    /** The building on each cell (its index + 1), or 0. */
+    public int[] bldAt;
+    public int bN;
+    public float[] bArea, bHeight, bCx, bCy, bPop;
+    public int[] bKind, bLevels, bClass, bDoor, bCellN;
+
     // ---- exits: where roads leave the area
     public final List<Exit> exits = new ArrayList<Exit>();
     /** 1 on exit cells. */
@@ -113,6 +126,7 @@ public final class Town {
 
         byte[] full = new byte[S * S];
         Raster r = new Raster(full, S);
+        byte[] overWater = new byte[S * S];
         // water and green areas
         for (ZcmMap.Area a : m.areas) {
             if (a.kind == ZcmMap.A_WATER) r.fill(a.rings, WATER, -1);
@@ -125,6 +139,7 @@ public final class Town {
             if (rad > 0) r.stroke(l.pts, rad, WATER, -1);
         }
         // roads cut through everything (a bridge over water, a street a footprint overlaps)
+        r.mark = overWater;
         for (ZcmMap.Line l : m.lines) {
             if ((l.flags & ZcmMap.F_TUNNEL) != 0) continue;
             float rad = roadHalfWidth(l.kind);
@@ -135,8 +150,15 @@ public final class Town {
             if (l.kind != ZcmMap.L_PATH || (l.flags & ZcmMap.F_TUNNEL) != 0) continue;
             r.stroke(l.pts, 1.6f, PATH, (l.flags & ZcmMap.F_BRIDGE) != 0 ? -3 : -4);
         }
+        r.mark = null;
         cell = new byte[W * H];
         for (int y = 0; y < H; y++) System.arraycopy(full, (oy + y) * S + ox, cell, y * W, W);
+        bridgeId = new short[W * H];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                int i = y * W + x;
+                if (overWater[(oy + y) * S + ox + x] != 0 && !solid(i)) bridgeId[i] = -1;
+            }
         exitCell = new byte[W * H];
         findExits();
         reach = new byte[W * H];
@@ -162,6 +184,8 @@ public final class Town {
         }
         shapes(m);
         homes(m);
+        bridges();
+        buildingInfo();
     }
 
     public static float roadHalfWidth(int kind) {
@@ -193,6 +217,8 @@ public final class Town {
         final byte[] t;
         final int S;
         float[] xs = new float[64];
+        /** When set, cells that were water and become a road or path are marked here (bridges). */
+        byte[] mark;
 
         Raster(byte[] t, int S) {
             this.t = t;
@@ -206,7 +232,10 @@ public final class Town {
         void set(int i, byte v, int only) {
             byte c = t[i];
             if (only == -1 || (only >= 0 && c == only) || (only == -2 && c != ROAD && c != WATER)
-                    || (only == -3 && c != BUILDING) || (only == -4 && (c == GROUND || c == PARK))) t[i] = v;
+                    || (only == -3 && c != BUILDING) || (only == -4 && (c == GROUND || c == PARK))) {
+                if (mark != null && c == WATER && (v == ROAD || v == PATH)) mark[i] = 1;
+                t[i] = v;
+            }
         }
 
         void fill(List<int[]> rings, byte v, int only) {
@@ -567,5 +596,238 @@ public final class Town {
                     if (!solid(i) && reach[i] != 0) return i;
                 }
         return -1;
+    }
+    // ------------------------------------------------------------------ bridges
+
+    /** Groups the bridge cells (marked -1 so far) into bridges, numbered from 1. */
+    private void bridges() {
+        int[] q = new int[W * H];
+        List<int[]> groups = new ArrayList<int[]>();
+        for (int st = 0; st < W * H; st++) {
+            if (bridgeId[st] != -1) continue;
+            if (groups.size() >= Short.MAX_VALUE - 1) {
+                bridgeId[st] = 0;
+                continue;
+            }
+            short id = (short) (groups.size() + 1);
+            int head = 0, tail = 0;
+            q[tail++] = st;
+            bridgeId[st] = id;
+            while (head < tail) {
+                int i = q[head++], x = i % W, y = i / W;
+                for (int d = 0; d < 4; d++) {
+                    int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), ny = y + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                    int n = ny * W + nx;
+                    if (bridgeId[n] == -1) {
+                        bridgeId[n] = id;
+                        q[tail++] = n;
+                    }
+                }
+            }
+            groups.add(Arrays.copyOf(q, tail));
+        }
+        bridges = groups.size();
+        bridgeCells = new int[bridges + 1][];
+        bridgeCells[0] = new int[0];
+        bridgeX = new float[bridges + 1];
+        bridgeY = new float[bridges + 1];
+        for (int b = 1; b <= bridges; b++) {
+            int[] c = groups.get(b - 1);
+            bridgeCells[b] = c;
+            float sx = 0, sy = 0;
+            for (int i : c) {
+                sx += (i % W + 0.5f) * CELL;
+                sy += (i / W + 0.5f) * CELL;
+            }
+            bridgeX[b] = sx / c.length;
+            bridgeY[b] = sy / c.length;
+        }
+    }
+
+    // ------------------------------------------------------------------ buildings
+
+    /** Levels a building of this kind has when the map doesn't say. */
+    static int defaultLevels(int kind) {
+        switch (kind) {
+            case ZcmMap.K_APARTMENTS: return 4;
+            case ZcmMap.K_OFFICE: return 4;
+            case ZcmMap.K_HOSPITAL: return 4;
+            case ZcmMap.K_HOUSE: case ZcmMap.K_FARM: return 2;
+            case ZcmMap.K_COMMERCIAL: case ZcmMap.K_SCHOOL: case ZcmMap.K_TOWNHALL: case ZcmMap.K_POLICE: return 3;
+            default: return 1;
+        }
+    }
+
+    /** The building index at a point (or -1). */
+    public int buildingAt(float x, float y) {
+        if (x < 0 || y < 0 || x >= W * CELL || y >= H * CELL) return -1;
+        return bldAt[cellAt(x, y)] - 1;
+    }
+
+    private void buildingInfo() {
+        bN = buildings.size();
+        bldAt = new int[W * H];
+        bArea = new float[bN];
+        bHeight = new float[bN];
+        bCx = new float[bN];
+        bCy = new float[bN];
+        bPop = new float[bN];
+        bKind = new int[bN];
+        bLevels = new int[bN];
+        bClass = new int[bN];
+        bDoor = new int[bN];
+        bCellN = new int[bN];
+        float[] xs = new float[64];
+        for (int b = 0; b < bN; b++) {
+            Shape sh = buildings.get(b);
+            float[] p = sh.xy;
+            int n = p.length / 2;
+            double a = 0;
+            for (int k = 0; k < n; k++) {
+                int k2 = (k + 1) % n;
+                a += (double) p[k * 2] * p[k2 * 2 + 1] - (double) p[k2 * 2] * p[k * 2 + 1];
+            }
+            bArea[b] = (float) Math.abs(a / 2);
+            bKind[b] = sh.kind;
+            bLevels[b] = sh.levels > 0 ? sh.levels : defaultLevels(sh.kind);
+            bHeight[b] = Rules.height(bLevels[b]);
+            // its cells, by scanline
+            int cy0 = Math.max(0, (int) (sh.y0 / CELL)), cy1 = Math.min(H - 1, (int) (sh.y1 / CELL));
+            float sx = 0, sy = 0;
+            for (int cy = cy0; cy <= cy1; cy++) {
+                float ym = (cy + 0.5f) * CELL;
+                int m = 0;
+                for (int k = 0; k < n; k++) {
+                    int k2 = (k + 1) % n;
+                    float ax = p[k * 2], ay = p[k * 2 + 1], bx = p[k2 * 2], by = p[k2 * 2 + 1];
+                    if ((ay <= ym && by > ym) || (by <= ym && ay > ym)) {
+                        if (m == xs.length) xs = Arrays.copyOf(xs, m * 2);
+                        xs[m++] = ax + (ym - ay) / (by - ay) * (bx - ax);
+                    }
+                }
+                Arrays.sort(xs, 0, m);
+                for (int k = 0; k + 1 < m; k += 2) {
+                    int x0 = Math.max(0, (int) Math.ceil(xs[k] / CELL - 0.5f)), x1 = Math.min(W - 1, (int) Math.floor(xs[k + 1] / CELL - 0.5f));
+                    for (int cx = x0; cx <= x1; cx++) {
+                        int i = cy * W + cx;
+                        if (cell[i] != BUILDING || bldAt[i] != 0) continue;
+                        bldAt[i] = b + 1;
+                        bCellN[b]++;
+                        sx += (cx + 0.5f) * CELL;
+                        sy += (cy + 0.5f) * CELL;
+                    }
+                }
+            }
+            if (bCellN[b] > 0) {
+                bCx[b] = sx / bCellN[b];
+                bCy[b] = sy / bCellN[b];
+            } else {
+                bCx[b] = (sh.x0 + sh.x1) / 2;
+                bCy[b] = (sh.y0 + sh.y1) / 2;
+            }
+            bDoor[b] = bCellN[b] > 0 ? door(bCx[b], bCy[b]) : -1;
+            float area = Math.max(20, bArea[b]);
+            switch (sh.kind) {
+                case ZcmMap.K_HOUSE:
+                case ZcmMap.K_APARTMENTS:
+                    bPop[b] = area * bLevels[b];
+                    break;
+                case ZcmMap.K_FARM:
+                case ZcmMap.K_INDUSTRIAL:
+                case ZcmMap.K_WAREHOUSE:
+                case ZcmMap.K_POWER:
+                case ZcmMap.K_FUEL:
+                    bPop[b] = area * 0.15f;
+                    break;
+                default:
+                    bPop[b] = area * bLevels[b] * 0.5f;
+            }
+            if (bDoor[b] < 0) bPop[b] = 0;
+        }
+        classes();
+    }
+
+    /** A number from a building's place (the same every time), for picks that should look random. */
+    private int bhash(int b) {
+        int h = Float.floatToIntBits(bCx[b]) * 0x9E3779B1 ^ Float.floatToIntBits(bCy[b]) * 0x85EBCA77 ^ b * 0xC2B2AE3D;
+        h ^= h >>> 15;
+        h *= 0x2C1B3C6D;
+        h ^= h >>> 12;
+        return h & 0x7FFFFFFF;
+    }
+
+    /**
+     * Gives some buildings a class, from what they are and how big: the biggest of each kind first, a few of each, so
+     * they stay special. A town with no tagged buildings of a kind gets a fallback from similar ones (made-up towns).
+     */
+    private void classes() {
+        boolean[] usable = new boolean[bN];
+        for (int b = 0; b < bN; b++) usable[b] = bCellN[b] >= 2 && bDoor[b] >= 0;
+        pick(Rules.CL_PRECINCT, 3, usable, new int[]{ZcmMap.K_POLICE}, 0);
+        pick(Rules.CL_CIVIC, 2, usable, new int[]{ZcmMap.K_TOWNHALL}, 0);
+        pick(Rules.CL_SPEAKER, 2, usable, new int[]{ZcmMap.K_SCHOOL, ZcmMap.K_CHURCH}, 0);
+        pick(Rules.CL_ARMORY, 2, usable, new int[]{ZcmMap.K_MILITARY, ZcmMap.K_PRISON, ZcmMap.K_FIRE}, 0);
+        pick(Rules.CL_AIRLIFT, 2, usable, new int[]{ZcmMap.K_STATION, ZcmMap.K_HOSPITAL}, 1500);
+        pick(Rules.CL_CLINIC, 2, usable, new int[]{ZcmMap.K_HOSPITAL}, 0);
+        pick(Rules.CL_FUEL, 3, usable, new int[]{ZcmMap.K_FUEL}, 0);
+        pick(Rules.CL_RELAY, 3, usable, new int[]{ZcmMap.K_POWER}, 0);
+        pick(Rules.CL_MARKET, 4, usable, new int[]{ZcmMap.K_RETAIL, ZcmMap.K_COMMERCIAL}, 600);
+        pick(Rules.CL_WORKSHOP, 3, usable, new int[]{ZcmMap.K_INDUSTRIAL}, 300);
+        pick(Rules.CL_DEPOT, 3, usable, new int[]{ZcmMap.K_WAREHOUSE}, 300);
+        pick(Rules.CL_COMMAND, 2, usable, new int[]{ZcmMap.K_OFFICE}, 800);
+        // relay masts also on the tallest buildings
+        int relays = count(Rules.CL_RELAY);
+        while (relays < 2) {
+            int best = -1;
+            for (int b = 0; b < bN; b++)
+                if (usable[b] && bClass[b] == 0 && bLevels[b] >= 6 && (best < 0 || bHeight[b] > bHeight[best])) best = b;
+            if (best < 0) break;
+            bClass[best] = Rules.CL_RELAY;
+            relays++;
+        }
+        // fallbacks so every town has the main classes
+        int[] any = {ZcmMap.K_COMMERCIAL, ZcmMap.K_RETAIL, ZcmMap.K_OFFICE, ZcmMap.K_APARTMENTS, ZcmMap.K_SCHOOL,
+                ZcmMap.K_CHURCH, ZcmMap.K_TOWNHALL, ZcmMap.K_OTHER, ZcmMap.K_INDUSTRIAL, ZcmMap.K_WAREHOUSE};
+        if (count(Rules.CL_PRECINCT) == 0) pick(Rules.CL_PRECINCT, 1, usable, any, 200);
+        if (count(Rules.CL_SPEAKER) + count(Rules.CL_CIVIC) == 0) pick(Rules.CL_SPEAKER, 1, usable, any, 300);
+        if (count(Rules.CL_MARKET) == 0) pick(Rules.CL_MARKET, 1, usable, any, 300);
+        int[] works = {ZcmMap.K_INDUSTRIAL, ZcmMap.K_WAREHOUSE, ZcmMap.K_OTHER, ZcmMap.K_COMMERCIAL};
+        if (count(Rules.CL_DEPOT) == 0) pick(Rules.CL_DEPOT, 1, usable, works, 200);
+        if (count(Rules.CL_WORKSHOP) == 0) pick(Rules.CL_WORKSHOP, 1, usable, works, 200);
+        if (count(Rules.CL_RELAY) == 0) {
+            int best = -1;
+            for (int b = 0; b < bN; b++)
+                if (usable[b] && bClass[b] == 0 && (best < 0 || bHeight[b] > bHeight[best]
+                        || (bHeight[b] == bHeight[best] && bArea[b] > bArea[best]))) best = b;
+            if (best >= 0) bClass[best] = Rules.CL_RELAY;
+        }
+        if (count(Rules.CL_AIRLIFT) == 0)
+            pick(Rules.CL_AIRLIFT, 1, usable, new int[]{ZcmMap.K_STATION, ZcmMap.K_HOSPITAL, ZcmMap.K_SCHOOL, ZcmMap.K_OTHER, ZcmMap.K_COMMERCIAL}, 600);
+        // a few houses are surplus (cheap posts)
+        for (int b = 0; b < bN; b++)
+            if (usable[b] && bClass[b] == 0 && bKind[b] == ZcmMap.K_HOUSE && bhash(b) % 40 == 7) bClass[b] = Rules.CL_SURPLUS;
+    }
+
+    private int count(int cls) {
+        int n = 0;
+        for (int b = 0; b < bN; b++) if (bClass[b] == cls) n++;
+        return n;
+    }
+
+    /** Gives cls to up to max unclassed buildings of these kinds (at least minArea m²), the biggest first. */
+    private void pick(int cls, int max, boolean[] usable, int[] kinds, float minArea) {
+        for (int k = 0; k < max; k++) {
+            int best = -1;
+            for (int b = 0; b < bN; b++) {
+                if (!usable[b] || bClass[b] != 0 || bArea[b] < minArea) continue;
+                boolean ok = false;
+                for (int kd : kinds) if (bKind[b] == kd) ok = true;
+                if (!ok) continue;
+                if (best < 0 || bArea[b] > bArea[best] || (bArea[b] == bArea[best] && bhash(b) > bhash(best))) best = b;
+            }
+            if (best < 0) return;
+            bClass[best] = cls;
+        }
     }
 }

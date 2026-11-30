@@ -75,8 +75,8 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
   be set while paused (a tactical pause) [R].
 * The town is the 2.x **4 m cell grid** (`Town`): road, path, ground, park, building (solid), water (solid), plus
   **bridge** cells (a road or path over water) grouped into **bridges** [R].
-* Barricades are drawn on an **8 m plot grid** (2 × 2 cells), priced **$1 a plot** [R] (the reference's cell size is
-  unknown [O]).
+* Barricades are drawn on an **8 m plot grid** (2 × 2 cells), priced **$1 a 4 m cell of wall, so $2 a plot** [R "$1 a
+  cell"; the reference's cell size is unknown, our grid's cell is 4 m [O]].
 
 ## 4. Money and skill points
 
@@ -91,7 +91,7 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
 ## 5. Havens (safe zones), barricades and gates
 
 * A **haven** is a closed outline drawn with a finger (a lasso), snapped to the plot grid. The plots it crosses are
-  its **barricades**; the plots inside are its **interior** [R]. At most **2 havens** (5 with the Extra havens edge)
+  its **barricades** ($2 a plot); the plots inside are its **interior** [R]. At most **2 havens** (5 with the Extra havens edge)
   [D]; each haven after the first costs **$100** more [R?].
 * **Gates**: tap a barricade plot to make it a gate ($15) [R?]. Civilians and officers pass gates; zombies don't. A
   haven **with no gate is closed**: nobody outside can get in [R]. The game warns when a haven has no gate [R tutorial].
@@ -106,7 +106,7 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
   inner one's gates [R].
 * **Starting protection**: civilians whose home is inside a haven start inside it [R]. The top bar shows the
   protected population (%) and the coverage [R]. If under 4% start protected, READY warns [R].
-* **Barriers**: a straight wall line (two taps), $1 a plot, same HP and levels, no gates [R].
+* **Barriers**: a straight wall line (a drag), $2 a plot, same HP and levels, no gates [R].
 * **Resupply**: a unit on a building at least half inside an intact haven has **unlimited reloads**; autoguns never
   reload anywhere [R]. A unit outside costs **20% more**, has **3 reloads** and fires its first shot **12 s** after
   Ready [R price, R? delay; 3 reloads [O]].
@@ -165,7 +165,7 @@ overlay shows which ones would). Colors are ours: civic blue-violet, economy amb
 | Depot (support) | warehouse | guns within 250 m reload twice as fast [R faster] |
 | Command (support) | large office | planning units within 250 m fire 25% faster [R] |
 | Clinic (support) | hospital, clinic | officers within 250 m survive their first bite [R] |
-| Fuel store (hazard) | fuel | blows up when an explosion reaches it: 55 m + 4 m per 10 m² of footprint, at most 200 m, 300 dmg to everything [R? formula scaled] |
+| Fuel store (hazard) | fuel | blows up when an explosion reaches it: 55 m + 1.3·√A, at most 200 m, 300 dmg to everything [R? formula scaled] |
 
 At most a few of each class per town (the biggest qualifying buildings first) so they stay special [O].
 

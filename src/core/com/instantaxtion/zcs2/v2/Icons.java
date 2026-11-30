@@ -12,7 +12,15 @@ public final class Icons {
     public static final int POLICE = 0, ARMY = 1, ROADBLOCK = 2, ZONE = 3, CHECKPOINT = 4, SNIPER = 5, FENCE = 6, DEPOT = 7,
             PZ = 8, UNDO = 9, ALARM = 10, PAUSE = 11, PLAY = 12, FAST = 13, HEAT = 14, SOUND = 15, MUTE = 16, HAPTIC = 17,
             TEXT = 18, EYE = 19, HELP = 20, GEAR = 21, TRUCK = 22, BUS = 23, CHART = 24, TROPHY = 25, MAP = 26, FPS = 27,
-            REPLAY = 28, COUNT = 29;
+            REPLAY = 28, GATE = 29, HAVEN = 30, LEVEL = 31, AUTOGUN = 32, MORTAR = 33, LONGGUN = 34, ROCKETS = 35,
+            CALTROPS = 36, MINE = 37, OIL = 38, CHARGE = 39, LANE = 40, RALLY = 41, REMOVE = 42, LOADOUT = 43, HEIGHT = 44,
+            CLASSES = 45, DROP = 46, MUSTER = 47, SORTIE = 48, BOMB = 49, PINPOINT = 50, DEMOLISH = 51, CHOPPER = 52,
+            GUNSHIP = 53, DETONATE = 54, STANCE = 55, CLASS_GLYPH = 56, MENU = 57, GLOBE = 58, COUNT = 59;
+
+    /** The icons for units (Rules unit kinds), hazards and abilities. */
+    public static final int[] UNIT = {ARMY, SNIPER, AUTOGUN, MORTAR, LONGGUN, ROCKETS};
+    public static final int[] HAZARD = {CALTROPS, MINE, OIL, CHARGE};
+    public static final int[] ABILITY = {DROP, MUSTER, SORTIE, BOMB, PINPOINT, HEAT, DEMOLISH, CHOPPER, BUS, GUNSHIP};
 
     /** The icon for a Plan kind (the tools). */
     public static int forKind(int kind) {
@@ -292,6 +300,244 @@ public final class Icons {
                 set(P, 1, cx + 9.5f * u, cy - 0.5f * u);
                 set(P, 2, cx + 3 * u, cy - 3 * u);
                 poly(g, 3);
+                break;
+            }
+            case GATE: { // two posts and an open gap
+                g.fillRoundRect(cx - 10 * u, cy - 8 * u, 4 * u, 17 * u, 1.5f * u);
+                g.fillRoundRect(cx + 6 * u, cy - 8 * u, 4 * u, 17 * u, 1.5f * u);
+                g.line(cx - 6 * u, cy - 6 * u, cx - 1 * u, cy - 3 * u, lw);
+                g.line(cx + 6 * u, cy - 6 * u, cx + 1 * u, cy - 3 * u, lw);
+                break;
+            }
+            case HAVEN: { // a walled ring with a gap and a figure inside
+                arc(g, cx, cy, 9 * u, 115, 425, lw * 1.4f);
+                g.fillCircle(cx, cy - 2.5f * u, 2.6f * u);
+                g.fillRoundRect(cx - 3 * u, cy + 1 * u, 6 * u, 6 * u, 2 * u);
+                break;
+            }
+            case LEVEL: { // an arrow up over a bar
+                set(P, 0, cx, cy - 10 * u);
+                set(P, 1, cx + 7 * u, cy - 2 * u);
+                set(P, 2, cx + 2.5f * u, cy - 2 * u);
+                set(P, 3, cx + 2.5f * u, cy + 4 * u);
+                set(P, 4, cx - 2.5f * u, cy + 4 * u);
+                set(P, 5, cx - 2.5f * u, cy - 2 * u);
+                set(P, 6, cx - 7 * u, cy - 2 * u);
+                poly(g, 7);
+                g.fillRoundRect(cx - 8 * u, cy + 6.5f * u, 16 * u, 3 * u, 1.5f * u);
+                break;
+            }
+            case AUTOGUN: { // a turret: a dome and twin barrels
+                g.fillCircle(cx - 2 * u, cy + 2 * u, 7 * u);
+                g.fillRoundRect(cx - 10 * u, cy + 6 * u, 16 * u, 3.5f * u, 1.5f * u);
+                g.line(cx + 2 * u, cy - 1 * u, cx + 10 * u, cy - 7 * u, lw * 1.1f);
+                g.line(cx + 3.5f * u, cy + 1.5f * u, cx + 11 * u, cy - 3.5f * u, lw * 1.1f);
+                break;
+            }
+            case MORTAR: { // a short tube on a base plate, a shell above
+                g.line(cx - 4 * u, cy + 6 * u, cx + 3 * u, cy - 4 * u, lw * 2.4f);
+                g.fillRoundRect(cx - 10 * u, cy + 6 * u, 14 * u, 3.5f * u, 1.5f * u);
+                g.line(cx - 1 * u, cy + 6 * u, cx + 5 * u, cy + 9 * u, lw);
+                g.fillCircle(cx + 7 * u, cy - 8 * u, 2.6f * u);
+                break;
+            }
+            case LONGGUN: { // a long barrel on wheels
+                g.line(cx - 9 * u, cy + 3 * u, cx + 11 * u, cy - 8 * u, lw * 1.8f);
+                g.fillCircle(cx - 5 * u, cy + 6 * u, 4 * u);
+                g.fillCircle(cx + 4 * u, cy + 6 * u, 4 * u);
+                g.color(cut(color));
+                g.fillCircle(cx - 5 * u, cy + 6 * u, 1.5f * u);
+                g.fillCircle(cx + 4 * u, cy + 6 * u, 1.5f * u);
+                break;
+            }
+            case ROCKETS: { // three rockets on a rack
+                for (int k = -1; k <= 1; k++) {
+                    float ox = k * 6 * u;
+                    g.fillRoundRect(cx + ox - 1.8f * u, cy - 6 * u, 3.6f * u, 12 * u, 1.8f * u);
+                    set(P, 0, cx + ox, cy - 10.5f * u);
+                    set(P, 1, cx + ox + 2 * u, cy - 6 * u);
+                    set(P, 2, cx + ox - 2 * u, cy - 6 * u);
+                    poly(g, 3);
+                }
+                g.fillRoundRect(cx - 10 * u, cy + 7 * u, 20 * u, 3 * u, 1.5f * u);
+                break;
+            }
+            case CALTROPS: { // spikes in a row
+                for (int k = 0; k < 4; k++) {
+                    float ox = cx - 9 * u + k * 6 * u;
+                    set(P, 0, ox, cy + 6 * u);
+                    set(P, 1, ox + 3 * u, cy - 6 * u);
+                    set(P, 2, ox + 6 * u, cy + 6 * u);
+                    poly(g, 3);
+                }
+                break;
+            }
+            case MINE: { // a disc with a pin
+                g.fillCircle(cx, cy + 3 * u, 8 * u);
+                g.fillRect(cx - 1.2f * u, cy - 9 * u, 2.4f * u, 7 * u);
+                g.color(cut(color));
+                g.fillCircle(cx, cy + 3 * u, 3 * u);
+                break;
+            }
+            case OIL: { // a drop
+                set(P, 0, cx, cy - 10 * u);
+                set(P, 1, cx + 6 * u, cy - 1 * u);
+                set(P, 2, cx + 7 * u, cy + 3 * u);
+                set(P, 3, cx + 5 * u, cy + 8 * u);
+                set(P, 4, cx, cy + 10 * u);
+                set(P, 5, cx - 5 * u, cy + 8 * u);
+                set(P, 6, cx - 7 * u, cy + 3 * u);
+                set(P, 7, cx - 6 * u, cy - 1 * u);
+                poly(g, 8);
+                break;
+            }
+            case CHARGE: { // a block with a fuse wire
+                g.fillRoundRect(cx - 9 * u, cy - 3 * u, 14 * u, 11 * u, 2 * u);
+                g.line(cx + 5 * u, cy - 1 * u, cx + 9 * u, cy - 8 * u, lw);
+                g.fillCircle(cx + 9.5f * u, cy - 9 * u, 2 * u);
+                break;
+            }
+            case LANE: { // a wide arrow
+                set(P, 0, cx - 10 * u, cy - 4 * u);
+                set(P, 1, cx + 2 * u, cy - 4 * u);
+                set(P, 2, cx + 2 * u, cy - 9 * u);
+                set(P, 3, cx + 11 * u, cy);
+                set(P, 4, cx + 2 * u, cy + 9 * u);
+                set(P, 5, cx + 2 * u, cy + 4 * u);
+                set(P, 6, cx - 10 * u, cy + 4 * u);
+                poly(g, 7);
+                break;
+            }
+            case RALLY: { // rings drawing in to a dot
+                g.strokeCircle(cx, cy, 9.5f * u, lw);
+                g.strokeCircle(cx, cy, 5.5f * u, lw);
+                g.fillCircle(cx, cy, 2.2f * u);
+                break;
+            }
+            case REMOVE: { // a cross
+                g.line(cx - 7 * u, cy - 7 * u, cx + 7 * u, cy + 7 * u, lw * 1.4f);
+                g.line(cx + 7 * u, cy - 7 * u, cx - 7 * u, cy + 7 * u, lw * 1.4f);
+                break;
+            }
+            case LOADOUT: { // a star in a ring (skill points)
+                g.strokeCircle(cx, cy, 10 * u, lw);
+                starAt(g, cx, cy, 6.5f * u);
+                break;
+            }
+            case HEIGHT: { // bars rising
+                g.fillRect(cx - 9 * u, cy + 2 * u, 5 * u, 8 * u);
+                g.fillRect(cx - 2.5f * u, cy - 4 * u, 5 * u, 14 * u);
+                g.fillRect(cx + 4 * u, cy - 10 * u, 5 * u, 20 * u);
+                break;
+            }
+            case CLASSES: { // three tiles in three shades
+                g.fillRoundRect(cx - 10 * u, cy - 10 * u, 9 * u, 9 * u, 2 * u);
+                g.fillRoundRect(cx + 1 * u, cy - 10 * u, 9 * u, 9 * u, 2 * u);
+                g.fillRoundRect(cx - 10 * u, cy + 1 * u, 9 * u, 9 * u, 2 * u);
+                g.strokeRoundRect(cx + 1.5f * u, cy + 1.5f * u, 8 * u, 8 * u, 2 * u, lw * 0.8f);
+                break;
+            }
+            case DROP: { // a canopy and lines
+                arc(g, cx, cy - 2 * u, 9 * u, 180, 360, lw * 1.6f);
+                g.line(cx - 9 * u, cy - 2 * u, cx, cy + 7 * u, lw * 0.8f);
+                g.line(cx + 9 * u, cy - 2 * u, cx, cy + 7 * u, lw * 0.8f);
+                g.fillCircle(cx, cy + 8 * u, 2.4f * u);
+                break;
+            }
+            case MUSTER: { // three figures
+                for (int k = -1; k <= 1; k++) {
+                    float ox = k * 7 * u, oy = k == 0 ? -2 * u : 0;
+                    g.fillCircle(cx + ox, cy - 4 * u + oy, 2.6f * u);
+                    g.fillRoundRect(cx + ox - 3 * u, cy - 0.5f * u + oy, 6 * u, 8 * u, 2 * u);
+                }
+                break;
+            }
+            case SORTIE: { // a figure running out of a door
+                g.strokeRect(cx - 10 * u, cy - 9 * u, 8 * u, 18 * u, lw);
+                g.fillCircle(cx + 4 * u, cy - 5 * u, 2.6f * u);
+                g.line(cx + 4 * u, cy - 2 * u, cx + 2 * u, cy + 4 * u, lw * 1.2f);
+                g.line(cx + 2 * u, cy + 4 * u, cx + 7 * u, cy + 9 * u, lw * 1.2f);
+                g.line(cx + 2 * u, cy + 4 * u, cx - 1 * u, cy + 9 * u, lw * 1.2f);
+                g.line(cx + 3 * u, cy, cx + 9 * u, cy - 2 * u, lw);
+                break;
+            }
+            case BOMB: { // a falling bomb with fins
+                g.fillRoundRect(cx - 4 * u, cy - 6 * u, 8 * u, 14 * u, 4 * u);
+                set(P, 0, cx - 5 * u, cy - 11 * u);
+                set(P, 1, cx + 5 * u, cy - 11 * u);
+                set(P, 2, cx, cy - 5 * u);
+                poly(g, 3);
+                break;
+            }
+            case PINPOINT: { // a crosshair with a dot
+                g.strokeCircle(cx, cy, 8 * u, lw);
+                g.line(cx, cy - 11 * u, cx, cy - 4 * u, lw);
+                g.line(cx, cy + 4 * u, cx, cy + 11 * u, lw);
+                g.line(cx - 11 * u, cy, cx - 4 * u, cy, lw);
+                g.line(cx + 4 * u, cy, cx + 11 * u, cy, lw);
+                g.fillCircle(cx, cy, 2.2f * u);
+                break;
+            }
+            case DEMOLISH: { // a falling block, cracked
+                g.fillRect(cx - 7 * u, cy - 9 * u, 14 * u, 15 * u);
+                g.color(cut(color));
+                g.line(cx - 1 * u, cy - 9 * u, cx + 2 * u, cy - 2 * u, lw);
+                g.line(cx + 2 * u, cy - 2 * u, cx - 2 * u, cy + 6 * u, lw);
+                g.color(color);
+                g.fillRect(cx - 10 * u, cy + 8 * u, 20 * u, 2.5f * u);
+                break;
+            }
+            case CHOPPER: { // rotor and body
+                g.line(cx - 11 * u, cy - 7 * u, cx + 11 * u, cy - 7 * u, lw);
+                g.line(cx, cy - 7 * u, cx, cy - 4 * u, lw);
+                g.fillRoundRect(cx - 7 * u, cy - 4 * u, 12 * u, 8 * u, 4 * u);
+                g.line(cx + 4 * u, cy, cx + 11 * u, cy - 2 * u, lw * 1.2f);
+                g.line(cx - 4 * u, cy + 7 * u, cx + 3 * u, cy + 7 * u, lw);
+                break;
+            }
+            case GUNSHIP: { // a plane from above
+                g.fillRoundRect(cx - 2.5f * u, cy - 11 * u, 5 * u, 22 * u, 2.5f * u);
+                set(P, 0, cx - 11 * u, cy + 1 * u);
+                set(P, 1, cx + 11 * u, cy + 1 * u);
+                set(P, 2, cx + 11 * u, cy - 2 * u);
+                set(P, 3, cx - 11 * u, cy - 2 * u);
+                poly(g, 4);
+                g.fillRect(cx - 5 * u, cy + 7 * u, 10 * u, 2.5f * u);
+                break;
+            }
+            case DETONATE: { // a plunger
+                g.fillRoundRect(cx - 8 * u, cy, 16 * u, 9 * u, 2 * u);
+                g.line(cx, cy, cx, cy - 7 * u, lw * 1.3f);
+                g.fillRoundRect(cx - 6 * u, cy - 10 * u, 12 * u, 3.5f * u, 1.5f * u);
+                break;
+            }
+            case STANCE: { // a flag
+                g.line(cx - 6 * u, cy - 10 * u, cx - 6 * u, cy + 10 * u, lw * 1.2f);
+                set(P, 0, cx - 6 * u, cy - 10 * u);
+                set(P, 1, cx + 9 * u, cy - 6 * u);
+                set(P, 2, cx - 6 * u, cy - 1 * u);
+                poly(g, 3);
+                break;
+            }
+            case CLASS_GLYPH: { // a small diamond (a class building)
+                set(P, 0, cx, cy - 9 * u);
+                set(P, 1, cx + 9 * u, cy);
+                set(P, 2, cx, cy + 9 * u);
+                set(P, 3, cx - 9 * u, cy);
+                poly(g, 4);
+                break;
+            }
+            case MENU: { // three lines
+                g.line(cx - 8 * u, cy - 6 * u, cx + 8 * u, cy - 6 * u, lw * 1.2f);
+                g.line(cx - 8 * u, cy, cx + 8 * u, cy, lw * 1.2f);
+                g.line(cx - 8 * u, cy + 6 * u, cx + 8 * u, cy + 6 * u, lw * 1.2f);
+                break;
+            }
+            case GLOBE: { // a globe: a circle with a meridian and the equator
+                g.strokeCircle(cx, cy, 10 * u, lw);
+                g.line(cx - 10 * u, cy, cx + 10 * u, cy, lw * 0.8f);
+                arc(g, cx, cy, 10 * u, -90, 90, lw * 0.8f);
+                g.line(cx, cy - 10 * u, cx, cy + 10 * u, lw * 0.8f);
                 break;
             }
             default:

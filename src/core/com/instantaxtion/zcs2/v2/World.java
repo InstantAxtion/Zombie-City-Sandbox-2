@@ -22,15 +22,15 @@ final class World {
         float lat, lon;
         /** A real town's map id, or 0; a made-up town's seed. */
         long mapId, seed;
-        final List<Integer> missions = new ArrayList<Integer>();
+        /** The campaign played here, or -1 (a town for free play). */
+        int campaign = -1;
         boolean located = true;
     }
 
-    /** The made-up mission towns: where they stand (made-up places, in states that suit their names). */
-    private static final String[] MADE_UP = {"Cypress Junction", "Cedar Point", "Birch Landing", "Spruce Rapids", "Oak Lake"};
-    private static final float[][] MADE_UP_AT = {{32.6f, -83.6f}, {31.6f, -97.4f}, {46.6f, -94.2f}, {47.5f, -110.5f}, {44.1f, -122.6f}};
-    private static final String[] MADE_UP_STATE = {"Georgia, USA", "Texas, USA", "Minnesota, USA", "Montana, USA", "Oregon, USA"};
-
+    /** Free play's pick-any-place mode: a tap anywhere drops a marker there. */
+    boolean pickMode;
+    float pickLat, pickLon;
+    boolean picked;
 
     private static short[][] land;
 
@@ -75,49 +75,55 @@ final class World {
         return land == null ? 0 : land.length;
     }
 
-    /** The pins: every bundled or imported map, and the made-up towns of the missions. */
+    /** The pins: every campaign's town, and (in pick mode) every map on this phone for free play. */
     private void build() {
-        List<Missions.Mission> all = Missions.all();
+        List<Campaign> all = Campaign.all();
+        for (int k = 0; k < all.size(); k++) {
+            Campaign c = all.get(k);
+            Pin p = new Pin();
+            p.name = c.town;
+            p.region = c.region;
+            p.campaign = k;
+            Maps.Entry e = c.map();
+            if (c.mapName != null && e == null) continue;
+            if (e != null) {
+                p.mapId = e.id;
+                p.lat = (float) e.lat;
+                p.lon = (float) e.lon;
+                p.located = e.lat != 0 || e.lon != 0;
+            } else {
+                p.seed = c.genSeed;
+                // made-up towns stand at made-up places in the states their campaigns name
+                p.lat = c.region.startsWith("Kansas") ? 38.6f : 44.6f;
+                p.lon = c.region.startsWith("Kansas") ? -98.4f : -122.4f;
+            }
+            pins.add(p);
+        }
+    }
+
+    /** In pick mode: the maps on this phone that no campaign uses (downloaded places). */
+    void addPlaces() {
         for (Maps.Entry e : Maps.list()) {
+            boolean used = false;
+            for (Pin q : pins) if (q.mapId == e.id) used = true;
+            if (used) continue;
             Pin p = new Pin();
             p.name = e.name;
             p.region = e.region;
             p.mapId = e.id;
-            p.located = e.lat != 0 || e.lon != 0;
             p.lat = (float) e.lat;
             p.lon = (float) e.lon;
-            for (int k = 0; k < all.size(); k++) {
-                Missions.Mission m = all.get(k);
-                if (m.mapName != null && e.name.startsWith(m.mapName)) p.missions.add(k);
-            }
+            p.located = e.lat != 0 || e.lon != 0;
             pins.add(p);
         }
-        for (int k = 0; k < all.size(); k++) {
-            Missions.Mission m = all.get(k);
-            if (m.mapName != null) continue;
-            Pin p = null;
-            for (Pin q : pins) if (q.mapId == 0 && q.name.equals(m.town)) p = q;
-            if (p == null) {
-                p = new Pin();
-                p.name = m.town;
-                p.seed = m.base.genSeed;
-                int i = -1;
-                for (int j = 0; j < MADE_UP.length; j++) if (MADE_UP[j].equals(m.town)) i = j;
-                if (i >= 0) {
-                    p.lat = MADE_UP_AT[i][0];
-                    p.lon = MADE_UP_AT[i][1];
-                    p.region = MADE_UP_STATE[i] + " (made up)";
-                } else {
-                    // somewhere in the middle of the US, by its name
-                    int h = m.town.hashCode();
-                    p.lat = 35 + (h & 7);
-                    p.lon = -100 + ((h >>> 3) & 15);
-                    p.region = "USA (made up)";
-                }
-                pins.add(p);
-            }
-            p.missions.add(k);
-        }
+    }
+
+    float lon(float sx) {
+        return (sx - vw / 2f) / (zoom * SQUEEZE) + cx;
+    }
+
+    float lat(float sy) {
+        return cy - (sy - (vh + padTop - padBottom) / 2f) / zoom;
     }
 
     // ------------------------------------------------------------------ the camera
@@ -224,28 +230,19 @@ final class World {
 
     // ------------------------------------------------------------------ drawing
 
-    /** How a pin stands: its stars and the most there are, whether anything there is open, and why not. */
+    /** How a pin stands: stages cleared, stages there are, whether it's open, and whether free play is. */
     static int[] standing(Pin p, Progress pr) {
-        int st = 0, open = 0;
-        for (int k : p.missions) {
-            st += pr.stars(Missions.all().get(k).id);
-            if (pr.missionUnlocked(k)) open++;
-        }
-        boolean quick = p.mapId == 0 || pr.townUnlocked(p.name);
-        return new int[]{st, p.missions.size() * 3, open, quick && (p.mapId != 0 || open > 0) ? 1 : 0};
+        if (p.campaign < 0) return new int[]{0, 0, 1, 1};
+        int done = pr.stagesInCampaign(p.campaign);
+        return new int[]{done, Rules.STAGES, pr.campaignOpen(p.campaign) ? 1 : 0, 1};
     }
 
-    /** Is anything at this pin open to play (a mission, or a quick game)? */
     static boolean open(Pin p, Progress pr) {
-        int[] s = standing(p, pr);
-        return s[2] > 0 || s[3] > 0;
+        return standing(p, pr)[2] > 0;
     }
 
-    /** What opens a locked pin. */
     static String requirement(Pin p) {
-        if (p.missions.isEmpty()) return "";
-        int k = p.missions.get(0);
-        return k == 0 ? "" : "Win " + Missions.all().get(k - 1).title + " to unlock";
+        return p.campaign < 0 ? "" : Progress.campaignRequirement(p.campaign);
     }
 
     void draw(Ui ui, Gfx g, Game game, float time, float dt) {
@@ -316,6 +313,18 @@ final class World {
                 if (pass == 0 ? i != sel : i == sel || open != (pass == 1)) continue;
                 drawLabel(ui, g, p, open, standing(p, pr));
             }
+        if (pickMode && picked) {
+            float x = sx(pickLon), y = sy(pickLat);
+            boolean no = Places.boxBlocked(pickLat, pickLon, Places.BOX_M);
+            int c = no ? 0xFF8A94A0 : Ui.ACCENT;
+            float ph = (time * 1.2f) % 1;
+            g.color(Ui.alpha(c, 0.7f * (1 - ph)));
+            g.strokeCircle(x, y, (5 + 22 * ph) * d, 2.5f * d);
+            g.color(0xFFFFFFFF);
+            g.fillCircle(x, y, 7 * d);
+            g.color(c);
+            g.fillCircle(x, y, 5 * d);
+        }
         g.color(0x99FFFFFF);
         g.text("Made with Natural Earth", 10 * d, ui.h - ui.bottom - (sel >= 0 ? 0 : 8 * d) - 6 * d, 10 * d, Gfx.ALIGN_LEFT, false);
         edgeChips(ui, g);
@@ -439,7 +448,7 @@ final class World {
         g.fillCircle(x, hy, r);
         if (!open) Ui.lock(g, x, hy, 4.5f * d, 0xFFE3E6EA);
         else if (st[1] > 0) {
-            ui.star(x, hy, 6.5f * d, true, c == Ui.STAR ? 0xFF1C2330 : 0xFFFFFFFF);
+            ui.text(Integer.toString(st[0]), x, hy + 4.5f * d, 12, c == Ui.STAR ? 0xFF1C2330 : 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
         } else Icons.draw(g, Icons.MAP, x, hy, r * 1.2f, 0xFFFFFFFF, d);
         ui.hit(x - 22 * d, hy - 20 * d, 44 * d, y - hy + 28 * d, Game.A_PIN, i);
         // labels keep off the markers
@@ -461,7 +470,7 @@ final class World {
         String label = p.name;
         float ts = 11.5f * d * ui.textScale;
         float w = g.textWidth(label, ts, true);
-        String sub = !open ? requirement(p) : st[1] > 0 ? st[0] + " of " + st[1] + " stars" : "quick game";
+        String sub = !open ? requirement(p) : st[1] > 0 ? st[0] + " of " + st[1] + " stages" : "free play";
         float ss = 10 * d * ui.textScale, sw = g.textWidth(sub, ss, false);
         float bw = Math.max(w, sw) + 12 * d, by = y + 5 * d, bh = ts + ss + 10 * d;
         for (int k = 0; k < placedN; k++) {

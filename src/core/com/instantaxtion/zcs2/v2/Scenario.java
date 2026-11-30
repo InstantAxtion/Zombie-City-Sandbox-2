@@ -3,224 +3,107 @@ package com.instantaxtion.zcs2.v2;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
- * Everything that sets up one game before the player plans it: the town and the part of it played, the people, the
- * budget, what may be placed, patient zero, the clock, the targets and what happens on the way (mission events). A
- * mission is a fixed Scenario; a quick game makes one from the player's choices.
+ * One battle's setup: the town and the square played, the stage, how many people, the difficulty, any rule changes
+ * (free play), what the player has unlocked, and the seed and attempt number the outbreak is drawn from. Saved with
+ * the game; with the plan and the battle's commands it is the whole game.
  */
 public final class Scenario {
-    /** The mission's id, or "quick". */
-    public String id = "quick";
-    public String title = "Quick game";
-    public String brief = "";
-    /** A real town: its map id. 0 means a generated town from genSeed. */
+    /** "c(campaign)s(stage)" for a campaign stage, "free" for free play. */
+    public String id = "free";
+    public String title = "", brief = "";
+    public int campaign = -1;
+    /** 1 to 5. */
+    public int stage = 1;
+    /** A real map (its id), or 0 for a made-up town from genSeed. */
     public long mapId;
-    public long genSeed = 1;
-    public int genSideM = 2560;
-    /** The center of the play area in the map's meters (-1: the main town), and its side. */
+    public long genSeed;
+    public int genSideM = 3200;
+    /** Where the square is centered, in the map's meters (below 0: the map's main place). */
     public float centerX = -1, centerY = -1;
-    public int areaM = 2400;
-    public int population = 2000;
-    public int budget = 5000;
+    public int areaM = 1000;
+    /** The civilians asked for (fewer if the town has few homes). */
+    public int people = 1000;
     public long seed = 1;
-    /** Patient zero: fixed by the mission (pzX, pzY), or the player's pick (or random if they leave it). */
-    public boolean pzFixed;
-    public float pzX = -1, pzY = -1;
-    public int pzCount = 1;
-    /** Patient zero is somewhere random, not shown while planning (a quick game's choice). */
-    public boolean pzHidden;
-    /** The mission clock, in seconds of game time. */
-    public int timeLimit = 1800;
-    /** The share of the population to save for 1, 2 and 3 stars. */
-    public float[] stars = {0.4f, 0.6f, 0.8f};
-    /** More breaches than this: one star at most. */
-    public int breachesAllowed = 5;
-    /** The star that also needs the outbreak contained (3 normally; 2 makes containment the goal; 0 never). */
-    public int containStars = 3;
-    /** Three stars also need no more breaches than this (-1: only breachesAllowed counts). */
-    public int breaches3 = -1;
-    /** Which Plan kinds may be placed. */
-    public boolean[] allowed = {true, true, true, true, true, true, true, true};
-    /**
-     * The force upgrades this game is played with (Progress.U_*, levels 0 to 3): set once when the game is set up and
-     * saved with it, so a saved game or a replay plays the same whatever the player buys later. The budget upgrade is
-     * already in budget.
-     */
-    public int[] upgrades = new int[Progress.UPGRADES];
+    /** Retries so far (moves the outbreak). */
+    public int attempt;
+    public int difficulty = Rules.NORMAL;
+    public boolean adaptive;
+    public int assist;
 
-    /** Something that happens at a set time in a mission. */
-    public static final class Event {
-        public static final int BUS = 1, BRIDGE = 2, EXIT_CLOSED = 3, FUNDS = 4, OUTBREAK = 5, REINFORCE = 6;
-        public int type;
-        /** Game seconds after the start. */
-        public int at;
-        public float x, y;
-        /**
-         * BUS: passengers, of whom m are infected. BRIDGE: the raised span's half width in meters; m its seconds up (0:
-         * for good). FUNDS: dollars. OUTBREAK: new zombies (and twice as many bitten). REINFORCE: the Plan kind (police,
-         * army) sent free to (x, y).
-         */
-        public int n, m;
-        /** The news when it happens, and the warning a minute before (empty: none). */
-        public String text = "", warn = "";
+    // ---- rule changes (free play): any change makes the game unranked
+    public float moneyMul = 1, growthMul = 1, speedMul = 1;
+    public int spBonus, capOverride, outbreakDelta;
+    public boolean edgeWaves;
+    public float quiet = Rules.QUIET, stragglers = Rules.STRAGGLERS;
 
-        public Event() {
-        }
+    // ---- unlocks this game was set up with
+    public final boolean[] units = new boolean[Rules.UNIT_KINDS];
+    public final boolean[] hazards = new boolean[Rules.HAZARD_KINDS];
+    public final boolean[] abilities = new boolean[Rules.ABILITIES];
+    public final boolean[] edges = new boolean[Rules.EDGES];
+    /** Lanes and rally points (always, but kept as flags for the tutorial). */
+    public boolean lanes = true;
+    /** The first stage's guided tour. */
+    public boolean tutorial;
 
-        public Event(int type, int at, float x, float y, int n, int m, String warn, String text) {
-            this.type = type;
-            this.at = at;
-            this.x = x;
-            this.y = y;
-            this.n = n;
-            this.m = m;
-            this.warn = warn;
-            this.text = text;
-        }
+    public Scenario() {
+        java.util.Arrays.fill(units, true);
+        java.util.Arrays.fill(hazards, true);
+        java.util.Arrays.fill(abilities, true);
+        java.util.Arrays.fill(edges, true);
     }
-
-    public final List<Event> events = new ArrayList<Event>();
 
     public boolean generated() {
         return mapId == 0;
     }
 
-    public void write(DataOutputStream o) throws IOException {
-        o.writeUTF(id);
-        o.writeUTF(title);
-        o.writeUTF(brief);
-        o.writeLong(mapId);
-        o.writeLong(genSeed);
-        o.writeInt(genSideM);
-        o.writeFloat(centerX);
-        o.writeFloat(centerY);
-        o.writeInt(areaM);
-        o.writeInt(population);
-        o.writeInt(budget);
-        o.writeLong(seed);
-        o.writeBoolean(pzFixed);
-        o.writeFloat(pzX);
-        o.writeFloat(pzY);
-        o.writeInt(pzCount);
-        o.writeInt(timeLimit);
-        for (int i = 0; i < 3; i++) o.writeFloat(stars[i]);
-        o.writeInt(breachesAllowed);
-        o.writeInt(containStars);
-        o.writeInt(breaches3);
-        o.writeInt(Plan.KINDS);
-        for (int i = 0; i < Plan.KINDS; i++) o.writeBoolean(allowed[i]);
-        o.writeBoolean(pzHidden);
-        o.writeInt(events.size());
-        for (Event e : events) {
-            o.writeInt(e.type);
-            o.writeInt(e.at);
-            o.writeFloat(e.x);
-            o.writeFloat(e.y);
-            o.writeInt(e.n);
-            o.writeInt(e.m);
-            o.writeUTF(e.warn);
-            o.writeUTF(e.text);
-        }
-        o.writeInt(Progress.UPGRADES);
-        for (int u = 0; u < Progress.UPGRADES; u++) o.writeByte(upgrades[u]);
+    public boolean free() {
+        return campaign < 0;
     }
 
-    public static Scenario read(DataInputStream in) throws IOException {
-        return read(in, SaveIO.VERSION);
+    /** Any rule changed from the standard game? */
+    public boolean ruleChanged() {
+        return moneyMul != 1 || growthMul != 1 || speedMul != 1 || spBonus != 0 || capOverride != 0 || outbreakDelta != 0
+                || edgeWaves || quiet != Rules.QUIET || stragglers != Rules.STRAGGLERS;
     }
 
-    /** Reads a scenario written by save format version (2: before upgrades, read as none). */
-    public static Scenario read(DataInputStream in, int version) throws IOException {
-        Scenario s = new Scenario();
-        s.id = in.readUTF();
-        s.title = in.readUTF();
-        s.brief = in.readUTF();
-        s.mapId = in.readLong();
-        s.genSeed = in.readLong();
-        s.genSideM = in.readInt();
-        s.centerX = in.readFloat();
-        s.centerY = in.readFloat();
-        s.areaM = in.readInt();
-        s.population = in.readInt();
-        s.budget = in.readInt();
-        s.seed = in.readLong();
-        s.pzFixed = in.readBoolean();
-        s.pzX = in.readFloat();
-        s.pzY = in.readFloat();
-        s.pzCount = in.readInt();
-        s.timeLimit = in.readInt();
-        for (int i = 0; i < 3; i++) s.stars[i] = in.readFloat();
-        s.breachesAllowed = in.readInt();
-        s.containStars = in.readInt();
-        s.breaches3 = in.readInt();
-        int kinds = in.readInt();
-        if (kinds < 0 || kinds > 64) throw new IOException("save is damaged");
-        for (int i = 0; i < kinds; i++) {
-            boolean a = in.readBoolean();
-            if (i < Plan.KINDS) s.allowed[i] = a;
-        }
-        s.pzHidden = in.readBoolean();
-        int ne = in.readInt();
-        if (ne < 0 || ne > 64) throw new IOException("save is damaged");
-        for (int k = 0; k < ne; k++) {
-            Event e = new Event();
-            e.type = in.readInt();
-            e.at = in.readInt();
-            e.x = in.readFloat();
-            e.y = in.readFloat();
-            e.n = in.readInt();
-            e.m = in.readInt();
-            e.warn = in.readUTF();
-            e.text = in.readUTF();
-            s.events.add(e);
-        }
-        if (version >= 3) {
-            int nu = in.readInt();
-            if (nu < 0 || nu > 64) throw new IOException("save is damaged");
-            for (int u = 0; u < nu; u++) {
-                int lv = in.readByte();
-                if (lv < 0 || lv > Progress.TIERS) throw new IOException("save is damaged");
-                if (u < Progress.UPGRADES) s.upgrades[u] = lv;
-            }
-        }
-        return s;
+    public boolean ranked() {
+        return !ruleChanged();
     }
 
-    /** A copy to play (missions hand out fresh copies, so a game never changes the list). */
-    public Scenario copy() {
-        Scenario s = new Scenario();
-        s.id = id;
-        s.title = title;
-        s.brief = brief;
-        s.mapId = mapId;
-        s.genSeed = genSeed;
-        s.genSideM = genSideM;
-        s.centerX = centerX;
-        s.centerY = centerY;
-        s.areaM = areaM;
-        s.population = population;
-        s.budget = budget;
-        s.seed = seed;
-        s.pzFixed = pzFixed;
-        s.pzX = pzX;
-        s.pzY = pzY;
-        s.pzCount = pzCount;
-        s.timeLimit = timeLimit;
-        s.stars = stars.clone();
-        s.breachesAllowed = breachesAllowed;
-        s.containStars = containStars;
-        s.breaches3 = breaches3;
-        s.allowed = allowed.clone();
-        s.pzHidden = pzHidden;
-        s.upgrades = upgrades.clone();
-        for (Event e : events) s.events.add(new Event(e.type, e.at, e.x, e.y, e.n, e.m, e.warn, e.text));
-        return s;
+    /** The stage's money for this many people on the map (with the rule change and the assist). */
+    public int money(int civilians) {
+        float m = Rules.money(civilians) * moneyMul * (1 + 0.1f * assist);
+        return Math.round(m);
     }
 
-    /** Makes the town this scenario is played on. */
+    public int skillPoints(int civilians) {
+        return Math.max(0, Rules.skillPoints(civilians, stage) + spBonus);
+    }
+
+    public float growth() {
+        return Rules.hpGrowth(difficulty) * growthMul * (1 - 0.1f * assist);
+    }
+
+    public float cap() {
+        return capOverride > 0 ? capOverride : Rules.hpCap(difficulty);
+    }
+
+    public float minimum() {
+        return Rules.minimum(stage);
+    }
+
+    public int outbreakPoints() {
+        return Math.max(1, Rules.outbreaks(stage, difficulty) + outbreakDelta);
+    }
+
+    /** The seed the outbreak is drawn from: the game's seed and the attempt. */
+    public long battleSeed() {
+        return seed * 0x9E3779B97F4A7C15L + attempt * 0xD1B54A32D192ED03L + 1;
+    }
+
     public Town buildTown() throws IOException {
         if (generated()) {
             ZcmMap m = TownGen.generate(genSeed, genSideM);
@@ -228,5 +111,118 @@ public final class Scenario {
         }
         ZcmMap m = Maps.load(mapId);
         return Town.build(m, true, centerX, centerY, areaM);
+    }
+
+    public String townName() {
+        if (generated()) return TownGen.nameFor(genSeed);
+        Maps.Entry e = Maps.find(mapId);
+        return e == null ? "A town" : e.name;
+    }
+
+    public Scenario copy() {
+        try {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            DataOutputStream o = new DataOutputStream(b);
+            write(o);
+            o.flush();
+            return read(new DataInputStream(new java.io.ByteArrayInputStream(b.toByteArray())));
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    static final int VERSION = 1;
+
+    public void write(DataOutputStream o) throws IOException {
+        o.writeInt(VERSION);
+        o.writeUTF(id);
+        o.writeUTF(title);
+        o.writeUTF(brief);
+        o.writeInt(campaign);
+        o.writeInt(stage);
+        o.writeLong(mapId);
+        o.writeLong(genSeed);
+        o.writeInt(genSideM);
+        o.writeFloat(centerX);
+        o.writeFloat(centerY);
+        o.writeInt(areaM);
+        o.writeInt(people);
+        o.writeLong(seed);
+        o.writeInt(attempt);
+        o.writeInt(difficulty);
+        o.writeBoolean(adaptive);
+        o.writeInt(assist);
+        o.writeFloat(moneyMul);
+        o.writeFloat(growthMul);
+        o.writeFloat(speedMul);
+        o.writeInt(spBonus);
+        o.writeInt(capOverride);
+        o.writeInt(outbreakDelta);
+        o.writeBoolean(edgeWaves);
+        o.writeFloat(quiet);
+        o.writeFloat(stragglers);
+        writeFlags(o, units);
+        writeFlags(o, hazards);
+        writeFlags(o, abilities);
+        writeFlags(o, edges);
+        o.writeBoolean(lanes);
+        o.writeBoolean(tutorial);
+    }
+
+    public static Scenario read(DataInputStream in) throws IOException {
+        int v = in.readInt();
+        if (v != VERSION) throw new IOException("This game is from another version.");
+        Scenario s = new Scenario();
+        s.id = in.readUTF();
+        s.title = in.readUTF();
+        s.brief = in.readUTF();
+        s.campaign = in.readInt();
+        s.stage = in.readInt();
+        s.mapId = in.readLong();
+        s.genSeed = in.readLong();
+        s.genSideM = in.readInt();
+        s.centerX = in.readFloat();
+        s.centerY = in.readFloat();
+        s.areaM = in.readInt();
+        s.people = in.readInt();
+        s.seed = in.readLong();
+        s.attempt = in.readInt();
+        s.difficulty = in.readInt();
+        s.adaptive = in.readBoolean();
+        s.assist = in.readInt();
+        s.moneyMul = in.readFloat();
+        s.growthMul = in.readFloat();
+        s.speedMul = in.readFloat();
+        s.spBonus = in.readInt();
+        s.capOverride = in.readInt();
+        s.outbreakDelta = in.readInt();
+        s.edgeWaves = in.readBoolean();
+        s.quiet = in.readFloat();
+        s.stragglers = in.readFloat();
+        readFlags(in, s.units);
+        readFlags(in, s.hazards);
+        readFlags(in, s.abilities);
+        readFlags(in, s.edges);
+        s.lanes = in.readBoolean();
+        s.tutorial = in.readBoolean();
+        if (s.stage < 1 || s.stage > Rules.STAGES || s.areaM < 64 || s.people < 0 || s.difficulty < 0 || s.difficulty > 2)
+            throw new IOException("The game is damaged.");
+        return s;
+    }
+
+    private static void writeFlags(DataOutputStream o, boolean[] f) throws IOException {
+        o.writeInt(f.length);
+        for (boolean b : f) o.writeBoolean(b);
+    }
+
+    private static void readFlags(DataInputStream in, boolean[] f) throws IOException {
+        int n = in.readInt();
+        if (n < 0 || n > 64) throw new IOException("The game is damaged.");
+        for (int k = 0; k < n; k++) {
+            boolean b = in.readBoolean();
+            if (k < f.length) f[k] = b;
+        }
     }
 }
