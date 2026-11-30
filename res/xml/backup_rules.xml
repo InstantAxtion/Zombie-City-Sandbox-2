@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android's backup of the app (Android 6-11, and the cloud backup where data_extraction_rules.xml isn't read): the
-  saves, the settings and the player's own scenarios and content.ini. Not the exported clips (big, and already in
-  Pictures if the player kept them), crash reports or half-written saves. Backups are limited to 25 MB an app.
+  game in progress and the settings, stars and best scores. Not crash reports or half-written saves.
 -->
 <full-backup-content>
-    <include domain="sharedpref" path="zcs2.xml" />
-    <include domain="file" path="autosave.sav" />
-    <include domain="file" path="slot1.sav" />
-    <include domain="file" path="slot2.sav" />
-    <include domain="file" path="slot3.sav" />
-    <include domain="file" path="custom_scenarios.ini" />
-    <include domain="file" path="content.ini" />
+    <include domain="sharedpref" path="zcs2v2.xml" />
+    <include domain="file" path="game.zcs" />
 </full-backup-content>

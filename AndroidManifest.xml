@@ -12,13 +12,8 @@
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="36" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Only needed on Android 6-9, to save screenshots and clips to the photo gallery (asked for when first used). -->
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
 
-    <!-- OpenGL ES 2.0 for the optional GPU renderer (every Android 5 phone has it). Touch, not a d-pad. -->
-    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+    <!-- Touch, not a d-pad. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <supports-screens
@@ -48,18 +43,12 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|fontScale|locale|layoutDirection|touchscreen|density"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="fullUser"
+            android:screenOrientation="userPortrait"
             android:windowSoftInputMode="adjustNothing|stateHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Exported clips and screenshots, handed read-only to the app they're shared with (grants per file). -->
-        <provider
-            android:name=".ClipProvider"
-            android:authorities="com.instantaxtion.zcs2.clips"
-            android:exported="false"
-            android:grantUriPermissions="true" />
     </application>
 </manifest>

@@ -20,7 +20,7 @@ cd "$(dirname "$0")"
 OUT="${OUT:-release/ZombieCitySandbox2.apk}"
 
 # ---------------------------------------------------------------- the version: Texts.VERSION is the one place
-VERSION_NAME="$(sed -n 's/^ *static final String VERSION = "\([0-9.]*\)";.*/\1/p' src/core/com/instantaxtion/zcs2/Texts.java)"
+VERSION_NAME="$(sed -n 's/^ *public static final String VERSION = "\([0-9.]*\)";.*/\1/p' src/core/com/instantaxtion/zcs2/v2/Texts.java)"
 [ -n "$VERSION_NAME" ] || { echo "Couldn't read Texts.VERSION" >&2; exit 1; }
 IFS=. read -r V_MAJ V_MIN V_PATCH <<< "$VERSION_NAME"
 V_MIN="${V_MIN:-0}"; V_PATCH="${V_PATCH:-0}"
