@@ -13,7 +13,7 @@ picked, in the corner of the map while planning and playing, and in Help, Credit
 
 `assets/maps/*.zcm` are produced works (ODbL section 4.5) derived from the OpenStreetMap database, fetched from the
 OSM API (`api.openstreetmap.org/api/0.6/map` and `relation/ID/full`) on 2026-11-30 and converted with
-`desktop/src/com/instantaxtion/zcs2/v2/OsmImport.java`:
+`src/core/com/instantaxtion/zcs2/v2/OsmImport.java` (in the game itself since 3.0: the phone uses it to convert places fetched from the Overpass API, see `Places.java`):
 
 | File | Place | Box (lon/lat, about) | Side |
 |---|---|---|---|

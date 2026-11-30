@@ -19,6 +19,10 @@ public final class Maps {
         public int sideM;
         /** Where it is, for the town picker ("Connecticut, USA"). */
         public String region = "";
+        /** Where it is on the world map (the middle of its map's box), or 0, 0 if its map doesn't say. */
+        public double lat, lon;
+        /** Downloaded (in the app's files) rather than bundled. */
+        public boolean local;
     }
 
     private static final List<Entry> library = new ArrayList<Entry>();
@@ -49,6 +53,8 @@ public final class Maps {
                     e.file = "maps/" + n;
                     e.sideM = h.side * ZcmMap.M_PER_TILE;
                     e.region = regionOf(h.name);
+                    e.lat = (h.minLat + h.maxLat) / 2;
+                    e.lon = (h.minLon + h.maxLon) / 2;
                     library.add(e);
                 } catch (IOException ignored) {
                     // a bundled map that doesn't read is left out
@@ -56,6 +62,38 @@ public final class Maps {
             }
         } catch (IOException ignored) {
             // no bundled maps
+        }
+        scanPlaces(pf);
+    }
+
+    /** Places downloaded on this phone (listed in the index file). */
+    private static void scanPlaces(Platform pf) {
+        if (!pf.exists(Places.INDEX)) return;
+        String[] names;
+        try {
+            names = new String(SaveIO.read(pf, Places.INDEX), "UTF-8").split("\n");
+        } catch (IOException e) {
+            return;
+        }
+        for (String n : names) {
+            n = n.trim();
+            if (n.length() == 0) continue;
+            try {
+                ZcmMap h = ZcmMap.read(SaveIO.read(pf, n), true);
+                if (find(h.id) != null) continue;
+                Entry e = new Entry();
+                e.id = h.id;
+                e.name = h.name;
+                e.file = n;
+                e.local = true;
+                e.sideM = h.side * ZcmMap.M_PER_TILE;
+                e.lat = (h.minLat + h.maxLat) / 2;
+                e.lon = (h.minLon + h.maxLon) / 2;
+                e.region = String.format(java.util.Locale.US, "%.3f, %.3f", e.lat, e.lon);
+                library.add(e);
+            } catch (IOException ignored) {
+                // a damaged download is left out
+            }
         }
     }
 
@@ -79,7 +117,7 @@ public final class Maps {
         if (cached != null && cached.id == id) return cached;
         Entry e = find(id);
         if (e == null) throw new IOException("This game is on a town that isn't on this device (map " + ZcmMap.hex(id) + ").");
-        InputStream in = platform.openAsset(e.file);
+        InputStream in = e.local ? platform.openRead(e.file) : platform.openAsset(e.file);
         ZcmMap m = ZcmMap.read(ZcmMap.readAll(in), false);
         cached = m;
         return m;

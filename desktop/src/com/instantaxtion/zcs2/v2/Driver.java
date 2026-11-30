@@ -3,7 +3,7 @@ package com.instantaxtion.zcs2.v2;
 import java.awt.image.BufferedImage;
 import java.io.File;
 
-/** Drives the game on a desktop like a finger would: draws frames off screen, taps buttons by what they do. */
+/** Drives the game on a desktop like a finger would: draws frames off screen, taps buttons by what they do, drags. */
 final class Driver {
     final DesktopPlatform pf;
     final Game game;
@@ -19,6 +19,10 @@ final class Driver {
         this.h = h;
         pf = platform;
         pf.density = density;
+        // the first-stage tour is tested on its own; everywhere else it's been seen
+        if (pf.pref("tutorial", null) == null) pf.setPref("tutorial", "done");
+        // Campaigns opens the list (the world map has tests of its own)
+        if (pf.pref("campaigns.view", null) == null) pf.setPref("campaigns.view", "list");
         game = new Game(pf);
         img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
     }
@@ -32,9 +36,17 @@ final class Driver {
     /** Frames until the loading screen is gone. */
     void settle() {
         for (int k = 0; k < 6; k++) frame(1 / 60f);
-        int guard = 0;
-        while (game.screen == Game.S_LOADING && guard++ < 50) frame(1 / 60f);
+        long until = System.nanoTime() + 90_000_000_000L;
+        while (game.screen == Game.S_LOADING && System.nanoTime() < until) {
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+            frame(1 / 60f);
+        }
         if (game.play != null) game.play.view.allTilesNow = true;
+        game.skipAnimations();
         frame(1 / 60f);
     }
 
@@ -51,7 +63,7 @@ final class Driver {
     }
 
     void mustTap(int id, int arg) {
-        if (!tap(id, arg)) throw new AssertionError("no button " + id + "/" + arg + " on screen " + game.screen);
+        if (!tap(id, arg)) throw new AssertionError("no button " + id + "/" + arg + " on screen " + game.screenName());
     }
 
     void tapAt(float x, float y) {
@@ -66,53 +78,72 @@ final class Driver {
         tapAt(v.sx(wx), v.sy(wy));
     }
 
-    /** A valid spot for a plan item near (x, y), searching outward. */
-    float[] spot(int kind, float x, float y) {
-        Play p = game.play;
-        for (int r = 0; r < 600; r += 6)
-            for (int a = 0; a < 16; a++) {
-                float px = x + r * (float) Math.cos(a * Math.PI / 8), py = y + r * (float) Math.sin(a * Math.PI / 8);
-                if (Plan.invalid(p.town, kind, px, py, p.plan.items, null, 0, p.pzX, p.pzY) == null) return new float[]{px, py};
+    /** A finger dragged through these town points (meters), with a few moves between each. */
+    void dragWorld(float[] pts) {
+        MapView v = game.play.view;
+        game.touch(Game.DOWN, 0, v.sx(pts[0]), v.sy(pts[1]));
+        for (int k = 2; k < pts.length; k += 2) {
+            float ax = pts[k - 2], ay = pts[k - 1], bx = pts[k], by = pts[k + 1];
+            for (int s = 1; s <= 6; s++) {
+                float t = s / 6f;
+                game.touch(Game.MOVE, 0, v.sx(ax + (bx - ax) * t), v.sy(ay + (by - ay) * t));
             }
-        throw new AssertionError("no spot for " + kind);
+        }
+        game.touch(Game.UP, 0, v.sx(pts[pts.length - 2]), v.sy(pts[pts.length - 1]));
+        settle();
     }
 
-    /** Places a plan item near (x, y) through the screen: picks the tool, zooms there, taps. */
-    void place(int kind, float x, float y) {
-        float[] s = spot(kind, x, y);
+    /** Shows the town around a point at a zoom where a drag of this many meters fits on screen. */
+    void look(float x, float y, float spanM) {
         MapView v = game.play.view;
-        v.cx = s[0];
-        v.cy = s[1];
-        v.zoom = Math.max(v.zoom, 1.2f);
+        v.cx = x;
+        v.cy = y;
+        v.zoom = Math.min(MapView.MAX_ZOOM, Math.max(v.minZoom(), (w * 0.8f) / Math.max(40, spanM)));
         v.clamp();
         frame(1 / 60f);
-        if (game.play.tool != kind) mustTap(Play.A_TOOL, kind);
-        tapWorld(s[0], s[1]);
     }
 
-    /** Draws a fence through the screen: the tool, then its two ends. */
-    void fence(float x0, float y0, float x1, float y1) {
-        MapView v = game.play.view;
-        v.cx = (x0 + x1) / 2;
-        v.cy = (y0 + y1) / 2;
-        v.zoom = Math.max(v.zoom, 1.5f);
-        v.clamp();
-        frame(1 / 60f);
-        if (game.play.tool != Plan.FENCE) mustTap(Play.A_TOOL, Plan.FENCE);
-        tapWorld(x0, y0);
-        tapWorld(x1, y1);
+    /** Draws a square haven round (x, y), r meters out, through the screen (the tool, then a lasso). */
+    void haven(float x, float y, float r) {
+        look(x, y, r * 2.4f);
+        if (game.play.tab != 0) mustTap(Play.A_TAB, 0);
+        if (game.play.tool != Play.T_HAVEN) mustTap(Play.A_TOOL, Play.T_HAVEN);
+        dragWorld(new float[]{x - r, y - r, x + r, y - r, x + r, y + r, x - r, y + r, x - r, y - r + 4});
+    }
+
+    /** Taps a tool by its number (switching tabs as needed). */
+    void tool(int t) {
+        Play p = game.play;
+        if ((p.selB >= 0 || p.selHaven >= 0 || p.selWall >= 0) && p.tool < 0) mustTap(Play.A_CLOSE, 0);
+        int tab = 0;
+        for (int k = 0; k < Play.TABS.length; k++) for (int u : Play.TABS[k]) if (u == t) tab = k;
+        if (game.play.tab != tab) mustTap(Play.A_TAB, tab);
+        if (game.play.tool != t) mustTap(Play.A_TOOL, t);
+    }
+
+    /** A unit of this kind on building b, through the screen. */
+    void unit(int kind, int b) {
+        Town t = game.play.town;
+        look(t.bCx[b], t.bCy[b], 200);
+        tool(Play.T_UNIT + kind);
+        tapWorld(t.bCx[b], t.bCy[b]);
     }
 
     /** Runs the game for so many real seconds without drawing (the simulation at the chosen speed). */
     void run(float seconds) {
         float dt = 1 / 30f;
         for (float t = 0; t < seconds && game.screen == Game.S_PLAY; t += dt) game.play.update(dt);
-        // a few frames as the player would see them (toasts fade)
-        for (int k = 0; k < 100 && game.screen == Game.S_PLAY; k++) frame(dt);
+        for (int k = 0; k < 10 && game.screen == Game.S_PLAY; k++) frame(dt);
         settle();
     }
 
     void shot(File dir, String name) throws java.io.IOException {
+        game.skipAnimations();
+        game.clearToast();
+        shotNow(dir, name);
+    }
+
+    void shotNow(File dir, String name) throws java.io.IOException {
         frame(1 / 60f);
         dir.mkdirs();
         javax.imageio.ImageIO.write(img, "png", new File(dir, name + ".png"));

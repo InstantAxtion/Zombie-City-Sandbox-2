@@ -1,23 +1,24 @@
-Zombie City Sandbox 2 is an outbreak containment game. An outbreak is about to start in a real town. You have a budget, a map and a few minutes. Save as many people as you can.
+Zombie City Sandbox 2 is a plan-then-hold-out outbreak game on real towns. An outbreak is about to start. The clock is stopped while you get ready. Then you press Ready, and the town finds out whether your plan holds.
 
-PLAN YOUR DEFENSES
-Before the outbreak, the clock is stopped. Place police and army squads, snipers on the rooftops, roadblocks, quarantine fences, checkpoints at the exits, supply points and safe zones on a budget. See where patient zero is, or pick it yourself in a quick game. Then start the outbreak.
+WALL IN A HAVEN
+Draw a haven round the blocks you want to save, with your finger. Its walls go up plot by plot; give it gates or nobody outside can get in. People who live inside start safe. Zombies go for the weakest stretch of wall, so make the sides they'll hit stronger. If any part of a wall falls, the whole haven is breached and its people scatter.
 
-WATCH IT SPREAD, AND REACT
-Thousands of people live, flee and evacuate in real time. A bitten person turns a minute or so later, and until then keeps running: into crowds, into safe zones and out of town. Pause, or play at 1x, 2x or 4x. Send your squads where they're needed, block streets, call in reinforcements, send supply trucks to squads running low on ammunition, and sound the alarm when the time is right. Checkpoints stop the infected from getting out of town, if their staff can hold the line.
+PUT YOUR GUNS ON REAL BUILDINGS
+Riflemen, marksmen and autoguns go on the rooftops of real buildings: the bigger the building, the farther they reach; the taller, the farther a marksman or a mortar sees. Units inside a haven reload for free; outside they cost more and run dry. Lay caltrops, mines, oil and charges in the streets, and lanes and rally points to lead people to your gates.
 
-REAL TOWNS
-Play in Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made from OpenStreetMap data, or in a made-up town from any seed.
+SPECIAL BUILDINGS
+Precincts send out officers, loudspeakers call people to your gates, relay masts extend your reach, airlifts fly people out, workshops mend walls, armories arm people if their haven falls: each works only when a haven closes all the way round it.
 
-MISSIONS AND QUICK GAMES
-Ten missions, each with its own town, budget, goals and surprises (a bus of infected, a drawbridge going up, a road closing), and a quick game on any town with your own rules. Every game ends in a debrief: lives saved, evacuated and sheltered, breaches, a score and up to three stars.
+HOLD OUT
+Thousands of people, every one a dot, panic, run and head for your gates. Zombies follow the streets, cross water only on bridges (bring one down and they must go round), grow tougher every minute and mutate from stage 2. There's no money in battle: you fight with what you planned and the abilities you bought with skill points: air drops, bomb runs, choppers, a gunship and more. Pause any time, or play at ½×, 1×, 2× and 4×.
 
-EARN YOUR TOOLS
-Win a mission to open the next. Stars unlock new tools (safe zones, snipers, army squads, fences, supply points) and new towns for quick games, and every star is a command point to spend on force upgrades: more ammunition, faster reinforcements, a bigger budget, faster checkpoints, tougher barriers.
+CAMPAIGNS
+Five campaigns of five stages each, on Mystic (Connecticut, USA), Kinsale (Ireland), Lindau (Germany) and two made-up American towns: each stage a bigger piece of the town. Earn badges from Grit to Legend by the share you save, and unlock new units, hazards, abilities and edges. Fixed or Adaptive difficulty, and Normal, Hard or Brutal.
 
-CLEAN AND FAST
-A flat, readable map you can drag and pinch, made for one hand in portrait. Smooth with thousands of people on screen on a mid-range phone. Your game is saved when you leave and picks up exactly where it was.
+ANY PLACE IN THE WORLD
+In free play, tap anywhere on the world map and the game fetches that place from OpenStreetMap, then plays it offline. Change the rules if you like: money, skill points, zombie speed and toughness, waves from the edge. (Places in the United Kingdom can't be played.)
 
-Offline, no account, no ads, no in-app purchases and no data collected.
+MADE FOR PHONES
+Portrait, one hand, every label readable on a small phone, larger text and color-blind colors, sound made by the game itself, vibration, a guided first stage. No ads, no purchases, no data collected.
 
-Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
+Map data © OpenStreetMap contributors (ODbL).

@@ -1,363 +1,235 @@
 package com.instantaxtion.zcs2.v2;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-
 /**
- * A player for the balance pass: it plans a mission and plays it through the same commands as the screen, at one of
- * four levels. It only uses what a player can see: the brief (patient zero, the events and when they come), the map,
- * the budget, and where the zombies and squads are.
+ * A player for the balance runs, planning and playing through the same plan and commands as the screen, using only
+ * what a player can see.
  *
- *   NOTHING    places nothing and does nothing.
- *   BASIC      a couple of squads near the outbreak, and the alarm as soon as it can be sounded.
- *   GOOD       a sound plan, left to play itself: a ring of squads and roadblocks round the outbreak, checkpoints on
- *              the nearest exits, a squad waiting where trouble is announced, and the alarm.
- *   EXCELLENT  a fuller plan (more checkpoints, army squads, snipers on the roofs, a supply point, a safe zone if
- *              there's money) and active play: supply trucks for squads running low, squads sent after the zombies
- *              and to new outbreaks, and reinforcements with the money it gets.
+ * <ul>
+ * <li>NOTHING: no plan; no abilities.</li>
+ * <li>BASIC: one square haven round the busiest part of town, a gate on each side, riflemen on the biggest
+ * buildings inside.</li>
+ * <li>GOOD: the haven sized to the money, gates on streets, riflemen along the walls, autoguns by the gates,
+ * stronger walls with what's left, a marksman per side aimed out, the skill points on air drops and bomb runs,
+ * used in battle on the thickest crowds of zombies away from people.</li>
+ * </ul>
  */
 final class Bot {
-    static final int NOTHING = 0, BASIC = 1, GOOD = 2, EXCELLENT = 3;
-    static final String[] NAME = {"nothing", "basic", "good", "excellent"};
-    /**
-     * Experiments with the excellent player (bits): 1 fences across the streets round patient zero, 2 hold the alarm while
-     * the outbreak is small, 8 the fences closer in. The default (none) played best in the balance pass: quarantine fences
-     * trap the people near patient zero in with the first zombies, and the alarm with checkpoints beats holding it.
-     */
-    static int variant = 0; // (4: a safe zone too)
+    static final int NOTHING = 0, BASIC = 1, GOOD = 2;
+    static final String[] NAME = {"nothing", "basic", "good"};
 
     final int level;
     final Scenario sc;
-    final Town t;
-    final float pzX, pzY;
-    private final float[] pz;
+    final Town town;
+    final int[] pop;
 
-    Bot(int level, Scenario sc, Town t) {
+    Bot(int level, Scenario sc, Town town) {
         this.level = level;
         this.sc = sc;
-        this.t = t;
-        float[] p = sc.pzX >= 0 ? new float[]{sc.pzX, sc.pzY} : Sim.defaultPatientZero(t, sc.seed);
-        pzX = p[0];
-        pzY = p[1];
-        pz = p;
+        this.town = town;
+        this.pop = Layout.spread(town, sc.people);
     }
 
-    // ------------------------------------------------------------------ planning
-
-    /** A valid spot for kind near (x, y), searching outward, or null. */
-    float[] spot(Plan p, int kind, float x, float y, int reach) {
-        for (int r = 0; r < reach; r += 6)
-            for (int a = 0; a < 16; a++) {
-                float px = x + r * (float) Math.cos(a * Math.PI / 8), py = y + r * (float) Math.sin(a * Math.PI / 8);
-                float[] s = Plan.snap(t, kind, px, py);
-                if (Plan.invalid(t, kind, s[0], s[1], p.items, null, 0, pz[0], pz[1]) == null) return s;
-            }
-        return null;
-    }
-
-    private boolean add(Plan p, int kind, float x, float y, int reach) {
-        if (!sc.allowed[kind] || p.spent() + Plan.COST[kind] > sc.budget) return false;
-        float[] s = spot(p, kind, x, y, reach);
-        if (s == null) return false;
-        p.items.add(new Plan.Item(kind, s[0], s[1]));
-        return true;
-    }
-
-    private int left(Plan p) {
-        return sc.budget - p.spent();
-    }
-
-    /** The exits, nearest patient zero first. */
-    private List<Town.Exit> exitsByDistance() {
-        List<Town.Exit> l = new ArrayList<Town.Exit>(t.exits);
-        Collections.sort(l, new Comparator<Town.Exit>() {
-            public int compare(Town.Exit a, Town.Exit b) {
-                return Float.compare(Plan.d2(a.x, a.y, pzX, pzY), Plan.d2(b.x, b.y, pzX, pzY));
-            }
-        });
-        return l;
-    }
-
-    /** A fence across the street at (x, y), from wall to wall (or null if it isn't a street, or it's too wide). */
-    float[] fenceAcross(float x, float y) {
-        int c = t.cellAt(x, y);
-        if (t.cell[c] != Town.ROAD) return null;
-        int cx = c % t.W, cy = c / t.W;
-        // the street runs the long way; the fence goes the short way
-        int[] run = new int[4];
-        int[][] dir = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (int d = 0; d < 4; d++) {
-            int k = 0;
-            while (k < 20) {
-                int nx = cx + dir[d][0] * (k + 1), ny = cy + dir[d][1] * (k + 1);
-                if (nx < 0 || ny < 0 || nx >= t.W || ny >= t.H || t.cell[ny * t.W + nx] != Town.ROAD) break;
-                k++;
-            }
-            run[d] = k;
-        }
-        boolean across = run[0] + run[1] < run[2] + run[3]; // narrow east-west: the street runs north-south
-        int a = across ? 0 : 2;
-        // out to the first solid cell on each side (buildings or water), a cell past the road's edge
-        float[] end = new float[4];
-        for (int side = 0; side < 2; side++) {
-            int d = a + side, k = run[d] + 1;
-            while (k < 16) {
-                int nx = cx + dir[d][0] * k, ny = cy + dir[d][1] * k;
-                if (nx < 0 || ny < 0 || nx >= t.W || ny >= t.H || t.solid(ny * t.W + nx)) break;
-                k++;
-            }
-            end[side * 2] = (cx + 0.5f + dir[d][0] * k) * Town.CELL;
-            end[side * 2 + 1] = (cy + 0.5f + dir[d][1] * k) * Town.CELL;
-        }
-        float len = (float) Math.sqrt(Plan.d2(end[0], end[1], end[2], end[3]));
-        if (len > Plan.FENCE_MAX || len < 4) return null;
-        return end;
-    }
-
+    /** The plan (empty for NOTHING). */
     Plan plan() {
         Plan p = new Plan();
         if (level == NOTHING) return p;
-        boolean army = sc.allowed[Plan.ARMY];
-        if (level == BASIC) {
-            // two squads close to the outbreak (at the 150 m line)
-            int squads = 0;
-            for (int a = 0; a < 8 && squads < 2; a += 3) {
-                int kind = army && sc.budget >= 4000 && squads == 0 ? Plan.ARMY : Plan.POLICE;
-                double ang = a * Math.PI / 4;
-                if (add(p, kind, pzX + 170 * (float) Math.cos(ang), pzY + 170 * (float) Math.sin(ang), 200)) squads++;
+        Layout l0 = new Layout(town, p, pop);
+        int money = sc.money(l0.population);
+        int sp = sc.skillPoints(l0.population);
+        // the haven: a square round the most people, its walls about a quarter (basic: a fifth) of the money
+        float budgetWalls = money * (level == GOOD ? 0.28f : 0.2f);
+        int halfPlots = Math.max(4, Math.min(40, (int) (budgetWalls / (8 * Rules.WALL_COST))));
+        int[] best = center(l0, halfPlots);
+        int cx = best[0], cy = best[1];
+        p.havens.add(new int[]{cx - halfPlots, cy - halfPlots, cx + halfPlots, cy - halfPlots, cx + halfPlots, cy + halfPlots,
+                cx - halfPlots, cy + halfPlots});
+        Layout l = new Layout(town, p, pop);
+        // a gate on each side: the open wall plot with a road nearest the side's middle
+        for (int side = 0; side < 4; side++) {
+            int bestW = -1;
+            float bd = Float.MAX_VALUE;
+            for (int w = 0; w < l.wN; w++) {
+                if (l.wSide[w] != side || l.wUnder[w] || !roadPlot(l, l.wPlot[w])) continue;
+                int q = l.wPlot[w];
+                float mx = side == 0 || side == 2 ? cx : side == 1 ? cx + halfPlots : cx - halfPlots;
+                float my = side == 1 || side == 3 ? cy : side == 0 ? cy - halfPlots : cy + halfPlots;
+                float d = Math.abs(q % l.PW - mx) + Math.abs(q / l.PW - my);
+                if (d < bd) {
+                    bd = d;
+                    bestW = w;
+                }
             }
-            return p;
+            if (bestW < 0)
+                for (int w = 0; w < l.wN; w++) if (l.wSide[w] == side && !l.wUnder[w]) { bestW = w; break; }
+            if (bestW >= 0) p.gates.add(l.wPlot[bestW]);
         }
+        l = new Layout(town, p, pop);
+        // riflemen: buildings inside, nearest the wall first (basic: the biggest)
+        float unitsShare = level == GOOD ? 0.55f : 0.7f;
+        int unitBudget = (int) ((money - l.total) * unitsShare);
+        int[] order = buildingsInside(l, cx, cy, halfPlots, level == GOOD);
+        int spent = 0;
+        for (int b : order) {
+            if (p.unitOn(b) >= 0) continue;
+            int price = l.unitPrice(b, Rules.RIFLEMEN, 0, 1);
+            if (spent + price > unitBudget) continue;
+            p.addUnit(b, Rules.RIFLEMEN, 0);
+            spent += price;
+            if (p.uBld.n >= (level == GOOD ? 60 : 25)) break;
+        }
+        l = new Layout(town, p, pop);
         if (level == GOOD) {
-            // a squad waiting where the brief says trouble will come
-            for (Scenario.Event e : sc.events)
-                if (e.type == Scenario.Event.BUS || e.type == Scenario.Event.OUTBREAK) add(p, Plan.POLICE, e.x + 50, e.y + 30, 200);
-            // checkpoints on the three exits nearest the outbreak
-            int cps = 3;
-            for (Town.Exit e : exitsByDistance()) {
-                if (cps == 0 || left(p) < sc.budget * 0.6f) break;
-                if (add(p, Plan.CHECKPOINT, e.x, e.y, 30)) cps--;
+            // autoguns on buildings near the gates
+            for (int k = 0; k < p.gates.n && l.total + 100 < money; k++) {
+                int q = p.gates.a[k];
+                int b = nearestFree(p, l, (q % l.PW + 0.5f) * Rules.PLOT, (q / l.PW + 0.5f) * Rules.PLOT, 120, true);
+                if (b < 0) continue;
+                p.addUnit(b, Rules.AUTOGUN, 0);
+                Layout t = new Layout(town, p, pop);
+                if (t.total > money) p.removeUnit(p.uBld.n - 1);
+                else l = t;
             }
-            ring(p, 600, false);
-            roadblocks(p, 0);
-            return p;
+            // a marksman on each side, aimed out
+            for (int side = 0; side < 4 && sc.units[Rules.MARKSMAN]; side++) {
+                float mx = (cx + (side == 1 ? halfPlots - 3 : side == 3 ? -halfPlots + 3 : 0)) * Rules.PLOT;
+                float my = (cy + (side == 2 ? halfPlots - 3 : side == 0 ? -halfPlots + 3 : 0)) * Rules.PLOT;
+                int b = nearestFree(p, l, mx, my, 100, true);
+                if (b < 0) continue;
+                p.addUnit(b, Rules.MARKSMAN, side == 0 ? 270 : side == 1 ? 0 : side == 2 ? 90 : 180);
+                Layout t = new Layout(town, p, pop);
+                if (t.total > money) p.removeUnit(p.uBld.n - 1);
+                else l = t;
+            }
+            // what's left: walls to level 2, a side at a time
+            for (int side = 0; side < 4; side++) {
+                Plan copy = p.copy();
+                for (int w = 0; w < l.wN; w++) if (l.wSide[w] == side && l.wLevel[w] < 2) p.setLevel(l.wPlot[w], 2);
+                Layout t = new Layout(town, p, pop);
+                if (t.total > money) {
+                    p = copy;
+                    break;
+                }
+                l = t;
+            }
         }
-        // excellent: checkpoints on the exits the outbreak will reach (a third of the money at most), then as many
-        // squads as it can field (army where it can), snipers on the roofs, a couple more checkpoints, help waiting
-        // where the brief warns of trouble, a supply point, a safe zone if there's money left, roadblocks, and a
-        // reserve for supply trucks
-        checkpoints(p, 4, sc.budget * 65 / 100);
-        ring(p, Math.max(1000, sc.budget / 5), true);
-        if (sc.allowed[Plan.SNIPER])
-            for (int a = 0; a < 2 && left(p) >= Plan.COST[Plan.SNIPER] + 600; a++) {
-                double ang = a * Math.PI + 0.7;
-                add(p, Plan.SNIPER, pzX + 160 * (float) Math.cos(ang), pzY + 160 * (float) Math.sin(ang), 120);
+        // skill points: air drops, then bomb runs
+        int left = sp;
+        int[] wants = level == GOOD ? new int[]{Rules.AB_DROP, Rules.AB_BOMB, Rules.AB_DROP, Rules.AB_PINPOINT} : new int[]{Rules.AB_DROP};
+        for (int round = 0; round < 6; round++)
+            for (int a : wants) {
+                if (!sc.abilities[a] || left < Rules.AB_SP[a] || p.abilities[a] >= Rules.AB_MAX_LEVEL) continue;
+                p.abilities[a]++;
+                left -= Rules.AB_SP[a];
             }
-        if (sc.allowed[Plan.FENCE] && (variant & 1) != 0) fences(p, (variant & 8) != 0 ? 62 : 75, (variant & 8) != 0 ? 90 : 110);
-        checkpoints(p, 2, 900);
-        for (Scenario.Event e : sc.events)
-            if ((e.type == Scenario.Event.BUS || e.type == Scenario.Event.OUTBREAK) && left(p) >= Plan.COST[Plan.POLICE] + 600)
-                add(p, left(p) >= Plan.COST[Plan.ARMY] + 600 && sc.allowed[Plan.ARMY] ? Plan.ARMY : Plan.POLICE, e.x + 50, e.y + 30, 200);
-        if (sc.allowed[Plan.DEPOT] && left(p) >= Plan.COST[Plan.DEPOT] + 600) add(p, Plan.DEPOT, pzX + 200, pzY, 200);
-        if (sc.allowed[Plan.ZONE] && left(p) >= Plan.COST[Plan.ZONE] + 1200) zone(p);
-        roadblocks(p, 600);
         return p;
     }
 
-    /** Squads just outside the 150 m line round patient zero, until only 'keep' is left. */
-    private void ring(Plan p, int keep, boolean mixArmy) {
-        boolean army = sc.allowed[Plan.ARMY];
-        int squads = 0;
-        for (int a = 0; a < 8; a++) {
-            double ang = a * Math.PI / 4 + 0.39;
-            boolean useArmy = army && left(p) >= Plan.COST[Plan.ARMY] + keep && (mixArmy ? squads % 2 == 0 : squads == 0);
-            int kind = useArmy ? Plan.ARMY : Plan.POLICE;
-            if (left(p) < Plan.COST[kind] + keep) break;
-            if (add(p, kind, pzX + 175 * (float) Math.cos(ang), pzY + 175 * (float) Math.sin(ang), 200)) squads++;
-        }
-    }
-
-    private void roadblocks(Plan p, int keep) {
-        for (int a = 0; a < 12 && left(p) >= Plan.COST[Plan.ROADBLOCK] + keep; a++) {
-            double ang = a * 0.53;
-            add(p, Plan.ROADBLOCK, pzX + 125 * (float) Math.cos(ang), pzY + 125 * (float) Math.sin(ang), 60);
-        }
-    }
-
-    /** Fences across the streets round patient zero, about 90 m out. */
-    private void checkpoints(Plan p, int count, int keep) {
-        // the exits nearest the outbreak and anything the brief warns of
-        List<Town.Exit> near = exitsByDistance();
-        float first = (float) Math.sqrt(Plan.d2(near.get(0).x, near.get(0).y, pzX, pzY));
-        for (Town.Exit e : near) {
-            if (count == 0 || left(p) < Plan.COST[Plan.CHECKPOINT] + keep) break;
-            if (Math.sqrt(Plan.d2(e.x, e.y, pzX, pzY)) > first * 1.8f + 200) break;
-            if (add(p, Plan.CHECKPOINT, e.x, e.y, 30)) count--;
-        }
-    }
-
-    private void fences(Plan p, int r0, int r1) {
-        for (int a = 0; a < 24; a++) {
-            double ang = a * Math.PI / 12;
-            for (int r = r0; r <= r1; r += 5) {
-                float x = pzX + r * (float) Math.cos(ang), y = pzY + r * (float) Math.sin(ang);
-                float[] f = fenceAcross(x, y);
-                if (f == null) continue;
-                boolean dup = false;
-                for (Plan.Item it : p.items)
-                    if (it.kind == Plan.FENCE && Plan.d2((it.x + it.x2) / 2, (it.y + it.y2) / 2, (f[0] + f[2]) / 2, (f[1] + f[3]) / 2) < 30 * 30) dup = true;
-                if (dup || Plan.invalidFence(t, f[0], f[1], f[2], f[3], pzX, pzY) != null) continue;
-                if (Plan.fenceCost(f[0], f[1], f[2], f[3]) > left(p) - 1500) return;
-                p.items.add(new Plan.Item(Plan.FENCE, f[0], f[1], f[2], f[3]));
-                break;
+    private static boolean roadPlot(Layout l, int q) {
+        int px = q % l.PW, py = q / l.PW;
+        for (int dy = 0; dy < 2; dy++)
+            for (int dx = 0; dx < 2; dx++) {
+                int x = px * 2 + dx, y = py * 2 + dy;
+                if (x < l.town.W && y < l.town.H && l.town.cell[y * l.town.W + x] == Town.ROAD) return true;
             }
-        }
+        return false;
     }
 
-    /** A safe zone well away from the outbreak, where people live. */
-    private void zone(Plan p) {
-        float bx = pzX, by = pzY, bd = 0;
-        for (int k = 0; k < t.homeCell.length; k += 37) {
-            int c = t.homeCell[k];
-            float x = (c % t.W + 0.5f) * Town.CELL, y = (c / t.W + 0.5f) * Town.CELL;
-            float d = Plan.d2(x, y, pzX, pzY);
-            if (d > 450 * 450 && d < 900 * 900 && (bd == 0 || Math.abs(d - 650 * 650) < Math.abs(bd - 650 * 650))) {
+    /** The plot square (center) holding the most people, on a coarse grid. */
+    private int[] center(Layout l, int half) {
+        int bestX = l.PW / 2, bestY = l.PH / 2;
+        long bestP = -1;
+        int step = Math.max(4, half / 2);
+        for (int y = half + 1; y < l.PH - half - 1; y += step)
+            for (int x = half + 1; x < l.PW - half - 1; x += step) {
+                long people = 0;
+                for (int b = 0; b < town.bN; b++) {
+                    int bx = (int) (town.bCx[b] / Rules.PLOT), by = (int) (town.bCy[b] / Rules.PLOT);
+                    if (Math.abs(bx - x) < half && Math.abs(by - y) < half) people += pop[b];
+                }
+                if (people > bestP) {
+                    bestP = people;
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+        return new int[]{bestX, bestY};
+    }
+
+    /** Buildings at least half inside, nearest the wall first (or the biggest first). */
+    private int[] buildingsInside(Layout l, int cx, int cy, int half, boolean byWall) {
+        java.util.List<Integer> in = new java.util.ArrayList<Integer>();
+        for (int b = 0; b < town.bN; b++) if (l.bSupply[b] >= 0 && town.bCellN[b] >= 2) in.add(b);
+        final float[] key = new float[town.bN];
+        for (int b : in) {
+            float dx = Math.abs(town.bCx[b] / Rules.PLOT - cx), dy = Math.abs(town.bCy[b] / Rules.PLOT - cy);
+            key[b] = byWall ? half - Math.max(dx, dy) : -town.bArea[b];
+        }
+        java.util.Collections.sort(in, new java.util.Comparator<Integer>() {
+            public int compare(Integer a, Integer b) {
+                return Float.compare(key[a], key[b]);
+            }
+        });
+        int[] out = new int[in.size()];
+        for (int k = 0; k < out.length; k++) out[k] = in.get(k);
+        return out;
+    }
+
+    private int nearestFree(Plan p, Layout l, float x, float y, float r, boolean inside) {
+        int best = -1;
+        float bd = r * r;
+        for (int b = 0; b < town.bN; b++) {
+            if (p.unitOn(b) >= 0 || town.bCellN[b] < 2 || (inside && l.bSupply[b] < 0)) continue;
+            float dx = town.bCx[b] - x, dy = town.bCy[b] - y, d = dx * dx + dy * dy;
+            if (d < bd) {
                 bd = d;
-                bx = x;
-                by = y;
+                best = b;
             }
         }
-        if (bd > 0) add(p, Plan.ZONE, bx, by, 200);
+        return best;
     }
 
     // ------------------------------------------------------------------ playing
 
-    private final float[] c2 = new float[2];
-    private int[] zoneHits = new int[0];
+    private int next;
 
-    /** Called before each step: the bot's orders for it. */
+    /** Called before each step: uses abilities on the thickest crowds of zombies. */
     void act(Sim s) {
-        if (level == NOTHING) return;
-        // the alarm as soon as it can be sounded; the best player holds it while the outbreak is small
-        boolean sound = level != EXCELLENT || (variant & 2) == 0 || s.zombies + s.infectedHumans >= 15 || s.seconds() >= 480;
-        if (!s.alarm && s.seconds() >= Sim.ALARM_READY && sound) s.command(Sim.C_ALARM, 0, 0, 0);
-        if (level != EXCELLENT || s.tick % 32 != 0) return; // a good plan is left to play itself
-        // supply trucks for squads running low
-        for (int q = 0; q < s.squads; q++) {
-            if (s.squadAlive[q] == 0 || s.squadRole[q] == Sim.ROLE_GUARD) continue;
-            if (s.squadAmmo[q] * 10 < s.squadAmmoMax[q] * 3 && s.budget >= Sim.RESUPPLY_COST
-                    && !truckFor(s, q)) s.command(Sim.C_RESUPPLY, q, 0, 0);
-        }
-        // new cases announced: the nearest squads go
-        for (int k = 0; k < s.evNext; k++) {
-            Scenario.Event e = sc.events.get(k);
-            if (e.type != Scenario.Event.OUTBREAK && e.type != Scenario.Event.BUS) continue;
-            if (s.tick <= e.at / Sim.DT || s.tick > e.at / Sim.DT + 32) continue; // just after it, once
-            int sent = 0;
-            for (int q : nearestSquads(s, e.x, e.y, 3)) {
-                s.command(Sim.C_MOVE, q, e.x + (sent % 2) * 30 - 15, e.y + (sent / 2) * 30 - 15);
-                sent++;
+        if (level == NOTHING || s.tick < next) return;
+        next = s.tick + 30;
+        if (s.zombies < 6) return;
+        // the thickest crowd of zombies, and how many people are near it
+        int best = -1, bestN = 0;
+        int BW = s.BW, BH = s.BH;
+        for (int b = 0; b < BW * BH; b++) {
+            int c = s.zCount[b];
+            if (c > bestN) {
+                bestN = c;
+                best = b;
             }
         }
-        // hunt: idle squads with rounds go after the nearest zombies
-        hunt(s);
-        // money to spend: reinforcements to the worst of it
-        if (s.tick % 160 == 0 && s.budget >= Plan.COST[Plan.ARMY] + 400 && s.zombies > 0 && sc.allowed[Plan.ARMY]) {
-            float[] hot = hotspot(s);
-            if (hot != null) {
-                float[] at = openNear(s, hot[0], hot[1]);
-                if (at != null) s.command(Sim.C_ARMY, 0, at[0], at[1]);
-            }
-        } else if (s.tick % 160 == 0 && s.budget >= Plan.COST[Plan.POLICE] + 300 && s.zombies > 0 && sc.allowed[Plan.POLICE]) {
-            float[] hot = hotspot(s);
-            if (hot != null) {
-                float[] at = openNear(s, hot[0], hot[1]);
-                if (at != null) s.command(Sim.C_POLICE, 0, at[0], at[1]);
-            }
+        if (best < 0) return;
+        float x = (best % BW + 0.5f) * Sim.BUCKET, y = (best / BW + 0.5f) * Sim.BUCKET;
+        if (s.chargesLeft(Rules.AB_DROP) > 0 && s.zombies > 15) s.command(Sim.C_ABILITY, Rules.AB_DROP, -1, x, y, x, y);
+        if (level == GOOD && bestN >= 8 && !peopleNear(s, x, y, 50)) {
+            if (s.chargesLeft(Rules.AB_BOMB) > 0) s.command(Sim.C_ABILITY, Rules.AB_BOMB, -1, x - 100, y, x + 100, y);
+            else if (s.chargesLeft(Rules.AB_PINPOINT) > 0) s.command(Sim.C_ABILITY, Rules.AB_PINPOINT, -1, x, y, x, y);
         }
     }
 
-    private boolean truckFor(Sim s, int q) {
-        for (int v = 0; v < Sim.MAX_VEH; v++) if (s.vType[v] == Sim.V_TRUCK && s.vTarget[v] == q) return true;
+    private static boolean peopleNear(Sim s, float x, float y, float r) {
+        for (int i = 0; i < s.n; i++) {
+            if (s.kind[i] != Sim.K_CIV && s.kind[i] != Sim.K_OFFICER) continue;
+            if (Sim.d2(s.x[i], s.y[i], x, y) < r * r) return true;
+        }
         return false;
     }
 
-    private List<Integer> nearestSquads(Sim s, float x, float y, int count) {
-        List<Integer> l = new ArrayList<Integer>();
-        for (int q = 0; q < s.squads; q++)
-            if (s.squadAlive[q] > 0 && s.squadRole[q] == Sim.ROLE_FIELD && s.squadKind[q] != Sim.SNIPER && !s.squadMoving[q]) l.add(q);
-        final float fx = x, fy = y;
-        final Sim fs = s;
-        Collections.sort(l, new Comparator<Integer>() {
-            public int compare(Integer a, Integer b) {
-                return Float.compare(Plan.d2(fs.squadX[a], fs.squadY[a], fx, fy), Plan.d2(fs.squadX[b], fs.squadY[b], fx, fy));
-            }
-        });
-        return l.subList(0, Math.min(count, l.size()));
-    }
-
-    /** The middle of the biggest bunch of zombies (64 m cells), or null. */
-    private float[] hotspot(Sim s) {
-        int g = (int) Math.ceil(t.sizeM() / 64);
-        if (zoneHits.length < g * g) zoneHits = new int[g * g];
-        java.util.Arrays.fill(zoneHits, 0);
-        int best = -1;
-        for (int i = 0; i < s.n; i++) {
-            if (s.kind[i] != Sim.ZOMBIE) continue;
-            int c = Math.min(g - 1, (int) (s.y[i] / 64)) * g + Math.min(g - 1, (int) (s.x[i] / 64));
-            zoneHits[c]++;
-            if (best < 0 || zoneHits[c] > zoneHits[best]) best = c;
-        }
-        if (best < 0) return null;
-        return new float[]{(best % g + 0.5f) * 64, (best / g + 0.5f) * 64};
-    }
-
-    private float[] openNear(Sim s, float x, float y) {
-        for (int r = 0; r < 120; r += 8)
-            for (int a = 0; a < 8; a++) {
-                float px = x + r * (float) Math.cos(a * Math.PI / 4), py = y + r * (float) Math.sin(a * Math.PI / 4);
-                if (px < 0 || py < 0 || px >= t.sizeM() || py >= t.sizeM()) continue;
-                if (!s.blockedAt(px, py) && t.reach[t.cellAt(px, py)] != 0) return new float[]{px, py};
-            }
-        return null;
-    }
-
-    private void hunt(Sim s) {
-        for (int q = 0; q < s.squads; q++) {
-            if (s.squadAlive[q] == 0 || s.squadRole[q] != Sim.ROLE_FIELD || s.squadKind[q] == Sim.SNIPER || s.squadMoving[q]) continue;
-            if (s.squadAmmo[q] * 10 < s.squadAmmoMax[q] * 2 || s.squadAlive[q] * 2 < s.squadSize[q]) continue;
-            if (s.squadCenter(q, c2) == null) continue;
-            // the nearest zombie within 350 m, not already in range
-            int best = -1;
-            float bd = s.mopUp ? Float.MAX_VALUE : 600 * 600;
-            for (int i = 0; i < s.n; i++) {
-                if (s.kind[i] != Sim.ZOMBIE) continue;
-                float d = Plan.d2(s.x[i], s.y[i], c2[0], c2[1]);
-                if (d < bd) {
-                    bd = d;
-                    best = i;
-                }
-            }
-            float range = Sim.RANGE[s.squadKind[q]];
-            if (best < 0 || bd < range * range * 0.5f) continue;
-            // stop short of it, in range
-            float dx = s.x[best] - c2[0], dy = s.y[best] - c2[1], d = (float) Math.sqrt(bd);
-            float[] at = openNear(s, c2[0] + dx / d * (d - range * 0.6f), c2[1] + dy / d * (d - range * 0.6f));
-            if (at != null) s.command(Sim.C_MOVE, q, at[0], at[1]);
-        }
-    }
-
-    // ------------------------------------------------------------------ a whole game
-
-    /** Plans and plays a mission to the end; the finished game. */
-    static Sim play(int level, Scenario sc, Town t) {
-        Bot b = new Bot(level, sc, t);
-        Plan p = b.plan();
-        Sim s = new Sim(t, sc, p);
+    /** Plays a scenario to its end; returns the sim. */
+    static Sim play(int level, Scenario sc, Town town) {
+        Bot bot = new Bot(level, sc, town);
+        Sim s = new Sim(town, sc, bot.plan(), bot.pop);
         while (s.outcome == Sim.RUNNING) {
-            b.act(s);
+            bot.act(s);
             s.step();
         }
         return s;

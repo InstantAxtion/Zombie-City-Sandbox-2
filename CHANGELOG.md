@@ -3,7 +3,55 @@
 Every release of Zombie City Sandbox 2, newest first. The version lives in one place, `Texts.VERSION` in
 `src/core/com/instantaxtion/zcs2/v2/Texts.java`; `build.sh` makes the Android `versionName` from it and the
 `versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
-(`Texts.WHATS_NEW`) says the same in a few lines.
+(`Texts.WHATS_NEW`) says the same in a few lines. 2.3 was never released: its polish is part of 3.0.
+
+## 3.0 (2026-11-30)
+
+A new game on the same towns: plan with the clock stopped, press Ready, hold out. Its rules follow a PC
+horde-defense game as closely as we could make them (the mechanics, never its name, art, words or levels):
+`docs/research/PC_GAME_MECHANICS.md` is the research, `docs/V3_DESIGN.md` maps each rule to ours with where it
+comes from.
+
+- **Two phases.** Planning is paused: havens, gates, barriers, units on buildings, street hazards, lanes, rally
+  points, and a loadout of abilities bought with skill points. Then Ready: the battle runs in real time (½×, 1×, 2×,
+  4× and pause), with no money; you act with abilities, stances, the marksmen's aim and charges.
+- **Money and skill points** from the town's people: $1,000 + $6,000 × C / (C + 15,000); SP from the square root of
+  the crowd, one more each stage.
+- **Havens.** Drawn with a finger as a loop, snapped to an 8 m plot grid, $2 a plot ($1 a 4 m cell). Gates let
+  people in (no gate: closed). Walls have HP by level (250 to 4,000); zombies hit the weakest first; one plot down
+  breaches the whole haven: its people scatter, its units lose their free reloads, its class buildings stop. A haven
+  inside another is a last line. People living inside start sheltered.
+- **Units on real buildings**, never moved: riflemen (reach and price by footprint), marksmen (an aimed 60° cone,
+  reach by height, mutants first), autoguns (1,000 rounds, never resupplied), mortar crews (price rising with each),
+  rocket racks and long guns to unlock. Inside a haven: free reloads; outside: 20% more, 3 reloads, 12 s to set up.
+- **Building classes** from OpenStreetMap tags and size, working only when wholly inside an intact haven: precincts
+  (officers, Guard or Pursue), loudspeakers, armories, relay masts, airlifts, markets, surplus houses, workshops,
+  depots, command posts, clinics, fuel stores (they blow up). Height and class overlays on the map.
+- **Hazards**: caltrops, mines, oil slicks, charges (Detonate, after 15 s). **Lanes** and **rally points** lead calm
+  people along the streets to your gates.
+- **Abilities**: air drop, muster, sortie, bomb run, pinpoint strike, firebomb, demolish, gun chopper, lift chopper,
+  orbit gunship. Strikes you aim hit everyone; weapons that aim themselves spare people and walls (but not on Brutal).
+- **Zombies** start at a few points (1 to 3 each, out of your guns' reach), bite at once (turning 1 to 2 s later),
+  follow the streets toward people and walls, cross water only on bridges (which blasts bring down, drowning everyone
+  on them), and grow from 1 hp to 30 (3 a minute). From stage 2, swarm knots turn them into bloaters, plated and
+  divers.
+- **People** are calm, wary or panicked; panic on sight of a zombie or fire; run for a gate when one is near.
+- **The end**: every zombie dead; or 10 quiet seconds and a 30 s countdown for stragglers; or a minute with every
+  zombie cut off. Lost if the living fall under the stage's minimum. The score is the share saved; badges Grit,
+  Steel, Honor, Valor, Laurel, Legend; kills listed by unit.
+- **Campaigns**: five of five stages (700 m to 2.8 km) on Mystic, Kinsale, Lindau and two made-up towns. Retry moves
+  the outbreak and keeps your plan, with flags where your havens fell. Fixed or Adaptive, Normal, Hard or Brutal.
+  Units, hazards and abilities unlock by stages cleared; edges by campaigns cleared.
+- **Any place**: the world map takes a tap anywhere (not the United Kingdom); the game fetches the place once from
+  OpenStreetMap through the Overpass API (one request, a 2 km box, a plain User-Agent) and converts it on the phone
+  with the same code as the desktop tool, then plays it offline. Free play with rule changes (unranked).
+- **From the unfinished 2.3 polish**: sound made by the game itself (now with blasts and aircraft), volume controls
+  and a crowd-noise switch, vibration patterns, the world map, the infection heat, a guided first stage (rewritten),
+  larger text, color-blind colors, the safe area.
+- **Performance** (desktop): a 7,000-agent battle steps in about 1 ms on average (worst under 4 ms), with nothing
+  allocated per step; a crowded frame costs the game about 1.5 ms of its own work.
+- **Saves**: a battle saves and loads mid-step (including distance-field work under way) and plays on identically.
+  2.x saves and progress don't carry over (they belong to a different game).
 
 ## 2.2 (2026-11-30)
 

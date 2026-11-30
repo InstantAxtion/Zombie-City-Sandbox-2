@@ -10,6 +10,8 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.media.AudioManager;
+
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -42,6 +44,7 @@ public class MainActivity extends Activity {
     private GameView view;
     private FrameLayout frame;
     private Object backCallback;
+    private AndroidAudio audio;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -53,9 +56,11 @@ public class MainActivity extends Activity {
         frame.setBackgroundColor(Color.BLACK);
         frame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                // edge to edge (always, from Android 15): a notch or a camera hole stays clear of the game
+                // edge to edge (always, from Android 15): the map is drawn under a notch or a camera hole, and the
+                // game keeps its bars and buttons clear of it (the safe area); at the sides the view is inset
                 int[] c = Compat.cutout(insets);
-                v.setPadding(c[0], c[1], c[2], c[3]);
+                v.setPadding(c[0], 0, c[2], 0);
+                game.setInsets(c[1], c[3]);
                 return insets;
             }
         });
@@ -63,6 +68,8 @@ public class MainActivity extends Activity {
         view = new GameView(this, game);
         frame.addView(view);
         getWindow().setBackgroundDrawable(new ColorDrawable(NIGHT));
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        audio = new AndroidAudio(game.mixer);
         immersive();
         backCallback = Compat.registerBack(this, new Runnable() {
             public void run() {
@@ -94,12 +101,14 @@ public class MainActivity extends Activity {
         super.onPause();
         view.pause();
         game.onPause();
+        audio.stop();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         view.resume();
+        audio.start();
         immersive();
     }
 

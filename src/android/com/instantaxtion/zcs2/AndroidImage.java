@@ -22,6 +22,10 @@ final class AndroidImage implements GImage {
         return gfx.set(new Canvas(bitmap), bitmap.getWidth(), bitmap.getHeight());
     }
 
+    public void setPixels(int[] argb, int w, int h) {
+        if (bitmap != null && !bitmap.isRecycled()) bitmap.setPixels(argb, 0, w, 0, 0, w, h);
+    }
+
     public void recycle() {
         // the hardware renderer may still be drawing it this frame: the garbage collector frees it
         bitmap = null;

@@ -12,6 +12,8 @@
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="36" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only to fetch a place the player picks on the world map (OpenStreetMap, through the Overpass API). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Touch, not a d-pad. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

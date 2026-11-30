@@ -58,6 +58,15 @@ final class AndroidPlatform implements Platform {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    public void vibrate(long[] pattern) {
+        try {
+            Vibrator v = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null) v.vibrate(pattern, -1);
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void exit() {
         act.finish();
     }

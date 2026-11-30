@@ -1,45 +1,45 @@
 # Zombie City Sandbox 2
 
-An outbreak containment game for Android phones. Version 2.0 was a new game, written from scratch; 2.1 added
-checkpoints, snipers, quarantine fences, ammunition, reinforcements, better safe zones and ten missions; 2.2 adds
-unlocks: missions in order, tools and towns opened by stars, and force upgrades bought with them.
+A plan-then-hold-out outbreak game for Android phones, on real towns. Version 3.0 rebuilt it around the rules of a
+PC horde-defense game (the mechanics only: our own names, words, look and levels). 2.x was an outbreak containment
+game with squads and checkpoints; it is in the git history.
 
-You get a town (a real one from OpenStreetMap, or a made-up one), a budget and a few minutes' warning. Plan your
-defenses: police, soldiers, snipers, roadblocks, fences, checkpoints at the exits, supply points and safe zones. Then
-start the outbreak, watch it spread in real time and react: move squads, block streets, call in reinforcements,
-resupply, sound the alarm. You're scored on lives saved, evacuated and sheltered, and on
-keeping the infection from getting out of town.
+You get a real town (from OpenStreetMap: three bundled, or any place in the world but the UK, fetched on the phone)
+or a made-up one, money from its population and skill points. With the clock stopped, draw havens with your finger,
+give them gates, put riflemen, marksmen and autoguns on real buildings, lay hazards and lanes, and buy abilities.
+Press Ready: the outbreak starts out of your guns' reach and spreads in real time. Kill every zombie and save as many
+people as you can: the share saved earns a badge.
 
-The design, and the plan for later versions, is in [`docs/V2_DESIGN.md`](docs/V2_DESIGN.md). What changed in each
-version is in [`CHANGELOG.md`](CHANGELOG.md).
+The design (every rule, where it comes from, and our names) is in [`docs/V3_DESIGN.md`](docs/V3_DESIGN.md); the
+research it rests on in [`docs/research/PC_GAME_MECHANICS.md`](docs/research/PC_GAME_MECHANICS.md). What changed in
+each version is in [`CHANGELOG.md`](CHANGELOG.md).
 
-## What's in it (2.2)
+## What's in it (3.0)
 
-* **Towns**: Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made from OpenStreetMap data
-  (Map data © OpenStreetMap contributors, ODbL: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md)), and made-up towns from
-  any seed.
-* **Planning**: a budget; police squads, army squads, sniper teams on rooftops, roadblocks, quarantine fences,
-  checkpoints at the exits, supply points and safe zones; patient zero (reported, your pick, or unknown); Start.
-* **Live**: thousands of people living, fleeing and evacuating through the exits or into safe zones; infection by
-  bite, with a hidden incubation; zombies that chase what they see and follow the scent of people; squads that hold,
-  shoot, run out of ammunition and move; checkpoints that stop the infected at the exits; fences only a crowd can
-  break; reinforcements and supply trucks that come in from the exits; safe zones with guards and a bus out; timed
-  mission events; the town alarm; pause, 1x, 2x and 4x.
-* **Debrief**: lives saved, evacuated, sheltered, infected, breaches, a score and up to three stars.
-* **Missions**: First Response, County Line, River Crossing, County Fair, Harbor Lockdown, Drawbridge, Second Wave,
-  Island Town, Lake Festival, Last Stand; and a quick game on any town.
-* **Progress**: each mission opens when the one before is won; tools unlock as stars add up (police, roadblocks and
-  checkpoints from the start, then safe zones, snipers, army, fences, supply points); Mystic, Kinsale and Lindau open
-  for quick games with their missions. Every star is a command point for force upgrades (ammunition, reinforcements,
-  budget, screening, barriers: three small tiers each, refundable). A Progress screen shows it all.
-* **Saving**: the game in progress is saved when the app is put away or you choose Save and quit; Continue picks it
-  up exactly where it was.
+* **Planning** (paused): havens drawn as loops on an 8 m plot grid ($2 a plot), gates, barriers, walls levelled up
+  side by side; units on buildings (riflemen, marksmen with an aimed cone, autoguns, mortar crews, rocket racks, long
+  guns), their reach from the building's footprint or height; caltrops, mines, oil slicks, charges; lanes and rally
+  points; a loadout of ten abilities bought with skill points, and an edge. Height and class overlays.
+* **Battle** (real time; pause, ½×, 1×, 2×, 4×): thousands of people, calm, wary or panicked, heading for your gates;
+  zombies on the streets, crossing water only on bridges, battering the weakest walls, growing to 30 hp, mutating from
+  stage 2; breaches; special buildings (precincts, loudspeakers, armories, relay masts, airlifts, markets, workshops,
+  depots, command posts, clinics, fuel stores); abilities with aircraft; Guard and Pursue; Detonate.
+* **The end**: cleared, stragglers collapsing after a quiet spell, or a horde cut off; lost under the stage's minimum.
+  The result: the share saved, a badge (Grit to Legend), kills by unit, what it unlocked.
+* **Campaigns**: five campaigns of five growing stages (Mystic, Kinsale, Lindau, two made-up US towns); Retry moves
+  the outbreak and keeps the plan; Fixed or Adaptive; Normal, Hard, Brutal. **Free play** on any town at any size,
+  with rule changes (unranked). **Unlocks** by stages and campaigns cleared.
+* **Any place**: a world map you tap; one Overpass request for a 2 km box; converted on the phone; kept offline.
+  Map data © OpenStreetMap contributors (ODbL): see [`docs/MAP_DATA.md`](docs/MAP_DATA.md).
+* **Feel**: sound made by the game, vibration, a guided first stage, larger text, color-blind colors, every label
+  fitting a 360 dp phone, saves when put away (Continue picks a battle up exactly where it was).
 
 ## Controls
 
-Drag to move the map, pinch to zoom, double tap to zoom in. Pick something in the bottom bar, then tap the map to
-place it; tap something you placed to remove it. While the outbreak is on, tap a squad, then tap the map to send it.
-The back button closes what's open, or pauses.
+One finger pans the map, two pinch to zoom; double tap zooms in. Pick a tool at the bottom, then tap (or drag, for
+havens, barriers, lanes, rally points and caltrops) on the map. With no tool, tap a building, a wall or a haven to see
+it. In battle, tap an ability then the map (drag a strip for a bomb run); tap a unit or officers for their card; drag
+to aim a marksman. The back button closes what's open, or pauses.
 
 ## Building and testing
 
@@ -47,28 +47,40 @@ The game is plain Java with no libraries and no game engine. The game itself (`s
 Android shell is `src/android`; the desktop window, tests and tools are `desktop/src`.
 
 ```
-./test.sh              # the test suite, on a desktop JVM (about a minute)
-./test.sh mission      # only the tests whose names start with "mission"
+./test.sh              # the test suite, on a desktop JVM
+./test.sh sim          # only the tests whose names start with "sim"
 ./test.sh --shots      # the tests, then every screen played through with taps, as screenshots in build/shots
-./test.sh --balance 5  # the balance bot plays every mission on 5 seeds at 4 levels: the star table (about 90 s)
-./test.sh --balance 5 "" 0 0 0 1   # the same with every force upgrade bought
+./test.sh --balance 3  # the bot plays every campaign stage 3 times at three levels: saved %, wins, badges
 ./build.sh             # the signed APK, into release/ZombieCitySandbox2.apk
 ./play.sh              # the game in a desktop window (mouse = finger, wheel = zoom, Esc = back)
 ```
 
-The tests cover determinism (same inputs, same game: hashes of the whole state), replay from the command log, save
-and load mid-game (saved, loaded and played on gives the same game as played straight through), damaged saves, every
-mission's setup and events, a mission won and lost, checkpoints, fences, ammunition and resupply, reinforcements,
-the safe zone bus, 5,000 people (the time a step takes, and that it allocates nothing), no slow steps when fields
-are rebuilt, a save taken mid-rebuild, every button on every screen (each one does something), save and resume
-through the app, the planner's rules, and the OpenStreetMap converter. For progress (2.2): the unlock rules (and that
-every mission's brief only counts on tools a player can have by then), upgrades and their effects, the progress file
-(round trip, a damaged or cut-off file, the backup copy, reset from Settings), unlocking through the screens, a
-game with upgrades saved, loaded and played on the same, a save from 2.1 playing on as 2.1 did, and that every
-upgrade bought doesn't give the basic bot three stars on most missions.
+The tests cover every rule: the money and skill point formulas, badges, zombie hp, prices and modifiers, reach by
+footprint and height; havens (closed outlines, nesting, overlap refused, the haven limit), building shares for free
+reloads and class buildings; infection and turning, water and bridges (blasts and mines bring them down, everyone on
+them drowns, brittle bridges), the landlocked win, the straggler countdown (and a kill resetting it), clearing, the
+minimum, the score; gates (no gate: nobody gets in), breaches (people scatter, units lose free reloads, a flag),
+nested havens holding, zombies battering walls; magazines and reloads, autoguns never reloading; class buildings
+working only wholly inside (precinct officers, relay reach, a breach stopping them); friendly fire by weapon and
+difficulty; abilities (charges, locks, landing, stances, muster); mutants (knots, plating, fire, bloaters on walls);
+determinism, replay from the command log, a different outbreak on retry; saving mid-battle with field work under way;
+no allocation per step; a 7,000-agent battle's speed; the UK block, the Overpass request, converting OSM data on the
+phone's path (the same bytes as the desktop tool) and playing it offline; progress (unlocks, adaptive difficulty, the
+file with its CRC and backup); every button on every screen, planning by finger, save and resume, retry, picking a
+place, the tour, every label fitting a 360 dp phone at both text sizes, the safe area; the sounds, the mixer, that
+sound and drawing never change the battle, vibration, and the cost of a crowded frame.
 
-`java -cp build/test com.instantaxtion.zcs2.v2.Shots dir 1080 2340 2.75` takes the screenshots at another size.
-Making a town from OpenStreetMap data: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md).
+**Balance** (`./test.sh --balance 2`: 5 campaigns x 5 stages x 2 outbreaks): doing nothing loses every stage;
+the basic bot (one square haven, four gates, riflemen) wins 24 of 50 games; the good bot (a haven sized to the money,
+riflemen along the walls, autoguns by the gates, marksmen, stronger walls, air drops and bomb runs aimed at the
+thickest crowds) wins 32 of 50, with badges mostly Laurel on the early stages and losses from stage 3 or 4 of each
+campaign. The stages get harder as they grow; the late stages need what a bot doesn't do well (lanes, class buildings,
+bridges brought down). Some late-stage battles run to the 60-minute safety cap (the outbreak burns out: counted as won
+if enough are saved).
+
+`java -cp build/test com.instantaxtion.zcs2.v2.Shots dir 1080 2340 3` takes the screenshots at another size.
+Making a town from OpenStreetMap data on the desktop: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md) (`OsmImport`, now in
+`src/core` so the phone uses it too).
 
 `build.sh` needs the Android command-line tools: on Ubuntu or Debian,
 `sudo apt-get install aapt dalvik-exchange zipalign apksigner android-sdk-platform-23`.
@@ -78,7 +90,7 @@ builds the APK on every push (signed with the debug key).
 ## Building a release
 
 **The version** is kept in one place, `Texts.VERSION` in `src/core/com/instantaxtion/zcs2/v2/Texts.java`. `build.sh`
-reads it and writes `versionName` (2.2.0) and `versionCode` (major x 100 + minor x 10 + patch: 220) into the APK.
+reads it and writes `versionName` (3.0.0) and `versionCode` (major x 100 + minor x 10 + patch: 300) into the APK.
 For a new version: change `Texts.VERSION`, write its notes in `Texts.WHATS_NEW` and [`CHANGELOG.md`](CHANGELOG.md),
 and build.
 
@@ -102,7 +114,7 @@ install it over the version on the phone. 2.0 keeps both, and its version code (
 
 **The store.** [`store/`](store) holds the listing: `icon-512.png`, `feature-graphic-1024x500.png`, phone
 screenshots (`screenshots/`, from the Shots tool at 1080 x 2340), `short-description.txt`, `full-description.txt`
-and `privacy-policy.md` (no data collected, no network: the app has no Internet permission). The icons are drawn by
+and `privacy-policy.md` (no data collected; the Internet permission is used only to fetch a place the player picks). The icons are drawn by
 `tools/IconGen.java`.
 
 **On the phone.** The app is full screen, portrait, and kept out of a camera cutout. It saves when put away. A crash
@@ -115,15 +127,20 @@ in progress, the settings and the progress file are in Android's backup (`res/xm
 ```
 src/core/com/instantaxtion/zcs2/v2/   the game (no Android code)
     Game, Play, Ui, MapView, MapArt     screens, input, drawing
-    Sim                                 the outbreak: people, zombies, squads, roadblocks, safe zones
-    Town, TownGen, ZcmMap, Maps         towns: the 4 m grid, made-up towns, the .zcm map format, the bundled maps
-    Scenario, Plan, Missions, SaveIO    a game's setup, the player's plan, the missions, saves
-    Progress                            stars, unlocks, force upgrades and the progress file
+    Rules                               every number and formula
+    Sim, Field                          the battle: people, zombies, units, havens, hazards, abilities; distance fields
+    Town, TownGen, ZcmMap, Maps         towns: the 4 m grid, buildings and classes, bridges, made-up towns, maps
+    Scenario, Plan, Layout, SaveIO      a battle's setup, the player's plan, the plan on the town (walls, costs), saves
+    Campaign, Progress                  the campaigns; results, unlocks and the progress file
+    OsmImport, Places                   OpenStreetMap to .zcm (desktop and phone); fetching a place; the UK block
     Texts                               the version, What's new, help and credits
+    Sfx, Mixer, Audio                   the synthesised sounds, the mixer, what plays when (reads the game only)
+    World, Thumbs, Tutorial, Icons      the world map, town pictures, the first-stage tour, icons drawn in code
 src/android/com/instantaxtion/zcs2/   the Android shell (MainActivity, GameView, AndroidGfx, ...)
-desktop/src/com/instantaxtion/zcs2/v2/ tests, the desktop window, the screenshot tool, OsmImport, the balance bot
+desktop/src/com/instantaxtion/zcs2/v2/ tests, the desktop window, the screenshot tool, the balance bot
 assets/maps/                           the bundled towns (.zcm, from OpenStreetMap)
-docs/                                  the design (2.2), map data and its license
+assets/world/land.bin                  the world map's land (Natural Earth, simplified by the desktop's WorldGen)
+docs/                                  the design (3.0, and 2.x), the mechanics research, map data and its license
 ```
 
 The 1.x game (a country-sized sandbox) is in the git history: 1.9 is commit 3eaa9ed.
