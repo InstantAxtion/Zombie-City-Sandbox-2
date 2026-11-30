@@ -70,6 +70,14 @@ file with its CRC and backup); every button on every screen, planning by finger,
 place, the tour, every label fitting a 360 dp phone at both text sizes, the safe area; the sounds, the mixer, that
 sound and drawing never change the battle, vibration, and the cost of a crowded frame.
 
+**Balance** (`./test.sh --balance 2`: 5 campaigns x 5 stages x 2 outbreaks): doing nothing loses every stage;
+the basic bot (one square haven, four gates, riflemen) wins 24 of 50 games; the good bot (a haven sized to the money,
+riflemen along the walls, autoguns by the gates, marksmen, stronger walls, air drops and bomb runs aimed at the
+thickest crowds) wins 32 of 50, with badges mostly Laurel on the early stages and losses from stage 3 or 4 of each
+campaign. The stages get harder as they grow; the late stages need what a bot doesn't do well (lanes, class buildings,
+bridges brought down). Some late-stage battles run to the 60-minute safety cap (the outbreak burns out: counted as won
+if enough are saved).
+
 `java -cp build/test com.instantaxtion.zcs2.v2.Shots dir 1080 2340 3` takes the screenshots at another size.
 Making a town from OpenStreetMap data on the desktop: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md) (`OsmImport`, now in
 `src/core` so the phone uses it too).
