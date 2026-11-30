@@ -902,9 +902,12 @@ final class Play {
             if (bx + bw < 0 || bx > ui.w) continue;
             boolean open = toolOpen(t);
             ui.noHits = true;
+            boolean audit = ui.audit;
+            if (bx < 0 || bx + (bw) > ui.w) ui.audit = false; // partly scrolled out of sight: clipped on purpose
             tile(ui, g, bx, by, bw, bh, TOOL_ICON[t], TOOL_NAME[t], open ? priceCache[t] : lockText(t), TOOL_COLOR[t], tool == t,
                     open, open ? A_TOOL : A_LOCKED, t);
             ui.noHits = false;
+            ui.audit = audit;
             float vx0 = Math.max(bx, 0), vx1 = Math.min(bx + bw, ui.w);
             if (vx1 > vx0) ui.hit(vx0, by, vx1 - vx0, bh, open ? A_TOOL : A_LOCKED, t);
         }
@@ -1023,9 +1026,12 @@ final class Play {
         ui.hit(0, 0, ui.w, ui.h, -1, 0);
         ui.layer();
         float pad = 12 * d, w = ui.w - pad * 2, ts = Math.max(1, ui.textScale);
-        float rowH = 52 * d * ts;
         int rows = Rules.ABILITIES;
-        float h = Math.min(ui.h - ui.top - ui.bottom - 24 * d, (70 + 34) * d * ts + rows * rowH + 60 * d * ts + 60 * d);
+        float avail = ui.h - ui.top - ui.bottom - 24 * d;
+        float fixed = (46 + 4) * d * ts + 44 * d * ts + 64 * d;
+        // rows as tall as fit (every ability shows, on a short phone too)
+        float rowH = Math.max(40 * d, Math.min(52 * d * ts, (avail - fixed) / rows));
+        float h = Math.min(avail, fixed + rows * rowH);
         float y = ui.h - ui.bottom - h - 12 * d;
         ui.card(pad, y, w, h, Ui.BG2);
         ui.hit(pad, y, w, h, -1, 0);
@@ -1033,7 +1039,7 @@ final class Play {
         ui.textFit(cached(67, spLeft(), "", " of ") + sp + " SP left", ui.w - pad - 16 * d, y + 30 * d * ts, 130 * d, 13, Ui.STAR, Gfx.ALIGN_RIGHT, true);
         float ry = y + 46 * d * ts;
         float y1 = y + h - 64 * d;
-        for (int a = 0; a < Rules.ABILITIES && ry + rowH <= y1 - 40 * d * ts; a++) {
+        for (int a = 0; a < Rules.ABILITIES; a++) {
             boolean open = sc.abilities[a];
             int lv = plan.abilities[a];
             g.color(Ui.CARD);
@@ -1050,10 +1056,10 @@ final class Play {
             ui.textFit(sub, tx, cy + 13 * d * ts, room, Ui.T_TINY, open ? Ui.MUTED : Ui.LOCKED, Gfx.ALIGN_LEFT, false);
             ui.unbox();
             if (open) {
-                float bx = pad + w - 108 * d;
-                ui.button(bx, cy - 18 * d, 36 * d, 36 * d, "-", null, Ui.S_SECONDARY, lv > 0, A_LV, a * 2);
+                float bx = pad + w - 108 * d, bs = Math.min(36 * d, rowH - 6 * d);
+                ui.button(bx, cy - bs / 2, 36 * d, bs, "-", null, Ui.S_SECONDARY, lv > 0, A_LV, a * 2);
                 ui.text(cached(68 + a, lv, "", ""), bx + 50 * d, cy + 6 * d, 16, Ui.TEXT, Gfx.ALIGN_CENTER, true);
-                ui.button(bx + 64 * d, cy - 18 * d, 36 * d, 36 * d, "+", null, Ui.S_SECONDARY, lv < Rules.AB_MAX_LEVEL && spLeft() >= Rules.AB_SP[a], A_LV, a * 2 + 1);
+                ui.button(bx + 64 * d, cy - bs / 2, 36 * d, bs, "+", null, Ui.S_SECONDARY, lv < Rules.AB_MAX_LEVEL && spLeft() >= Rules.AB_SP[a], A_LV, a * 2 + 1);
             } else ui.hit(pad + 8 * d, ry, w - 16 * d, rowH - 6 * d, A_LOCKED, 100 + a);
             ry += rowH;
         }
@@ -1117,8 +1123,11 @@ final class Play {
             String sub = abilitySub(a, left);
             boolean ok = left > 0 && !(a == Rules.AB_MUSTER && sim.tick < sim.musterReady);
             ui.noHits = true;
+            boolean audit = ui.audit;
+            if (bx < 0 || bx + (tw) > ui.w) ui.audit = false; // partly scrolled out of sight: clipped on purpose
             tile(ui, g, bx, ty, tw, th, Icons.ABILITY[a], Rules.AB_NAME[a], sub, 0xFF2F6FED, ability == a, ok, A_ABILITY, a);
             ui.noHits = false;
+            ui.audit = audit;
             float vx0 = Math.max(bx, 0), vx1 = Math.min(bx + tw, ui.w);
             if (ok && vx1 > vx0) ui.hit(vx0, ty, vx1 - vx0, th, A_ABILITY, a);
         }
@@ -1126,9 +1135,12 @@ final class Play {
             float bx = pad + k * (tw + gap) - trayScroll;
             boolean ok = sim.tick >= Rules.secs(Rules.LOCK_SECONDS);
             ui.noHits = true;
+            boolean audit = ui.audit;
+            if (bx < 0 || bx + (tw) > ui.w) ui.audit = false; // partly scrolled out of sight: clipped on purpose
             tile(ui, g, bx, ty, tw, th, Icons.DETONATE, "Detonate", ok ? "all charges" : cached(74, (Rules.secs(Rules.LOCK_SECONDS) - sim.tick + 9) / 10, "in ", " s"),
                     0xFFB91C1C, false, ok, A_DETONATE, -1);
             ui.noHits = false;
+            ui.audit = audit;
             float vx0 = Math.max(bx, 0), vx1 = Math.min(bx + tw, ui.w);
             if (ok && vx1 > vx0) ui.hit(vx0, ty, vx1 - vx0, th, A_DETONATE, -1);
         }

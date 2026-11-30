@@ -448,7 +448,8 @@ final class World {
         g.fillCircle(x, hy, r);
         if (!open) Ui.lock(g, x, hy, 4.5f * d, 0xFFE3E6EA);
         else if (st[1] > 0) {
-            ui.text(Integer.toString(st[0]), x, hy + 4.5f * d, 12, c == Ui.STAR ? 0xFF1C2330 : 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
+            g.color(c == Ui.STAR ? 0xFF1C2330 : 0xFFFFFFFF);
+            g.text(Integer.toString(st[0]), x, hy + 4.5f * d, 12 * d * ui.textScale, Gfx.ALIGN_CENTER, true);
         } else Icons.draw(g, Icons.MAP, x, hy, r * 1.2f, 0xFFFFFFFF, d);
         ui.hit(x - 22 * d, hy - 20 * d, 44 * d, y - hy + 28 * d, Game.A_PIN, i);
         // labels keep off the markers

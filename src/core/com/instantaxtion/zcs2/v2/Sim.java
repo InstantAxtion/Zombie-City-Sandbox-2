@@ -486,6 +486,22 @@ public final class Sim {
         return -1;
     }
 
+    /** The cell nearest c where a person may stand (inside a haven too, but not on a barricade), or -1. */
+    private int standNear(int c) {
+        if (c < 0) return -1;
+        int cx = c % W, cy = c / W;
+        for (int r = 0; r <= 12; r++)
+            for (int dy = -r; dy <= r; dy++)
+                for (int dx = -r; dx <= r; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != r) continue;
+                    int px = cx + dx, py = cy + dy;
+                    if (px < 0 || py < 0 || px >= W || py >= H) continue;
+                    int k = py * W + px;
+                    if ((pass[k] & P_HUM) != 0 && lay.wallAt[lay.plotOfCell(k)] == 0) return k;
+                }
+        return -1;
+    }
+
     private void seedCircle(float cx, float cy, float r) {
         seedN = 0;
         int x0 = Math.max(0, (int) ((cx - r) / Town.CELL)), x1 = Math.min(W - 1, (int) ((cx + r) / Town.CELL));
@@ -904,7 +920,7 @@ public final class Sim {
             case Rules.AB_SORTIE: {
                 int u = b;
                 uGone[u] = true;
-                int door = openNear(town.bDoor[uB[u]]);
+                int door = standNear(town.bDoor[uB[u]]);
                 int grpId = newGroup(2, uX[u], uY[u]);
                 for (int k = 0; k < Rules.SORTIE_TROOPERS && door >= 0; k++) {
                     int i = spawn();
@@ -2321,7 +2337,7 @@ public final class Sim {
                     int grpId = evArg[k];
                     for (int s = 0; s < 1 && evLeft[k] > 0; s++) {
                         float ang = rng.nextFloat() * 6.2831855f, rr = (float) Math.sqrt(rng.nextFloat()) * Rules.DROP_RADIUS;
-                        int c = openNear(cellOf(evX0[k] + rr * (float) StrictMath.cos(ang), evY0[k] + rr * (float) StrictMath.sin(ang)));
+                        int c = standNear(cellOf(evX0[k] + rr * (float) StrictMath.cos(ang), evY0[k] + rr * (float) StrictMath.sin(ang)));
                         evLeft[k]--;
                         if (c < 0) continue;
                         int i = spawn();

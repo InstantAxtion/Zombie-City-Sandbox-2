@@ -627,7 +627,6 @@ public final class Game {
 
     private void drawCampaigns(Gfx g) {
         float d = ui.d, top = header(g, "Campaigns"), pad = 14 * d, w = ui.w - pad * 2, ts = Math.max(1, ui.textScale);
-        pill(ui.w - 14 * d, ui.top + 32 * d, "Map", Icons.MAP, A_VIEW, 0);
         Thumbs.start(pf);
         List<Campaign> all = Campaign.all();
         float stageH = Rules.STAGES * (44 * ts + 6) * d;

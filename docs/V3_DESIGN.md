@@ -196,8 +196,9 @@ difficulty. Riflemen, marksmen, autoguns and officers never hit people [R].
 
 ### Outbreak [R]
 * Stage s has `1 + s` outbreak points (Hard and Brutal: one more) [D], each of 1 to 3 zombies [R], at random homes
-  outside every haven and at least 60 m from barricades [O: the reference doesn't say; this keeps a drawn haven
-  meaningful]. Points are drawn from the seed and the attempt number, so a retry moves them [R]. They're hidden while
+  outside every haven, at least 60 m from barricades and out of reach of every planned gun but artillery [O: the
+  reference doesn't say; players there ring outbreaks with paratroopers at the start, so they aren't covered; with
+  nearly everything walled in, they come in where roads leave town]. Points are drawn from the seed and the attempt number, so a retry moves them [R]. They're hidden while
   planning and revealed at Ready [D, uncertain in the reference]. After a breach, a retry shows up to 3 red flags
   where the havens fell [R].
 * **Infection** is a bite: a zombie within 1.5 m bites every 1 s; the victim turns 1 to 2 s later [D] (frozen while
@@ -208,9 +209,11 @@ difficulty. Riflemen, marksmen, autoguns and officers never hit people [R].
 Every zombie has the current hp minus the damage it has taken. Mutants have 3× hp, at most 90 [R?].
 
 ### Movement [R]
-* Zombies walk the street network: open cells (road, path, bridge, ground, park), never buildings or water [R]. They
-  prefer streets (a street cell costs 1, other open ground 3 in their path field) [O: "follow roads"]. Normal speed
-  1.45 m/s, 1.1 × a calm civilian [D].
+* Zombies walk the street network: open cells (road, path, bridge, ground, park), never buildings or water [R]. Their path
+  field runs over every open cell, and they keep to the streets because the streets are what connects [O]. Speed
+  2.5 m/s, a touch faster than a panicked person (2.4 m/s, zig-zagging) and about twice a calm one (1.3 m/s) [O: the
+  spec's default (zombies 1.1 × calm, panicked a little faster than zombies) left our smaller towns' outbreaks crawling;
+  the reference's outbreaks are "quick-spreading" [R]; this is the main tuning deviation].
 * They see people within 50 m [D] and chase the nearest; otherwise they follow a **scent field** to the nearest
   people outside havens or to haven barricades, the weaker barricades first (a plot's HP adds to its distance) [R:
   drawn to crowds and perimeters, weak sections first]. At a barricade or gate they attack it: 2 HP a second each [O].
@@ -234,7 +237,7 @@ divers. Killing them first stops it [R].
 * **Calm**: milling near home; follow lanes, rally points, loudspeakers; walk into a haven through a gate within 60 m
   on their own [R].
 * **Wary** (zombie within 70 m, or gunfire within 60 m): walk away from it [R v0.43.1].
-* **Panicked** (sees a zombie within 40 m [D], or fire): run (2.0 m/s) away from the nearest zombie for 10 s,
+* **Panicked** (sees a zombie within 40 m [D], or fire): run (2.4 m/s, zig-zagging) away from the nearest zombie for 10 s,
   renewed by new threats [R?]; head for an intact haven's gate within 150 m unless that leads toward a zombie [R].
   Lanes and rally points don't steer the panicked [R].
 * **Sheltered**: inside an intact haven they mill about inside. If the haven is breached they panic and look for an

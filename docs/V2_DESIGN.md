@@ -1,5 +1,7 @@
 # Zombie City Sandbox 2, version 2.3: design
 
+> Superseded by [`V3_DESIGN.md`](V3_DESIGN.md) (version 3.0 is a different game). Kept for the history of 2.x.
+
 Version 2.0 is a new game written from scratch. It has one mode: **outbreak containment**. You get a real town
 (from OpenStreetMap) or a generated one, a budget and a few minutes' warning. You plan your defenses, then watch the
 outbreak spread in real time and react. You win by keeping people alive: getting them out of town or into safe
