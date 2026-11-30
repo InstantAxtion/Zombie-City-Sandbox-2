@@ -129,8 +129,6 @@ public final class Stats {
         int k = e.kills[i], uid = e.uid[i];
         // one line per person: found by who they are (their uid), and named in full so two people who share a
         // surname aren't taken for one fighter listed twice
-        String name = (e.armed(i) ? Ranks.title(e.kind[i], e.rank[i]) + " " + Names.person(w.seed, uid) : w.nameOf(i))
-                + (e.armed(i) ? ", " + w.unitOf(i).name : "");
         int slot = -1;
         for (int j = 0; j < 10; j++) if (bestKills[j] > 0 && bestUid[j] == uid) slot = j;
         if (slot < 0) {
@@ -139,6 +137,9 @@ public final class Stats {
             if (bestKills[low] >= k) return;
             slot = low;
         }
+        // (the name only once it's on the list: most kills don't change it)
+        String name = (e.armed(i) ? Ranks.title(e.kind[i], e.rank[i]) + " " + Names.person(w.seed, uid) : w.nameOf(i))
+                + (e.armed(i) ? ", " + w.unitOf(i).name : "");
         bestUid[slot] = uid;
         bestKills[slot] = k;
         bestName[slot] = name;

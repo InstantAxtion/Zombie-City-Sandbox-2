@@ -12,6 +12,7 @@ Better to watch.
 - Lifelike people (freezing, spreading panic, helping the bitten, fighting back) and zombies (gaits, milling, feeding, banging on doors, searching).
 - More detail close up: varied clothes, rotting zombie types, litter, building damage in stages, plank barricades, open-door cars, better night look.
 - Bigger battles that swing both ways: police, Guard then army; digging in, falling back to bridges and rivers, comebacks, horde waves, ammo trucks.
+- Performance: big scaled layers (ground, dark, vignette) kept at screen size on software canvases (desktop street frames about 38% faster, pixel-identical), autosave snapshot about 2x quicker, fewer per-step allocations, leaner Android Canvas paint state; new SimBench and StreetBench call timing.
 
 ## 1.7 (2026-11-29)
 

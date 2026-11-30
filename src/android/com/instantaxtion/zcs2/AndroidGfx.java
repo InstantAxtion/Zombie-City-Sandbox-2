@@ -39,44 +39,70 @@ final class AndroidGfx implements Gfx {
     public int width() { return w; }
     public int height() { return h; }
 
+    /**
+     * The colour asked for, and the one each paint has: a paint's colour is set as it's next used (a frame asks for a
+     * colour thousands of times, most of them for one kind of shape, so setting all four paints each time is waste).
+     */
+    private int col = 0xFF000000, fillCol = 0xFF000000, strokeCol = 0xFF000000, textCol = 0xFF000000, ptsCol = 0xFF000000;
+
     public void color(int argb) {
-        fill.setColor(argb);
-        stroke.setColor(argb);
-        text.setColor(argb);
-        pts.setColor(argb);
+        col = argb;
+    }
+
+    private Paint fill() {
+        if (fillCol != col) fill.setColor(fillCol = col);
+        return fill;
+    }
+
+    private Paint stroke(float lw) {
+        if (strokeCol != col) stroke.setColor(strokeCol = col);
+        if (lw != strokeW) stroke.setStrokeWidth(strokeW = lw);
+        return stroke;
+    }
+
+    private float strokeW = 0, textSize = -1;
+    private boolean textBold, faceSet;
+    private int textAlign = -1;
+
+    private Paint text(float size, int align, boolean bold) {
+        if (textCol != col) text.setColor(textCol = col);
+        float sz = round(size);
+        if (sz != textSize) text.setTextSize(textSize = sz);
+        if (bold != textBold || !faceSet) {
+            text.setTypeface((textBold = bold) ? BOLD : Typeface.DEFAULT);
+            faceSet = true;
+        }
+        if (align != textAlign) text.setTextAlign((textAlign = align) == ALIGN_CENTER ? Paint.Align.CENTER : align == ALIGN_RIGHT ? Paint.Align.RIGHT : Paint.Align.LEFT);
+        return text;
     }
 
     public void fillRect(float x, float y, float ww, float hh) {
-        c.drawRect(x, y, x + ww, y + hh, fill);
+        c.drawRect(x, y, x + ww, y + hh, fill());
     }
 
     public void strokeRect(float x, float y, float ww, float hh, float lw) {
-        stroke.setStrokeWidth(lw);
-        c.drawRect(x, y, x + ww, y + hh, stroke);
+        c.drawRect(x, y, x + ww, y + hh, stroke(lw));
     }
 
     public void fillRoundRect(float x, float y, float ww, float hh, float r) {
         rect.set(x, y, x + ww, y + hh);
-        c.drawRoundRect(rect, r, r, fill);
+        c.drawRoundRect(rect, r, r, fill());
     }
 
     public void line(float x1, float y1, float x2, float y2, float lw) {
-        stroke.setStrokeWidth(lw);
-        c.drawLine(x1, y1, x2, y2, stroke);
+        c.drawLine(x1, y1, x2, y2, stroke(lw));
     }
 
     public void lines(float[] xy, int n, float lw) {
-        stroke.setStrokeWidth(lw);
-        c.drawLines(xy, 0, n * 4, stroke);
+        c.drawLines(xy, 0, n * 4, stroke(lw));
     }
 
     public void fillCircle(float cx, float cy, float r) {
-        c.drawCircle(cx, cy, r, fill);
+        c.drawCircle(cx, cy, r, fill());
     }
 
     public void strokeCircle(float cx, float cy, float r, float lw) {
-        stroke.setStrokeWidth(lw);
-        c.drawCircle(cx, cy, r, stroke);
+        c.drawCircle(cx, cy, r, stroke(lw));
     }
 
     public void fillPoly(float[] xy, int n) {
@@ -84,11 +110,14 @@ final class AndroidGfx implements Gfx {
         path.moveTo(xy[0], xy[1]);
         for (int i = 1; i < n; i++) path.lineTo(xy[i * 2], xy[i * 2 + 1]);
         path.close();
-        c.drawPath(path, fill);
+        c.drawPath(path, fill());
     }
 
+    private float ptsW = 0;
+
     public void points(float[] xy, int n, float size) {
-        pts.setStrokeWidth(size);
+        if (ptsCol != col) pts.setColor(ptsCol = col);
+        if (size != ptsW) pts.setStrokeWidth(ptsW = size);
         c.drawPoints(xy, 0, n * 2, pts);
     }
 
@@ -98,30 +127,28 @@ final class AndroidGfx implements Gfx {
     }
 
     public void text(String s, float x, float y, float size, int align, boolean bold) {
-        text.setTextSize(round(size));
-        text.setTypeface(bold ? BOLD : Typeface.DEFAULT);
-        text.setTextAlign(align == ALIGN_CENTER ? Paint.Align.CENTER : align == ALIGN_RIGHT ? Paint.Align.RIGHT : Paint.Align.LEFT);
-        c.drawText(s, x, y, text);
+        c.drawText(s, x, y, text(size, align, bold));
     }
 
     public void textHalo(String s, float x, float y, float size, int align, boolean bold, int halo, float hw) {
-        int col = text.getColor();
-        text.setTextSize(round(size));
-        text.setTypeface(bold ? BOLD : Typeface.DEFAULT);
-        text.setTextAlign(align == ALIGN_CENTER ? Paint.Align.CENTER : align == ALIGN_RIGHT ? Paint.Align.RIGHT : Paint.Align.LEFT);
+        text(size, align, bold);
         text.setStyle(Paint.Style.STROKE);
         text.setStrokeJoin(Paint.Join.ROUND);
         text.setStrokeWidth(hw * 2);
         text.setColor(halo);
         c.drawText(s, x, y, text);
         text.setStyle(Paint.Style.FILL);
-        text.setColor(col);
+        text.setColor(textCol = col);
         c.drawText(s, x, y, text);
     }
 
     public float textWidth(String s, float size, boolean bold) {
-        text.setTextSize(round(size));
-        text.setTypeface(bold ? BOLD : Typeface.DEFAULT);
+        float sz = round(size);
+        if (sz != textSize) text.setTextSize(textSize = sz);
+        if (bold != textBold || !faceSet) {
+            text.setTypeface((textBold = bold) ? BOLD : Typeface.DEFAULT);
+            faceSet = true;
+        }
         return text.measureText(s);
     }
 

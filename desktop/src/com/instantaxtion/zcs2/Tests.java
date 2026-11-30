@@ -3492,6 +3492,46 @@ public final class Tests {
                 w.shutdown();
             }
         });
+        test("perf: the ground and vignette kept at screen size draw exactly what scaling them each frame does", new T() {
+            public void run() throws Exception {
+                DesktopPlatform pf = new DesktopPlatform(new java.io.File("build/test-work-still"));
+                World w = game(5, 1536, "lab_leak", 1);
+                w.rules.v[Rules.TIME] = 2; // night: the dark of the unlit places is a kept layer too
+                play(w, 10, false);
+                Region.Settlement cap = w.r.city();
+                Camera cam = new Camera();
+                cam.dp = 2;
+                cam.setScreen(540, 1170, w.r.px());
+                cam.cx = cap.cx * 16f;
+                cam.cy = cap.cy * 16f;
+                boolean was = WorldView.softCanvas;
+                try {
+                    for (float zoom : new float[]{0.5f, 1.5f, 3.2f}) {
+                        cam.zoom = zoom;
+                        cam.update(0, w.r.px());
+                        int[][] px = new int[2][];
+                        for (int pass = 0; pass < 2; pass++) {
+                            WorldView.softCanvas = pass == 0;
+                            WorldView v = new WorldView(w, pf);
+                            v.offline = true;
+                            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(540, 1170, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                            DesktopGfx g = new DesktopGfx(img.createGraphics(), 540, 1170);
+                            // (the same time on screen each pass: the world doesn't move, the view's clock is reset)
+                            for (int k = 0; k < 4; k++) v.draw(g, cam, 0);
+                            if (pass == 0) check(v.stillCopies() > 0, "zoom " + zoom + ": the kept layers were never used");
+                            else check(v.stillCopies() == 0, "zoom " + zoom + ": kept layers used with the software canvas off");
+                            px[pass] = img.getRGB(0, 0, 540, 1170, null, 0, 540);
+                        }
+                        int diff = 0;
+                        for (int i = 0; i < px[0].length; i++) if (px[0][i] != px[1][i]) diff++;
+                        check(diff == 0, "zoom " + zoom + ": " + diff + " pixels differ with the layers kept");
+                    }
+                } finally {
+                    WorldView.softCanvas = was;
+                    w.shutdown();
+                }
+            }
+        });
         test("save: a failing autosave keeps the last ones, and says so once, not every time", new T() {
             public void run() throws Exception {
                 java.io.File dir = new java.io.File("build/test-work-autosave-bad");

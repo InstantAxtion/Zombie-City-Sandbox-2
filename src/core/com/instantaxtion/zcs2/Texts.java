@@ -70,6 +70,7 @@ final class Texts {
             "- Abandoned cars with doors open, and people easier to see at night.",
             "- People panic, freeze, help the bitten and fight back; the old are slower.",
             "- Zombies shamble, mill, feed, bang on doors and search where they lost you.",
+            "- Smoother: autosaves hitch less and close-up drawing does less work each frame.",
             "",
             "1.7  Biggest update yet",
             "- 12 scenarios with goals, a clock and 1 to 3 stars: Patient Zero, Last Ferry, Hold the Bridge and more.",

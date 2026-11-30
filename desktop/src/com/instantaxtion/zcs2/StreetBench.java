@@ -129,6 +129,13 @@ public final class StreetBench {
             CountingGfx cg = new CountingGfx(g);
             for (int k = 0; k < 5; k++) view.draw(cg, cam, 0.016f);
             System.out.println("    " + cg.summary(5));
+            if (Boolean.getBoolean("zcs2.calls")) {
+                // -Dzcs2.calls=true: the costliest drawing calls, by the line that made them
+                TimingGfx tg = TimingGfx.wrap(g);
+                Gfx pg = tg.gfx();
+                for (int k = 0; k < 10; k++) view.draw(pg, cam, 0.016f);
+                System.out.print(tg.top(30, 10));
+            }
             sb = new StringBuilder("    modules:");
             for (int m = 0; m < w.modules.size(); m++) {
                 long t1 = System.nanoTime();

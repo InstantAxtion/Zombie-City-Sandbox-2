@@ -33,6 +33,8 @@ public final class MapPainter {
     private int seenChanges;
     public int painted;
     /** Time spent painting pictures, ns (for drawing budgets and probes). */
+    /** Counts each change to the pictures (a still layer at screen size is kept while it stays the same). */
+    public int gen;
     public long paintNs;
     public boolean realistic = true;
 
@@ -289,6 +291,7 @@ public final class MapPainter {
         for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) regionPixels[y * iw + x] = tileColor(r, x * st, y * st, true);
         regionImage = pf.newImage(iw, ih);
         regionImage.setPixels(regionPixels, iw, ih);
+        gen++;
     }
 
     /** Redraws what changed on the map since last time (rubble, blown bridges): only the changed rectangles. */
@@ -330,6 +333,7 @@ public final class MapPainter {
             for (int y = y0; y <= y1; y++)
                 for (int x = x0; x <= x1; x++) regionPixels[y * iw + x] = tileColor(r, x * st, y * st, true);
             regionImage.updatePixels(regionPixels, y0 * iw + x0, iw, x0, y0, Math.min(iw, x1 + 1) - x0, Math.min(ih, y1 + 1) - y0);
+            gen++;
             // drop the chunks it touched (and those near enough for their shores and edges to change)
             for (int cy = Math.max(0, d[1] - M) / CHUNK; cy <= Math.min(r.H - 1, Math.max(0, d[3] + M)) / CHUNK; cy++)
                 for (int cx = Math.max(0, d[0] - M) / CHUNK; cx <= Math.min(r.W - 1, Math.max(0, d[2] + M)) / CHUNK; cx++) {
@@ -389,6 +393,7 @@ public final class MapPainter {
             farmTracks(pix, cx * CHUNK, cy * CHUNK, ppt, side);
         }
         img.setPixels(pix, side, side);
+        gen++;
         if (hasLanes(cx * CHUNK, cy * CHUNK, lvl)) paintLanes(img.gfx(), cx * CHUNK, cy * CHUNK, ppt, lvl);
         cache.put(k, img);
         cacheBytes += bytes(lvl);

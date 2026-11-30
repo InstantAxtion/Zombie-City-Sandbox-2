@@ -111,6 +111,9 @@ public final class Forces extends Module {
         return n;
     }
 
+    /** templateFor's count of the people each kind of squad needs (kept: it's asked for every facility searched). */
+    private int[] need = new int[0];
+
     /** The best squad this facility can send right now, or null. */
     public Content.SquadT templateFor(Region.Facility f, int faction, int zombies) {
         if (f.pool == null || !w.strat.online(f.id)) return null;
@@ -125,9 +128,11 @@ public final class Forces extends Module {
             if (!home) continue;
             // need at least half its people
             int have = 0;
-            int[] need = new int[w.c.units.size()];
+            int nu = w.c.units.size();
+            if (need.length < nu) need = new int[nu];
+            java.util.Arrays.fill(need, 0, nu, 0);
             for (Content.Unit u : t.units) need[u.index]++;
-            for (int i = 0; i < need.length; i++) have += Math.min(need[i], f.pool[i]);
+            for (int i = 0; i < nu; i++) have += Math.min(need[i], f.pool[i]);
             if (have * 2 < t.units.length) continue;
             int score = have * 10;
             // heavier squads for bigger fights

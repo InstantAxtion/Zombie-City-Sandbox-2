@@ -423,14 +423,17 @@ public final class SaveIO {
 
     private static void modules(DataOutputStream o, World w) throws IOException {
         o.writeInt(w.modules.size());
+        // each module's bytes into one buffer used over (no locking, no growing from 32 bytes, no copy out): the
+        // autosave's snapshot is taken on the frame
+        Snapshot bo = new Snapshot(1 << 20);
+        DataOutputStream mo = new DataOutputStream(bo);
         for (Module m : w.modules) {
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            DataOutputStream mo = new DataOutputStream(bo);
+            bo.n = 0;
             m.save(mo);
             mo.flush();
             o.writeUTF(m.id());
-            o.writeInt(bo.size());
-            o.write(bo.toByteArray());
+            o.writeInt(bo.n);
+            o.write(bo.buf, 0, bo.n);
         }
     }
 

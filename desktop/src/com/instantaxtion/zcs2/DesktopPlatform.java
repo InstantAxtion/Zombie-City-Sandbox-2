@@ -18,6 +18,8 @@ public final class DesktopPlatform implements Platform {
     public DesktopPlatform(File dir) {
         this.dir = dir;
         dir.mkdirs();
+        // Java2D draws in software: keep the big still layers at the screen's size (-Dzcs2.still=false: as a phone does)
+        WorldView.softCanvas = !"false".equals(System.getProperty("zcs2.still"));
     }
 
     public GImage newImage(int w, int h) { return new DesktopGfx.Img(w, h); }

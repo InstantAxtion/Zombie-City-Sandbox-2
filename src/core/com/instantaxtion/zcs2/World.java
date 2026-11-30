@@ -465,18 +465,39 @@ public final class World {
         time += DT;
         if (tick % 20 == 0) secondly(1f);
         else if (act.fresh) act.update(); // a new sparse game's first step
+        long[] pn = stepNs;
+        long t = pn != null ? System.nanoTime() : 0;
         sp.build(e);
+        if (pn != null) t = stepPart(pn, 0, t);
         if (tick % 10 == 1) flow.build(this);
+        if (pn != null) t = stepPart(pn, 1, t);
         sq.update();
         aai.prepare();
         undead.prepare();
+        if (pn != null) t = stepPart(pn, 2, t);
         parallel(thinkJob);
+        if (pn != null) t = stepPart(pn, 3, t);
         applyIntents();
+        if (pn != null) t = stepPart(pn, 4, t);
         parallel(moveJob);
+        if (pn != null) t = stepPart(pn, 5, t);
         veh.update();
         combat.bodies();
+        if (pn != null) t = stepPart(pn, 6, t);
         for (int i = 0; i < modules.size(); i++) modules.get(i).step();
+        if (pn != null) t = stepPart(pn, 7, t);
         fx.update(DT);
+        if (pn != null) stepPart(pn, 8, t);
+    }
+
+    /** Benches: when set, the time spent in each part of step() is added up here (ns), named by STEP_PARTS. */
+    public static long[] stepNs;
+    public static final String[] STEP_PARTS = {"spatial", "flow", "squads", "think", "intents", "move", "vehicles+bodies", "modules", "effects"};
+
+    private static long stepPart(long[] pn, int k, long t0) {
+        long t = System.nanoTime();
+        pn[k] += t - t0;
+        return t;
     }
 
     /** Tests: the parallel phases of national maps read only resident pages, or Region throws (Region.strictPages). */

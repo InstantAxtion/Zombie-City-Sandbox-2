@@ -457,6 +457,16 @@ final class CivAI {
         e.gy[i] = by;
     }
 
+    /** The turns tried, nearest the way first, and their cosines and sines (worked out once, not per step per person). */
+    private static final float[] TURNS = {0, 0.6f, -0.6f, 1.2f, -1.2f, 1.9f, -1.9f, 2.6f, -2.6f};
+    private static final float[] TURN_COS = new float[TURNS.length], TURN_SIN = new float[TURNS.length];
+    static {
+        for (int k = 0; k < TURNS.length; k++) {
+            TURN_COS[k] = (float) Math.cos(TURNS[k]);
+            TURN_SIN[k] = (float) Math.sin(TURNS[k]);
+        }
+    }
+
     /** Heads along (dx, dy), feeling round obstacles, keeping a little space from others. */
     void steer(int i, float dx, float dy, float speed, Parallel.Scratch s) {
         Ents e = w.e;
@@ -469,10 +479,9 @@ final class CivAI {
         float len = (float) Math.sqrt(dx * dx + dy * dy);
         dx /= len;
         dy /= len;
-        float[] turns = {0, 0.6f, -0.6f, 1.2f, -1.2f, 1.9f, -1.9f, 2.6f, -2.6f};
         float ox = dx, oy = dy;
-        for (float t : turns) {
-            float c = (float) Math.cos(t), sn = (float) Math.sin(t);
+        for (int k = 0; k < TURNS.length; k++) {
+            float c = TURN_COS[k], sn = TURN_SIN[k];
             float rx = dx * c - dy * sn, ry = dx * sn + dy * c;
             if (w.r.walkableResidentPx(x + rx * 12, y + ry * 12)) { // (a page off the active set counts as blocked, as the think phase must)
                 ox = rx;

@@ -35,6 +35,13 @@ public final class Spatial implements ActiveSet.Paged {
     static final int BLK = 4;
     private final int bw;
     private int[] lBlk, zBlk;
+    /** 1024 px squares (4 x 4 blocks), counted the same way: a wide search over empty streets is answered by a
+     *  handful of these instead of dozens of blocks. Laid out row by row (sw x sw), every page or none. */
+    private final int sw;
+    private final int[] lSup, zSup;
+    private int[] touchedSup = new int[1024];
+    /** Each one's cell, from the counting pass (the filling pass reads it back instead of working it out again). */
+    private int[] entCell = new int[1024];
     // the page table: cells past ex / ey (and blocks past bex / bey) are the edge cells, numbered 1..; 0 is the empty
     // cell (and block) every page that isn't active shares; page cells start at cellOff (blocks at blkOff)
     private final int[] slotOf;
@@ -54,6 +61,9 @@ public final class Spatial implements ActiveSet.Paged {
         secSol = new int[ns];
         secBuild = new int[ns];
         bw = cw / BLK + 1;
+        sw = (bw + 3) / 4;
+        lSup = new int[sw * sw];
+        zSup = new int[sw * sw];
         this.r = r;
         slotOf = act.slotOf;
         ppw = act.pw;
@@ -128,6 +138,18 @@ public final class Spatial implements ActiveSet.Paged {
         float bs = CELL * BLK;
         int x0 = Math.max(0, (int) ((x - rad) / bs)), x1 = Math.min(bw - 1, (int) ((x + rad) / bs));
         int y0 = Math.max(0, (int) ((y - rad) / bs)), y1 = Math.min(bw - 1, (int) ((y + rad) / bs));
+        if (x1 - x0 + y1 - y0 > 2) {
+            // a wide search: the 1024 px squares first (most of them empty)
+            int[] sup = blk == zBlk ? zSup : lSup;
+            boolean any = false;
+            for (int sy = y0 >> 2; sy <= y1 >> 2 && !any; sy++)
+                for (int sx = x0 >> 2; sx <= x1 >> 2; sx++)
+                    if (sup[sy * sw + sx] > 0) {
+                        any = true;
+                        break;
+                    }
+            if (!any) return false;
+        }
         if (dense) {
             for (int by = y0; by <= y1; by++) {
                 int row = 1 + by * bw;
@@ -169,6 +191,8 @@ public final class Spatial implements ActiveSet.Paged {
         for (int k = 0; k < touchedN; k++) {
             int b = touchedBlk[k];
             lBlk[b] = zBlk[b] = 0;
+            int q = touchedSup[k];
+            lSup[q] = zSup[q] = 0;
         }
         touchedN = 0;
         for (int k = 0; k < secTouchedN; k++) {
@@ -182,6 +206,7 @@ public final class Spatial implements ActiveSet.Paged {
         }
         // count (in zEnd / lEnd), noting each cell the first time it's used
         int nz = 0, nl = 0, nc = 0;
+        if (entCell.length < e.top) entCell = new int[e.top * 2];
         for (int i = 0; i < e.top; i++) {
             if (e.loc[i] != Ents.FREE) continue;
             int cx = cellX(e.x[i]), cy = cellY(e.y[i]);
@@ -201,22 +226,27 @@ public final class Spatial implements ActiveSet.Paged {
             }
             // someone on a page that isn't active (only for a moment, if ever: the active set follows everyone)
             // is counted but in no cell
+            entCell[i] = c;
             if (c == 0) continue;
-            int b = block(cx / BLK, cy / BLK);
+            int b = block(cx / BLK, cy / BLK), q = (cy >> 4) * sw + (cx >> 4);
             if (zEnd[c] == 0 && lEnd[c] == 0) {
                 if (touchedN == touched.length) {
                     touched = Arrays.copyOf(touched, touchedN * 2);
                     touchedBlk = Arrays.copyOf(touchedBlk, touchedN * 2);
+                    touchedSup = Arrays.copyOf(touchedSup, touchedN * 2);
                 }
                 touchedBlk[touchedN] = b;
+                touchedSup[touchedN] = q;
                 touched[touchedN++] = c;
             }
             if (z) {
                 zEnd[c]++;
                 zBlk[b]++;
+                zSup[q]++;
             } else {
                 lEnd[c]++;
                 lBlk[b]++;
+                lSup[q]++;
             }
         }
         if (zList.length < nz) zList = new int[nz * 2];
@@ -235,7 +265,7 @@ public final class Spatial implements ActiveSet.Paged {
         // fill, in entity order (so each cell lists its people in the same order as before)
         for (int i = 0; i < e.top; i++) {
             if (e.loc[i] != Ents.FREE) continue;
-            int c = cellOf(e.x[i], e.y[i]);
+            int c = entCell[i];
             if (c == 0) continue;
             if (e.kind[i] == Ents.ZOMBIE) zList[zEnd[c]++] = i;
             else lList[lEnd[c]++] = i;

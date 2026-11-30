@@ -84,6 +84,8 @@ public final class NationPainter {
     private final GImage[] spare = new GImage[DTPP.length + 1];
     /** District pictures painted, and the time spent painting them (ns), for probes. */
     public int painted;
+    /** Counts each change to the pictures (a still layer at screen size is kept while it stays the same). */
+    public int gen;
     public long paintNs;
 
     /** The ground's colours: MapPainter's palette for the nation's biome. */
@@ -127,9 +129,11 @@ public final class NationPainter {
         int[] px = countryPixels(side);
         countryImage = pf.newImage(side, side);
         countryImage.setPixels(px, side, side);
+        gen++;
         int[] tp = tintPixels();
         tintImage = pf.newImage(n.sw, n.sw);
         tintImage.setPixels(tp, n.sw, n.sw);
+        gen++;
     }
 
     /** An avenue long enough to be a road between places rather than a town's street. */
@@ -1021,6 +1025,7 @@ public final class NationPainter {
         spare[lvl] = null;
         if (img == null) img = pf.newImage(FINE, FINE);
         img.setPixels(px, FINE, FINE);
+        gen++;
         paintNs += System.nanoTime() - t0;
         painted++;
         store(k, lvl, img);
@@ -1064,6 +1069,7 @@ public final class NationPainter {
         spare[lvl] = null;
         if (img == null) img = pf.newImage(side, side);
         img.setPixels(px, side, side);
+        gen++;
         paintNs += System.nanoTime() - t0;
         painted++;
         store(k, lvl, img);

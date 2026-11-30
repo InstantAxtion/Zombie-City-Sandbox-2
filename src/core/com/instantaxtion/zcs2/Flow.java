@@ -168,8 +168,10 @@ public final class Flow implements ActiveSet.Paged {
         }
         Ents e = wd.e;
         // sources by starting distance: the living at 0, noises further out the quieter they are
-        int[][] levels = new int[MAXD + 1][];
-        int[] counts = new int[MAXD + 1];
+        // (kept from build to build: each level's array only grows)
+        int[][] levels = this.levels;
+        int[] counts = this.counts;
+        Arrays.fill(counts, 0);
         float cs = Tile.SIZE * Region.NAV;
         for (int i = 0; i < e.top; i++) {
             if (e.loc[i] != Ents.FREE || e.kind[i] == Ents.ZOMBIE) continue;
@@ -263,6 +265,9 @@ public final class Flow implements ActiveSet.Paged {
             qn = qn2;
         }
     }
+
+    private final int[][] levels = new int[MAXD + 1][];
+    private final int[] counts = new int[MAXD + 1];
 
     private void add(int[][] levels, int[] counts, int d, int cx, int cy) {
         if (cx < 0 || cy < 0 || cx >= w || cy >= h) return;

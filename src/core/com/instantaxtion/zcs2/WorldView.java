@@ -172,6 +172,8 @@ public final class WorldView {
         smoke = sprite(0x3A3836, 1.1f);
         shadow = sprite(0x000000, 1.2f);
         vignette = vignetteImage();
+        groundLayer = new StillLayer(pf);
+        vignetteLayer = new StillLayer(pf);
     }
 
     /** A soft round sprite: the colour fading out from the middle. */
@@ -190,6 +192,13 @@ public final class WorldView {
         return img;
     }
 
+    /**
+     * A software canvas (the desktop's Java2D): the big scaled layers (the ground, the dark, the vignette) are kept at
+     * the screen's size while they stay the same (see StillLayer). Off on a phone, whose canvas scales on its GPU.
+     */
+    public static boolean softCanvas;
+    private StillLayer groundLayer, vignetteLayer;
+
     /** The vignette's rows at the top and bottom, and columns at the sides, that aren't clear (of its 64). */
     private int vigRows, vigCols;
 
@@ -197,8 +206,8 @@ public final class WorldView {
      * The darkening towards the screen's edges: its picture stretched over the screen, but only the bands round the
      * edges where it isn't clear (about half the screen), so the middle costs nothing.
      */
-    private void vignette(Gfx g) {
-        int n = vignette.width(), W = g.width(), H = g.height();
+    private void vignette(Gfx g, Gfx screen) {
+        int n = vignette.width(), W = screen.width(), H = screen.height();
         if (vigRows * 2 >= n || vigCols * 2 >= n) {
             g.image(vignette, 0, 0, W, H);
             return;
@@ -386,7 +395,11 @@ public final class WorldView {
         if (prof != null) profT = profClock != null ? profClock.ns() : System.nanoTime();
         g.color(MapPainter.GROUND[Tile.DEEP]);
         g.fillRect(0, 0, g.width(), g.height());
-        ground(g, cam);
+        // the ground's pictures: kept as one picture the size of the screen while they and the camera stay the same (a
+        // software canvas only, see StillLayer; the blood isn't in it: in a fight it changes every few frames)
+        long gen = ((long) map.gen << 32) ^ (np != null ? np.gen & 0xFFFFFFFFL : 0);
+        ground(groundLayer.begin(g, softCanvas, true, MapPainter.GROUND[Tile.DEEP], gen), cam);
+        groundLayer.end(1);
         prof(0);
         float x0 = cam.x0() - 80, y0 = cam.y0() - 80, x1 = cam.x1() + 80, y1 = cam.y1() + 80;
         smoothLines(g, cam, x0, y0, x1, y1);
@@ -433,7 +446,8 @@ public final class WorldView {
             g.fillCircle(bx, by, br);
         }
         if (aimX >= 0) reticle(g, cam);
-        vignette(g);
+        vignette(vignetteLayer.begin(g, softCanvas, false, 0, 0), g);
+        vignetteLayer.end(1);
         prof(12);
     }
 
@@ -1987,8 +2001,15 @@ public final class WorldView {
         g.points(pts, n, size);
     }
 
+    /** For the tests and benches: frames the ground and the vignette were copied from their kept pictures. */
+    int stillCopies() {
+        return groundLayer.copies + vignetteLayer.copies;
+    }
+
     /** Lets the sprites go (memory is short, or they're switched off); they're drawn again as needed. */
     public void trimSprites() {
+        groundLayer.drop();
+        vignetteLayer.drop();
         if (sprites != null) sprites.clear();
         if (roofSprites != null) roofSprites.clear();
         sprites = roofSprites = null;
@@ -4930,6 +4951,9 @@ public final class WorldView {
         float spp = 0.5f;
         /** Built with nothing on it. */
         boolean clear;
+        /** Times built, and its picture as it's laid over the screen (kept at screen size while the same). */
+        int builds;
+        StillLayer layer;
         static final int WIN = 160, COARSE = 4;
 
         SecMap(int kind) {
@@ -5054,6 +5078,7 @@ public final class WorldView {
             }
             img.setPixels(px, iw, ih);
             builtAt = time;
+            builds++;
         }
 
         /** A 3x3 box blur. */
@@ -5103,7 +5128,17 @@ public final class WorldView {
             // (nothing on it, as when every place has its power: nothing to stretch over the screen)
             if (clear) return;
             float cs = w.r.sect * Tile.SIZE, pxW = cs * spp;
-            g.image(img, cam.toScreenX(sx0 * cs), cam.toScreenY(sy0 * cs), iw * pxW * cam.zoom, ih * pxW * cam.zoom, alpha);
+            float x = cam.toScreenX(sx0 * cs), y = cam.toScreenY(sy0 * cs), sw = iw * pxW * cam.zoom, sh = ih * pxW * cam.zoom;
+            if (!softCanvas) {
+                if (layer != null) layer.drop();
+                layer = null;
+                g.image(img, x, y, sw, sh, alpha);
+                return;
+            }
+            // (kept at the screen's size at full strength, laid over faded)
+            if (layer == null) layer = new StillLayer(pf);
+            layer.begin(g, true, false, 0, builds).image(img, x, y, sw, sh);
+            layer.end(alpha);
         }
     }
 
