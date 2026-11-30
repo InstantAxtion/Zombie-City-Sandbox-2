@@ -535,7 +535,15 @@ public final class Forces extends Module {
             }
         }
         if (best == null) return;
-        float give = Math.min(best.ammo - 1000, Math.min(want - f.hq.ammo, 150 * dt));
+        float rate = 150;
+        if (w.battles.on()) {
+            // (the battle arc: ammunition comes up by truck, a load at a time, and hardly at all to a unit the dead
+            // have all but surrounded: isolated units run dry)
+            rate = w.rule("truckRate", 45);
+            int s = w.r.sectorOfPx(f.hq.x, f.hq.y);
+            if (w.sec.zIn[s] > armedAt(f.hq, f.faction) * 4 + 50) rate *= 0.25f;
+        }
+        float give = Math.min(best.ammo - 1000, Math.min(want - f.hq.ammo, rate * dt));
         if (give <= 0) return;
         best.ammo -= give;
         f.hq.ammo += give;
@@ -652,6 +660,8 @@ public final class Forces extends Module {
         float kill = w.rule("aggregateKill", 0.02f), loss = w.rule("aggregateLoss", 0.0008f);
         float rounds = w.rule("roundsPerKill", 4), findHalf = w.rule("findHalf", 0);
         Sectors sec = w.sec;
+        boolean arc = w.battles.on();
+        float frontage = w.rule("frontage", 3), frontBase = w.rule("frontBase", 12), arcKill = w.rule("arcKill", 0.7f);
         for (Region.Facility f : w.r.facilities) {
             if (f.pool == null || !w.strat.online(f.id)) continue;
             boolean hq = f.kind == Region.F_HQ;
@@ -685,7 +695,10 @@ public final class Forces extends Module {
                     float dist = 1 + Math.max(Math.abs(dx), Math.abs(dy)) * 0.5f;
                     // (the dead are harder to find where they're few: the last of them take the longest)
                     float find = z / (z + findHalf);
-                    int k = Math.min(z, stoch(share * kill * w.orders.killMul(fm) * w.services.strainKill(s) * dt * ammoK * find / dist, s * 17L + f.id));
+                    // (the battle arc: only so many can fire into one street at once, and how well they are dug in,
+                    // shaken or counter-attacking tells; with battleArc 0, as before)
+                    float fire = arc ? Math.min(share, frontBase + (float) Math.sqrt(z) * frontage) * w.battles.killMul(f) * arcKill : share;
+                    int k = Math.min(z, stoch(fire * kill * w.orders.killMul(fm) * w.services.strainKill(s) * dt * ammoK * find / dist, s * 17L + f.id));
                     sec.zIn[s] -= k;
                     sec.bodies[s] += k;
                     w.stats.killsBySide[faction == Ents.COP ? 1 : 2] += k;
@@ -694,6 +707,7 @@ public final class Forces extends Module {
                     f.ammo = Math.max(0, f.ammo - k * rounds);
                     // and the cost: only the dead in contact (a few for each defender) can reach anyone
                     float contact = Math.min(z, share * 6);
+                    if (arc) contact *= w.battles.lossMul(f) * pressure(z, armed);
                     int lost = Math.min(armed, stoch(contact * loss * w.orders.lossMul(fm) * w.services.strainLoss(s) * dt / dist, s * 19L + f.id));
                     for (int l = 0; l < lost; l++) loseOne(f, faction, s);
                     armed -= lost;
@@ -714,17 +728,28 @@ public final class Forces extends Module {
                 if (armed <= 0) continue;
                 // a horde in the open is a target, but only its front ranks are in reach at once
                 float reach = Math.min(armed, (float) Math.sqrt(h.count) * 12);
+                if (arc) reach *= w.battles.killMul(fm.hq) * arcKill;
                 int k = Math.min(h.count, stoch(reach * kill * dt * (fm.hq.ammo > 0 ? 1 : 0.25f), h.id * 7L + fm.id));
                 h.count -= k;
                 fm.kills += k;
                 w.stats.killsBySide[2] += k;
                 w.stats.zombieKills += k;
                 fm.hq.ammo = Math.max(0, fm.hq.ammo - k * rounds);
-                int lost = Math.min(armed, stoch(Math.min(h.count, armed * 6) * loss * dt * 0.5f, h.id * 11L + fm.id));
+                float hm = arc ? w.battles.lossMul(fm.hq) * pressure(h.count, armed) : 1;
+                int lost = Math.min(armed, stoch(Math.min(h.count, armed * 6) * loss * dt * 0.5f * hm, h.id * 11L + fm.id));
                 for (int l = 0; l < lost; l++) loseOne(fm.hq, fm.faction, w.r.sectorOfPx(fm.hq.x, fm.hq.y));
                 fm.losses += lost;
             }
         }
+    }
+
+    /**
+     * The battle arc: the weight of the dead against a line. Far outnumbered, it is pressed hard (up to three times
+     * the losses); holding its own, as ever.
+     */
+    static float pressure(int z, int armed) {
+        float ratio = z / (armed + 1f);
+        return ratio <= 8 ? 1 : Math.min(3, 1 + (ratio - 8) / 16);
     }
 
     private void loseOne(Region.Facility f, int faction, int sector) {

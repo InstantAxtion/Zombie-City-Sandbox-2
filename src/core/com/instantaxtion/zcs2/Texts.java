@@ -59,6 +59,13 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.8  Bigger, longer battles",
+            "- Battles have a story: contact, a long firefight, a crisis, then reinforcements or a rout.",
+            "- The response builds up: police first, then the National Guard, then the army with armour, guns and air.",
+            "- Troops dig in with sandbags and wire, fall back to a second line under pressure and counter-attack when reinforced.",
+            "- Big hordes surge at a held line in waves and work round its flanks.",
+            "- Ammunition comes up by truck: cut-off units run dry.",
+            "",
             "1.7  Biggest update yet",
             "- 12 scenarios with goals, a clock and 1 to 3 stars: Patient Zero, Last Ferry, Hold the Bridge and more.",
             "- Challenges for any game: fast zombies, no air, fog, double hordes, no undo, budget cuts.",

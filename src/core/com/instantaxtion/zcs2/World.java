@@ -46,6 +46,7 @@ public final class World {
     public final Effects fx;
     public final Stats stats;
     public final Forces forces;
+    public final Battles battles;
     public final Weather weather;
     public final Infrastructure infra;
     public final Logistics logistics;
@@ -170,6 +171,7 @@ public final class World {
         news = new News(this);
         stats = new Stats(this);
         forces = new Forces(this);
+        battles = new Battles(this);
         weather = new Weather(this);
         ecology = new Ecology(this);
         fires = new Fires(this);
@@ -181,6 +183,7 @@ public final class World {
         fleet = new Fleet(this);
         modules.add(weather);
         modules.add(forces);
+        modules.add(battles);
         infra = new Infrastructure(this);
         logistics = new Logistics(this);
         modules.add(infra);
