@@ -205,6 +205,13 @@ public final class Region {
     public long misses;
 
     /** The tile of a page that isn't resident (the hot path's slow side). */
+    /** The tile at (tx, ty) if its page is in memory, else -1: for drawing, which never reads a page in. */
+    public int tResident(int tx, int ty) {
+        if (tx < 0 || ty < 0 || tx >= W || ty >= H) return -1;
+        byte[] pg = tp[(ty >> 6) * pw + (tx >> 6)];
+        return pg == null ? -1 : pg[(ty & 63) << 6 | (tx & 63)];
+    }
+
     private int miss(int tx, int ty) {
         return page(tx, ty).tile[(ty & 63) << 6 | (tx & 63)];
     }

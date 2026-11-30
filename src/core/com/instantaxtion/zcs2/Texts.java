@@ -66,6 +66,8 @@ final class Texts {
             "- Battles build up: police, then the National Guard, then the army.",
             "- Troops dig in with sandbags, fall back under pressure and counter-attack.",
             "- Big hordes surge at a line in waves.",
+            "- Buildings break up in stages: smashed windows, soot, then rubble. Barricades show planks.",
+            "- Abandoned cars with doors open, and people easier to see at night.",
             "",
             "1.7  Biggest update yet",
             "- 12 scenarios with goals, a clock and 1 to 3 stars: Patient Zero, Last Ferry, Hold the Bridge and more.",
