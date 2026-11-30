@@ -9,6 +9,10 @@ package com.instantaxtion.zcs2;
  *
  * Personal bests live in the phone's preferences: ops.best.<scenario> = "stars,minutes" and ops.medal.<n> = how many
  * games earned it. A record, never an unlock: everything is open from the start.
+ *
+ * The Containment missions (Ops.CONTAIN) share all of it: their own dropdown and briefing (budget, goal, map,
+ * patient zero), the same end card as a debrief (lives saved, money left, time and score), and their best
+ * score kept as ct.score.<mission>.
  */
 final class OpsScreens {
     private final Game g0;
@@ -19,6 +23,10 @@ final class OpsScreens {
     boolean missions = true;
     /** The screen shows the records rather than a briefing. */
     boolean records;
+    /** The briefing is a containment mission's (cpick: an index into Ops.CONTAIN). */
+    boolean contain;
+    int cpick;
+    private int prevBest;
     private World recorded, celebrated;
     private long endShownAt;
     private boolean newBest;
@@ -90,6 +98,32 @@ final class OpsScreens {
         }
     }
 
+    int bestScore(String id) {
+        try {
+            return Integer.parseInt(g0.pf.pref("ct.score." + id, "-1"));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    void openContain() {
+        String[] opts = new String[Ops.CONTAIN.length];
+        for (int k = 0; k < opts.length; k++) {
+            float[] b = best(Ops.CONTAIN[k].id);
+            opts[k] = (b == null ? "☆☆☆" : stars((int) b[0])) + "  " + Ops.CONTAIN[k].name;
+        }
+        g0.openPick("Containment", opts, cpick, new Game.Pick() {
+            public void pick(int k) {
+                cpick = k;
+                contain = true;
+                records = false;
+                if (g0.screen != Game.S_OPS) g0.back = g0.screen;
+                g0.screen = Game.S_OPS;
+                g0.resetScroll();
+            }
+        });
+    }
+
     void openScenarios() {
         String[] opts = new String[Ops.SCENARIOS.length];
         for (int k = 0; k < opts.length; k++) {
@@ -99,6 +133,7 @@ final class OpsScreens {
         g0.openPick("Scenarios", opts, pick, new Game.Pick() {
             public void pick(int k) {
                 pick = k;
+                contain = false;
                 records = false;
                 if (g0.screen != Game.S_OPS) g0.back = g0.screen;
                 g0.screen = Game.S_OPS;
@@ -109,12 +144,14 @@ final class OpsScreens {
 
     boolean onButton(String id) {
         if (id.equals("ops:menu") || id.equals("ops:pick")) openScenarios();
+        else if (id.equals("ct:menu") || id.equals("ct:pick")) openContain();
         else if (id.equals("ops:records")) {
             records = true;
             if (g0.screen != Game.S_OPS) g0.back = g0.screen;
             g0.screen = Game.S_OPS;
             g0.resetScroll();
         } else if (id.equals("ops:mods")) openMods();
+        else if (id.equals("ops:go") && contain) g0.startMission(Ops.CONTAIN[Math.max(0, Math.min(Ops.CONTAIN.length - 1, cpick))]);
         else if (id.equals("ops:go")) {
             Content.Scenario sc = g0.content.scenario(Ops.SCENARIOS[pick].id);
             if (sc != null) g0.startWith(sc, Setup.defaultRole(sc));
@@ -142,18 +179,20 @@ final class OpsScreens {
         float m = ui.dp(16), cw = Math.min(W - m * 2, ui.dp(560)), x = (W - cw) / 2;
         float y = ui.dp(70) - g0.scroll;
         if (records) y = recordsList(g, x, y, cw);
+        else if (contain) y = containBriefing(g, x, y, cw);
         else y = briefing(g, x, y, cw, H);
         g0.maxScroll = Math.max(0, y + g0.scroll - H + ui.dp(90));
         g.color(Ui.SCREEN);
         g.fillRect(0, 0, W, ui.dp(54));
         ui.button("back", m, ui.dp(10), ui.dp(70), ui.dp(34), "Back", false, 13);
         g.color(Ui.TEXT);
-        g.text(records ? "Records" : "Scenario", m + ui.dp(84), ui.dp(34), ui.dp(Ui.XL), Gfx.ALIGN_LEFT, true);
+        g.text(records ? "Records" : contain ? "Mission" : "Scenario", m + ui.dp(84), ui.dp(34), ui.dp(Ui.XL), Gfx.ALIGN_LEFT, true);
         if (!records) {
             float bh = ui.dp(52);
             g.color(Ui.SCREEN);
             g.fillRect(0, H - bh - ui.dp(24), W, bh + ui.dp(24));
-            ui.bigButton("ops:go", x, H - bh - ui.dp(12), cw, bh, Ui.fit(g, "Start: " + Ops.SCENARIOS[pick].name, cw - ui.dp(20), ui.dp(17), true), Ui.ACCENT);
+            String name = contain ? Ops.CONTAIN[cpick].name : Ops.SCENARIOS[pick].name;
+            ui.bigButton("ops:go", x, H - bh - ui.dp(12), cw, bh, Ui.fit(g, "Start: " + name, cw - ui.dp(20), ui.dp(17), true), Ui.ACCENT);
         }
     }
 
@@ -177,6 +216,27 @@ final class OpsScreens {
         float[] b = best(d.id);
         y = row(g, "Your best", b == null ? "Not won yet" : stars((int) b[0]) + " in " + Ops.clock(b[1]), x, y, cw);
         y += ui.wrap("Map: " + Data.presetName(g0.ngPreset) + ", " + g0.ngSizeLabel() + " (change it under Custom game).", x, y + ui.dp(12), cw, ui.dp(Ui.S), Ui.DIM, 2);
+        return y + ui.dp(70);
+    }
+
+    private float containBriefing(Gfx g, float x, float y, float cw) {
+        Ui ui = g0.ui;
+        Ops.Def d = Ops.CONTAIN[Math.max(0, Math.min(Ops.CONTAIN.length - 1, cpick))];
+        ui.dropdown("ct:pick", x, y, cw, ui.dp(42), (cpick + 1) + ". " + d.name);
+        y += ui.dp(58);
+        g.color(Ui.ACCENT);
+        g.text(d.name.toUpperCase(), x, y, ui.dp(Ui.XL), Gfx.ALIGN_LEFT, true);
+        y += ui.dp(14);
+        y += ui.wrap(d.intro, x, y + ui.dp(12), cw, ui.dp(Ui.L), Ui.TEXT, 4) + ui.dp(16);
+        y = row(g, "Goal", d.goal, x, y, cw);
+        y = row(g, "Budget", "$" + d.budget + "M to plan with", x, y, cw);
+        y = row(g, "Time limit", Ops.clock(d.limit) + " from the start", x, y, cw);
+        y = row(g, "Patient zero", Plan.ZERO_MODES[d.zeroMode] + (d.zeroMode == Plan.Z_PLAYER ? "" : ", " + PlanScreens.when(d.zeroDelay).toLowerCase()), x, y, cw);
+        y = row(g, "Map", Data.presetName(d.preset) + ", " + d.size + " tiles", x, y, cw);
+        y = row(g, "Score", "Lives saved, money left and time. Three stars: lose under " + pct(d.a3) + "; two: under " + pct(d.a2) + ".", x, y, cw);
+        float[] b = best(d.id);
+        int bs = bestScore(d.id);
+        y = row(g, "Your best", b == null && bs < 0 ? "Not played yet" : (b == null ? "☆☆☆" : stars((int) b[0])) + (bs >= 0 ? "  score " + bs : ""), x, y, cw);
         return y + ui.dp(70);
     }
 
@@ -214,6 +274,22 @@ final class OpsScreens {
         g.color(Ui.DIM);
         g.text(total + " of " + Ops.SCENARIOS.length * 3 + " stars", x, y + ui.dp(14), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
         y += ui.dp(36);
+        g.color(Ui.ACCENT);
+        g.text("CONTAINMENT: YOUR BEST", x, y, ui.dp(Ui.S + 1), Gfx.ALIGN_LEFT, true);
+        y += ui.dp(12);
+        for (Ops.Def d : Ops.CONTAIN) {
+            float[] b = best(d.id);
+            int bs = bestScore(d.id);
+            float h = ui.dp(40);
+            g.color(0xFF1A222C);
+            g.fillRoundRect(x, y, cw, h - ui.dp(4), ui.dp(8));
+            g.color(Ui.TEXT);
+            g.text(Ui.fit(g, d.name, cw * 0.47f, ui.dp(Ui.M), true), x + ui.dp(12), y + ui.dp(23), ui.dp(Ui.M), Gfx.ALIGN_LEFT, true);
+            g.color(b == null ? Ui.DIM : 0xFFFFD34A);
+            g.text((b == null ? "☆☆☆" : stars((int) b[0])) + (bs < 0 ? "  not played" : "  " + bs), x + cw - ui.dp(12), y + ui.dp(23), ui.dp(Ui.M), Gfx.ALIGN_RIGHT, true);
+            y += h;
+        }
+        y += ui.dp(24);
         g.color(Ui.ACCENT);
         g.text("MEDALS", x, y, ui.dp(Ui.S + 1), Gfx.ALIGN_LEFT, true);
         y += ui.dp(12);
@@ -312,6 +388,13 @@ final class OpsScreens {
         Ops o = w.ops;
         newBest = false;
         for (int k = 0; k < Ops.MEDALS; k++) if (o.medals[k]) g0.pf.setPref("ops.medal." + k, "" + (medalCount(k) + 1));
+        if (o.def.contain) {
+            prevBest = bestScore(o.def.id);
+            if (o.score > prevBest) {
+                g0.pf.setPref("ct.score." + o.def.id, "" + o.score);
+                newBest = true;
+            }
+        }
         if (!w.won || o.stars <= 0) return;
         float[] b = best(o.def.id);
         if (b == null || o.stars > b[0] || o.stars == b[0] && o.endMinutes < b[1]) {
@@ -339,7 +422,8 @@ final class OpsScreens {
         StringBuilder md = new StringBuilder();
         for (int k = 0; k < Ops.MEDALS; k++)
             if (o.medals[k]) md.append(md.length() > 0 ? ", " : "").append(Ops.MEDAL_NAMES[k]);
-        int tl = Math.min(4, Ui.lines(g, text, pw - ui.dp(32), ui.dp(13)));
+        String[] debrief = o.def.contain ? debrief(w) : null;
+        int tl = debrief != null ? debrief.length + 1 : Math.min(4, Ui.lines(g, text, pw - ui.dp(32), ui.dp(13)));
         int ml = md.length() == 0 ? 0 : Math.min(3, Ui.lines(g, "Medals: " + md, pw - ui.dp(32), ui.dp(12)));
         float ph = ui.dp(150) + tl * ui.dp(13) * 1.3f + ml * ui.dp(12) * 1.3f + ui.dp(70);
         float x = (W - pw) / 2, y = Math.max(ui.dp(60), Math.min(H * 0.22f, H - ph - ui.dp(16)));
@@ -362,7 +446,18 @@ final class OpsScreens {
             g.text("★", x + pw / 2 + (k - 1) * sg, sy + sz * 0.35f, sz, Gfx.ALIGN_CENTER, true);
         }
         float ty = y + ui.dp(140);
-        ty += ui.wrap(text, x + ui.dp(16), ty, pw - ui.dp(32), ui.dp(13), Ui.TEXT, 4);
+        if (debrief != null) {
+            // the debrief: one plain line each
+            for (String line : debrief) {
+                int c = line.indexOf(':');
+                g.color(Ui.DIM);
+                g.text(line.substring(0, c), x + ui.dp(20), ty + ui.dp(13), ui.dp(13), Gfx.ALIGN_LEFT, false);
+                g.color(Ui.TEXT);
+                g.text(Ui.fit(g, line.substring(c + 2), pw * 0.6f, ui.dp(13), true), x + pw - ui.dp(20), ty + ui.dp(13), ui.dp(13), Gfx.ALIGN_RIGHT, true);
+                ty += ui.dp(13) * 1.3f;
+            }
+            ty += ui.dp(6);
+        } else ty += ui.wrap(text, x + ui.dp(16), ty, pw - ui.dp(32), ui.dp(13), Ui.TEXT, 4);
         if (ml > 0) ty += ui.wrap("Medals: " + md, x + ui.dp(16), ty + ui.dp(6), pw - ui.dp(32), ui.dp(12), 0xFFFFD34A, 3);
         if (newBest) {
             String nb = "★ A personal best";
@@ -376,9 +471,28 @@ final class OpsScreens {
         ui.button("report", x + ui.dp(16), byy, bw, ui.dp(40), "Report", false, 13);
         ui.button(w.won ? "watch" : "ops:go", x + ui.dp(24) + bw, byy, bw, ui.dp(40), w.won ? "Keep watching" : "Try again", false, 12);
         ui.button("tomenu", x + ui.dp(32) + bw * 2, byy, bw, ui.dp(40), "Menu", false, 13);
-        if (!w.won) pick = indexOf(o.def);
+        if (!w.won && o.def.contain) {
+            contain = true;
+            cpick = Math.max(0, Ops.containIndex(o.def));
+        } else if (!w.won) {
+            contain = false;
+            pick = indexOf(o.def);
+        }
         g0.modal(y, y + ph);
         g0.keepHud(x, y - ui.dp(16), x + pw, y + ph);
+    }
+
+    /** A containment mission's debrief lines ("What: value"). */
+    String[] debrief(World w) {
+        Ops o = w.ops;
+        float[] p = o.scoreParts();
+        String best = prevBest >= 0 && o.score <= prevBest ? " (best " + prevBest + ")" : "";
+        return new String[]{
+                "Goal: " + (w.won ? "met" : "missed"),
+                "Lives saved: " + Math.round(p[0] * 1000) / 10f + "%",
+                "Money left: $" + Math.round(p[1]) + "M of $" + o.def.budget + "M",
+                "Time: " + Ops.clock(p[2]),
+                "Score: " + o.score + best};
     }
 
     private static int indexOf(Ops.Def d) {

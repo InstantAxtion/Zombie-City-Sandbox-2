@@ -59,6 +59,15 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.9  Plan ahead",
+            "- New: a planning phase. Place police, army, roadblocks, barricades, checkpoints and quarantines on a budget before the outbreak.",
+            "- Pick where and when patient zero appears, then press Start outbreak.",
+            "- Selling back costs nothing while you plan. Early evacuations cost trust.",
+            "- Turn the planning phase on for any game under Custom game.",
+            "- New: 12 Containment missions on different maps, each with a budget, a goal and a clock.",
+            "- Each mission ends with a debrief: lives saved, money left, time, a score and up to three stars.",
+            "- Your best score and stars for each mission are kept under Records.",
+            "",
             "1.8  Better to watch",
             "- More detail close up: varied clothes, wounded lying in blood, soldiers kneeling, police in vests.",
             "- Zombies look rotten, and each type looks different. Crawlers drag themselves along.",

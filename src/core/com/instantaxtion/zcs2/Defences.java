@@ -118,6 +118,24 @@ public final class Defences extends Module {
         }
     }
 
+    /** Takes down the standing one of this kind nearest (x, y), within a few pixels (Plan selling one back). */
+    public boolean take(int kind, float x, float y) {
+        Def best = null;
+        float bd = 24 * 24;
+        for (Def d : list) {
+            if (!d.alive || d.kind != kind) continue;
+            float dx = d.x - x, dy = d.y - y, dd = dx * dx + dy * dy;
+            if (dd <= bd) {
+                bd = dd;
+                best = d;
+            }
+        }
+        if (best == null) return false;
+        remove(best);
+        compact();
+        return true;
+    }
+
     private void compact() {
         for (int k = list.size() - 1; k >= 0; k--) if (!list.get(k).alive) list.remove(k);
     }

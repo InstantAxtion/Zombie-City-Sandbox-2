@@ -17,7 +17,9 @@ public final class Actions {
             ENGINEER = 47, AIRPORT = 48, ADMIT = 49, CORRIDOR = 50, FERRIES = 51, FERRY = 52,
             UNDO = 53, DECIDE = 54, STAKES = 55, BASE = 56,
             // 1.7: the big tools and the world events (Arsenal)
-            TOOL = 57, EVENT = 58;
+            TOOL = 57, EVENT = 58,
+            // 1.9: the planning phase before the outbreak (Plan): i = {Plan.P_*, ...}
+            PLAN = 59;
     /**
      * Ops (scenarios, modifiers, side missions): i = {Ops.OP_*, argument}. Kinds 80-89 are this block's: keep them.
      */
@@ -216,6 +218,7 @@ public final class Actions {
             case OPS:
                 w.enableOps();
                 return w.ops.act(i.length > 0 ? i[0] : -1, i.length > 1 ? i[1] : 0);
+            case PLAN: return i.length > 0 ? w.plan.act(i[0], f, i) : Boolean.FALSE;
             case STAKES: w.stakes.enable(i.length > 0 ? i[0] : Stakes.NORMAL); return null;
             case DECIDE: return i.length >= 2 ? w.stakes.decide(i[0], i[1], false) : Boolean.FALSE;
             case PAINT: return Tools.paintZombies(w, f[0], f[1], i[0], f[2], i[1]);
@@ -785,6 +788,40 @@ public final class Actions {
     }
 
     /** Ops: one of its verbs (Ops.OP_MODS with a mask, OP_MISSIONS on or off, OP_DROP a mission's id). */
+    /** The planning phase (Plan): begins it, places or sells back, picks patient zero and when, starts the outbreak. */
+    public static Object plan(World w, int op, float[] f, int... args) {
+        int[] i = new int[args.length + 1];
+        i[0] = op;
+        System.arraycopy(args, 0, i, 1, args.length);
+        return exec(w, PLAN, f, i, null);
+    }
+
+    public static boolean planBegin(World w, int budget, int zeroMode, int count, float x, float y, int delay) {
+        return Boolean.TRUE.equals(plan(w, Plan.P_BEGIN, new float[]{x, y}, budget, zeroMode, count, delay));
+    }
+
+    /** Places an item (Plan.I_*); its id, or -1 when it couldn't. */
+    public static int planPlace(World w, int item, float x, float y) {
+        Object r = plan(w, Plan.P_PLACE, new float[]{x, y}, item);
+        return r instanceof Integer ? (Integer) r : -1;
+    }
+
+    public static boolean planSell(World w, int id) {
+        return Boolean.TRUE.equals(plan(w, Plan.P_SELL, null, id));
+    }
+
+    public static boolean planZero(World w, float x, float y) {
+        return Boolean.TRUE.equals(plan(w, Plan.P_ZERO, new float[]{x, y}));
+    }
+
+    public static boolean planWhen(World w, int minutes) {
+        return Boolean.TRUE.equals(plan(w, Plan.P_WHEN, null, minutes));
+    }
+
+    public static boolean planStart(World w) {
+        return Boolean.TRUE.equals(plan(w, Plan.P_START, null));
+    }
+
     public static boolean ops(World w, int op, int arg) {
         return Boolean.TRUE.equals(exec(w, OPS, null, new int[]{op, arg}, null));
     }

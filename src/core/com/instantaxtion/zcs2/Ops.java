@@ -40,6 +40,8 @@ public final class Ops extends Module {
     // ------------------------------------------------------------------ scenarios
     /** What a scenario asks: clear the dead, hold a town, evacuate a town, escort a convoy, keep losses down, survive. */
     public static final int K_CLEAR = 0, K_HOLD = 1, K_EVAC = 2, K_ESCORT = 3, K_LOSSES = 4, K_SURVIVE = 5;
+    /** Containment goals: save a share of everyone, keep the dead inside their first town, keep them out of the target town. */
+    public static final int K_SAVE = 6, K_KEEP_IN = 7, K_NO_REACH = 8;
     /** Where its target is: the outbreak's own town, the capital, the biggest town on the coast. */
     public static final int T_ORIGIN = 0, T_CAPITAL = 1, T_COAST = 2;
     /** Extras a scenario's start does: a bridge to hold, the power cut, a convoy to escort. */
@@ -57,6 +59,24 @@ public final class Ops extends Module {
         public final int waves, waveSize;
         /** The share of everyone lost at most for three stars, for two. */
         public final float a3, a2;
+        /** A containment mission (planned first: Plan): its budget ($M), map, and where and when patient zero comes. */
+        public boolean contain;
+        public int budget, preset, size, zeroMode, zeroDelay;
+        public long seed;
+        /** Mission picks: the zero comes in a town other than the capital (picked by the seed), or in the capital. */
+        public boolean zeroInCapital;
+
+        Def contain(int budget, int preset, int size, long seed, int zeroMode, int zeroDelay, boolean zeroInCapital) {
+            this.contain = true;
+            this.budget = budget;
+            this.preset = preset;
+            this.size = size;
+            this.seed = seed;
+            this.zeroMode = zeroMode;
+            this.zeroDelay = zeroDelay;
+            this.zeroInCapital = zeroInCapital;
+            return this;
+        }
 
         Def(String id, String name, String intro, String goal, String origin, String role, String rules, int zombies, int hordes, int hordeSize,
             int kind, int target, int extra, int limit, float cap, int waves, int waveSize, float a3, float a2) {
@@ -133,10 +153,70 @@ public final class Ops extends Module {
                     "Keep the lives lost under 3,000 for twelve hours.",
                     "prison", "president", "", 60, 0, 0, K_LOSSES, T_CAPITAL, 0, 12 * H, 3000, 2, 1000, 0.0006f, 0.003f)};
 
+    /**
+     * Containment missions: a budget and a planning phase first (Plan), then the outbreak. Each on its own map
+     * (preset, size and seed), with a goal, a clock and a score: lives saved, money left over and time.
+     */
+    public static final Def[] CONTAIN = {
+            new Def("ct_old_town", "Old Town", "A sick tourist in the old town. Its narrow lanes are packed tonight.",
+                    "Keep the dead inside the old town for six hours.",
+                    "none", "president", "", 6, 0, 0, K_KEEP_IN, T_ORIGIN, 0, 6 * H, 0, 0, 0, 0.0004f, 0.002f)
+                    .contain(40, 0, 1536, 9101, Plan.Z_MISSION, 0, false),
+            new Def("ct_capital_shield", "Shield the Capital", "Something is wrong in a town up the road. The capital doesn't know yet.",
+                    "No infected may reach the capital for eight hours.",
+                    "none", "president", "", 10, 0, 0, K_NO_REACH, T_CAPITAL, 0, 8 * H, 0, 0, 0, 0.0008f, 0.004f)
+                    .contain(50, 1, 1536, 9102, Plan.Z_MISSION, 20, false),
+            new Def("ct_save80", "Four in Five", "It will start somewhere in the city. Nobody knows where.",
+                    "Save 80% of everyone for ten hours.",
+                    "none", "president", "", 12, 0, 0, K_SAVE, T_CAPITAL, 0, 10 * H, 0.8f, 0, 0, 0.002f, 0.01f)
+                    .contain(60, 2, 2304, 9103, Plan.Z_HIDDEN, 30, false),
+            new Def("ct_choose", "Your Call", "You choose where it begins and when. Plan for it.",
+                    "Put down every one of the dead within eight hours.",
+                    "none", "president", "", 8, 0, 0, K_CLEAR, T_ORIGIN, 0, 8 * H, 0, 0, 0, 0.0003f, 0.002f)
+                    .contain(35, 3, 1536, 9104, Plan.Z_PLAYER, 0, false),
+            new Def("ct_island", "Island Cordon", "A fishing boat came in with a sick crew. The island is small.",
+                    "Keep the dead inside the harbour town for eight hours.",
+                    "none", "president", "", 8, 0, 0, K_KEEP_IN, T_ORIGIN, 0, 8 * H, 0, 0, 0, 0.0005f, 0.003f)
+                    .contain(45, 4, 1536, 9105, Plan.Z_MISSION, 10, false),
+            new Def("ct_desert", "Desert Crossroads", "A bus broke down at a desert town. Its passengers are ill.",
+                    "No infected may reach the capital for twelve hours.",
+                    "none", "president", "", 14, 0, 0, K_NO_REACH, T_CAPITAL, 0, 12 * H, 0, 0, 0, 0.001f, 0.005f)
+                    .contain(55, 6, 2304, 9106, Plan.Z_HIDDEN, 0, false),
+            new Def("ct_swamp", "Swamp Fever", "Bites reported at a swamp village. The roads are few.",
+                    "Save 90% of everyone for twelve hours.",
+                    "none", "president", "", 10, 0, 0, K_SAVE, T_CAPITAL, 0, 12 * H, 0.9f, 0, 0, 0.002f, 0.008f)
+                    .contain(50, 7, 2304, 9107, Plan.Z_PLAYER, 0, false),
+            new Def("ct_downtown", "Downtown", "It starts in the heart of the capital. You have the morning to get ready.",
+                    "Save 70% of everyone for eight hours.",
+                    "none", "president", "", 16, 0, 0, K_SAVE, T_CAPITAL, 0, 8 * H, 0.7f, 0, 0, 0.004f, 0.02f)
+                    .contain(70, 0, 3072, 9108, Plan.Z_MISSION, 60, true),
+            new Def("ct_north", "Northern Lights", "A sick miner in the northern hills. The cold slows no one.",
+                    "Put down every one of the dead within ten hours.",
+                    "none", "president", "", 10, 0, 0, K_CLEAR, T_ORIGIN, 0, 10 * H, 0, 0, 0, 0.0004f, 0.003f)
+                    .contain(45, 8, 2304, 9109, Plan.Z_HIDDEN, 15, false),
+            new Def("ct_lakes", "Lake District", "Somewhere by the lakes, someone is getting sick.",
+                    "Keep the dead inside their first town for ten hours.",
+                    "none", "president", "", 10, 0, 0, K_KEEP_IN, T_ORIGIN, 0, 10 * H, 0, 0, 0, 0.0005f, 0.003f)
+                    .contain(50, 3, 3072, 9110, Plan.Z_HIDDEN, 0, false),
+            new Def("ct_archipelago", "Ferry Line", "The ferries link every island. One of them carries a sick man.",
+                    "No infected may reach the capital for ten hours.",
+                    "none", "president", "", 8, 0, 0, K_NO_REACH, T_CAPITAL, 0, 10 * H, 0, 0, 0, 0.0008f, 0.004f)
+                    .contain(45, 5, 2304, 9111, Plan.Z_PLAYER, 30, false),
+            new Def("ct_valley", "Valley Road", "A big town in the valley, and a cheap budget.",
+                    "Save 95% of everyone for a day.",
+                    "none", "president", "", 12, 0, 0, K_SAVE, T_CAPITAL, 0, DAY, 0.95f, 0, 0, 0.003f, 0.012f)
+                    .contain(30, 1, 3072, 9112, Plan.Z_MISSION, 0, false)};
+
     public static Def def(String id) {
         if (id == null) return null;
         for (Def d : SCENARIOS) if (d.id.equals(id)) return d;
+        for (Def d : CONTAIN) if (d.id.equals(id)) return d;
         return null;
+    }
+
+    public static int containIndex(Def d) {
+        for (int k = 0; k < CONTAIN.length; k++) if (CONTAIN[k] == d) return k;
+        return -1;
     }
 
     public static boolean isOps(Content.Scenario sc) {
@@ -145,7 +225,12 @@ public final class Ops extends Module {
 
     /** The scenarios as content's own (made in code, kept out of the fingerprint like Base's). */
     static void addScenarios(Content c) {
-        for (Def d : SCENARIOS) {
+        addScenarios(c, SCENARIOS);
+        addScenarios(c, CONTAIN);
+    }
+
+    private static void addScenarios(Content c, Def[] defs) {
+        for (Def d : defs) {
             if (c.scenario(d.id) != null) continue;
             Content.Scenario sc = new Content.Scenario();
             sc.id = d.id;
@@ -154,7 +239,7 @@ public final class Ops extends Module {
             sc.origin = d.origin;
             sc.goal = "ops";
             sc.desc = d.intro + " " + d.goal;
-            sc.zombies = d.zombies;
+            sc.zombies = d.contain ? 0 : d.zombies; // (a containment mission's patient zero comes when the plan says: Plan)
             sc.hordes = d.hordes;
             sc.hordeSize = d.hordeSize;
             sc.days = Math.max(1, d.limit / DAY);
@@ -268,6 +353,17 @@ public final class Ops extends Module {
         }
         if ((d.extra & X_CONVOY) != 0) setupConvoy();
         w.news.headline(d.name + ": " + d.goal, tx, ty);
+    }
+
+    /** The target moves to the town where patient zero is (a containment mission's T_ORIGIN, once it's known: Plan). */
+    void retarget(float x, float y) {
+        if (def == null || def.target != T_ORIGIN) return;
+        int st = w.sec.settlement[w.r.sectorOfPx(x, y)];
+        Region.Settlement t = st >= 0 ? w.r.settlements.get(st) : nearestTown(x, y, -1);
+        if (t == null) return;
+        targetTown = t.id;
+        tx = t.cx * 16f;
+        ty = t.cy * 16f;
     }
 
     private Region.Settlement nearestTown(float x, float y, int not) {
@@ -500,6 +596,11 @@ public final class Ops extends Module {
 
     private void judge() {
         if (w.time < start + 1) return;
+        if (def.contain && w.plan.enabled && !w.plan.zeroOut) {
+            // (patient zero hasn't come yet: only the clock can end it)
+            if (elapsed() >= def.limit) finish(true, "Nothing came", "Patient zero never showed up in time.");
+            return;
+        }
         boolean late = elapsed() >= def.limit;
         String town = targetTown >= 0 ? w.r.settlements.get(targetTown).name : "the town";
         switch (def.kind) {
@@ -526,6 +627,24 @@ public final class Ops extends Module {
                 if (losses() > def.cap) finish(false, "Too many lost", News.num((int) Math.min(Integer.MAX_VALUE, losses())) + " lives lost, more than the " + News.num((int) def.cap) + " allowed.");
                 else if (late) finish(true, "You kept it down", "Only " + News.num((int) losses()) + " lives lost in " + clock(def.limit) + ".");
                 break;
+            case K_SAVE: {
+                float saved = 1 - lossShare();
+                if (saved < def.cap) finish(false, "Too many lost", "Only " + pct(saved) + " saved. The goal was " + pct(def.cap) + ".");
+                else if (late) finish(true, "People saved", pct(saved) + " of everyone saved.");
+                break;
+            }
+            case K_KEEP_IN: {
+                int out = outsideTown();
+                if (out >= 0) finish(false, "It got out", "The dead reached " + w.r.settlements.get(out).name + ", " + clock(elapsed()) + " in.");
+                else if (w.totalZombies() == 0) finish(true, "Contained", "Every one of the dead is down in " + clock(elapsed()) + ".");
+                else if (late) finish(true, "Kept inside", "The dead never left " + town + ".");
+                break;
+            }
+            case K_NO_REACH:
+                if (targetTown >= 0 && w.stats.zBySettlement[targetTown] > 0) finish(false, "It reached " + town, "The dead got into " + town + ", " + clock(elapsed()) + " in.");
+                else if (w.totalZombies() == 0) finish(true, "Contained", "Every one of the dead is down in " + clock(elapsed()) + ".");
+                else if (late) finish(true, town + " is safe", "No infected reached " + town + ".");
+                break;
             case K_SURVIVE:
                 if (w.playerEnt >= 0 && !w.playerAlive()) finish(false, "You didn't make it", "You lasted " + clock(elapsed()) + ".");
                 else if (late) finish(true, "You survived", "Seven days, and you're still standing.");
@@ -534,12 +653,35 @@ public final class Ops extends Module {
         }
     }
 
+    /** K_KEEP_IN: a town other than the target with the dead in it, or -1. */
+    int outsideTown() {
+        int[] z = w.stats.zBySettlement;
+        for (int k = 0; k < z.length; k++) if (k != targetTown && z[k] > 0) return k;
+        return -1;
+    }
+
+    /** A containment mission's score (set at the end): lives saved, money left over, and time. */
+    public int score;
+
+    /** The score's parts: {saved share 0..1, money left $M, minutes}. */
+    public float[] scoreParts() {
+        return new float[]{1 - lossShare(), w.plan.enabled ? w.plan.moneyLeft() : 0, endMinutes};
+    }
+
+    int computeScore(boolean win) {
+        float[] p = scoreParts();
+        int sc = Math.round(p[0] * 1000) + Math.round(p[1] * 10);
+        if (win && def != null) sc += Math.round(Math.max(0, def.limit - p[2]) / Math.max(1f, def.limit) * 300);
+        return win ? sc : sc / 2;
+    }
+
     /** The end of the scenario: the stars and the medals; title null when another part of the game ended it. */
     void finish(boolean win, String title, String text) {
         if (finished) return;
         finished = true;
         endMinutes = (float) elapsed();
         stars = win ? rate() : 0;
+        if (def != null && def.contain) score = computeScore(win);
         if (title != null) {
             w.ended = true;
             w.won = win;
@@ -782,6 +924,8 @@ public final class Ops extends Module {
     public String objective() {
         if (def == null) return null;
         String town = targetTown >= 0 ? w.r.settlements.get(targetTown).name : "";
+        if (def.contain && w.plan.enabled && w.plan.active) return "Plan, then start the outbreak";
+        if (def.contain && w.plan.enabled && !w.plan.zeroOut) return "Patient zero comes in " + clock(w.plan.zeroAt - w.time);
         switch (def.kind) {
             case K_CLEAR: return "Clear the dead: " + News.num(w.totalZombies()) + " left";
             case K_HOLD: return "Hold " + town + ": " + pct(townLost()) + " lost of " + pct(def.cap) + " allowed";
@@ -791,6 +935,9 @@ public final class Ops extends Module {
                 return d < 0 ? "The convoy is lost" : "Escort the convoy: " + Math.round(d * 1.5f / 1000f * 10) / 10f + " km to go";
             }
             case K_LOSSES: return "Keep losses down: " + News.num((int) losses()) + " of " + News.num((int) def.cap);
+            case K_SAVE: return "Save " + pct(def.cap) + ": " + pct(1 - lossShare()) + " safe";
+            case K_KEEP_IN: return w.plan.enabled && !w.plan.zeroOut ? "Waiting for patient zero" : "Keep it inside " + town;
+            case K_NO_REACH: return "Keep it out of " + town;
             default: return "Stay alive: day " + (int) (elapsed() / DAY + 1) + " of 7";
         }
     }
@@ -815,7 +962,7 @@ public final class Ops extends Module {
 
     @Override
     public void save(DataOutputStream o) throws IOException {
-        o.writeInt(1);
+        o.writeInt(2);
         o.writeInt(mods);
         o.writeBoolean(missionsOn);
         o.writeUTF(def == null ? "" : def.id);
@@ -859,11 +1006,12 @@ public final class Ops extends Module {
             o.writeInt(m.sectors.length);
             for (int s : m.sectors) o.writeInt(s);
         }
+        o.writeInt(score);
     }
 
     @Override
     public void load(DataInputStream in) throws IOException {
-        in.readInt();
+        int ver = in.readInt();
         mods = in.readInt();
         missionsOn = in.readBoolean();
         String id = in.readUTF();
@@ -911,5 +1059,6 @@ public final class Ops extends Module {
             for (int q = 0; q < m.sectors.length; q++) m.sectors[q] = in.readInt();
             missions.add(m);
         }
+        score = ver >= 2 ? in.readInt() : 0;
     }
 }
