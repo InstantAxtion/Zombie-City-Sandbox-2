@@ -82,6 +82,8 @@ public final class Region {
     public final long seed;
     public final int preset;
     public String name;
+    /** A real place's map data credit (RealMap: "© OpenStreetMap contributors"), null on generated maps. */
+    public String credit;
     /** Tiles per sector side: SECT on today's maps, the chunk size on national ones. */
     public final int sect;
     /**

@@ -4594,6 +4594,7 @@ public final class Tests {
         GuideTests.define();
         ReleaseTests.define();
         ArsenalTests.define();
+        RealMapTests.define();
         BattleTests.define();
     }
 

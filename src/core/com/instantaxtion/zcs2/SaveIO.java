@@ -13,7 +13,9 @@ import java.util.zip.InflaterInputStream;
  * Saved games. The save format has a version; the game's rules don't. A save holds everything the simulation
  * depends on, so a loaded game carries on exactly as it would have (the tests check this). The region itself is
  * rebuilt from its seed, then the saved overlay (Overlay: barricades, rubble, blown bridges, destroyed buildings) is
- * laid over it; saves before version 8 held every tile instead.
+ * laid over it; saves before version 8 held every tile instead. A real place's map (RealMap.PRESET) is laid out again
+ * from its map file, found on the phone by the file's hash (written where a generated map's seed goes): no copy of the
+ * map is held in the save (docs/MAP_DATA.md says why).
  */
 public final class SaveIO {
     /**

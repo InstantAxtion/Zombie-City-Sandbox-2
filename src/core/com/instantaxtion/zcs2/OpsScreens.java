@@ -176,7 +176,7 @@ final class OpsScreens {
         y = row(g, "Stars", rate, x, y, cw);
         float[] b = best(d.id);
         y = row(g, "Your best", b == null ? "Not won yet" : stars((int) b[0]) + " in " + Ops.clock(b[1]), x, y, cw);
-        y += ui.wrap("Map: " + Data.presetName(g0.ngPreset) + ", " + g0.ngSizeLabel() + " (change it under Custom game).", x, y + ui.dp(12), cw, ui.dp(Ui.S), Ui.DIM, 2);
+        y += ui.wrap("Map: " + g0.ngTypeName() + ", " + g0.ngSizeLabel() + " (change it under Custom game).", x, y + ui.dp(12), cw, ui.dp(Ui.S), Ui.DIM, 2);
         return y + ui.dp(70);
     }
 
