@@ -1,5 +1,5 @@
-# The real places bundled with the game (RealMap), converted from OpenStreetMap by desktop OsmImport.
+# The real places bundled with the game, converted from OpenStreetMap by desktop OsmImport.
 # Map data (c) OpenStreetMap contributors, ODbL 1.0: see docs/MAP_DATA.md.
-whitby.zcm
+mystic.zcm
 kinsale.zcm
 lindau.zcm
