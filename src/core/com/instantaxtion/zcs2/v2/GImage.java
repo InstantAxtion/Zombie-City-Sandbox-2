@@ -1,0 +1,13 @@
+package com.instantaxtion.zcs2.v2;
+
+/** An off-screen picture (the town's cached map). */
+public interface GImage {
+    int width();
+
+    int height();
+
+    /** Something to draw into it with. */
+    Gfx gfx();
+
+    void recycle();
+}
