@@ -61,10 +61,26 @@ public final class Game {
 
     /** The map side the New Game screen will build. */
     int ngMapSize() {
+        if (ngReal()) {
+            RealMap.Entry e = RealMap.find(ngSeed);
+            return e != null ? e.side : 1024;
+        }
         return ngNational > 0 ? ngNational : Nation.SIZES[ngSize];
     }
 
+    /** A real place picked (RealMap: the preset says so, the seed is the map's id). */
+    boolean ngReal() {
+        return ngPreset == RealMap.PRESET;
+    }
+
+    /** The map's kind for the menu: the preset's name, or the real place's. */
+    String ngTypeName() {
+        String real = RealMap.nameOf(ngPreset, ngSeed);
+        return real != null ? real : Data.presetName(ngPreset);
+    }
+
     String ngSizeName() {
+        if (ngReal()) return "Real place";
         if (ngNational > 0) {
             for (int i = 0; i < RegionGen.SIZES.length; i++) if (RegionGen.SIZES[i] == ngNational) return "Test map " + ngNational;
             return "Test nation";
@@ -74,6 +90,7 @@ public final class Game {
 
     /** The menu's size with its width, for the size button. */
     String ngSizeLabel() {
+        if (ngReal()) return String.format(java.util.Locale.US, "%.1f km (real place)", ngMapSize() * RealMap.M_PER_TILE / 1000f);
         if (ngNational > 0) return ngSizeName();
         return Nation.SIZE_NAMES[ngSize] + " " + Math.round(Nation.SIZES[ngSize] / Nation.KM) + " km";
     }
@@ -330,6 +347,7 @@ public final class Game {
             }
         }
         loadCustomScenarios();
+        RealMap.scan(pf); // the real places: bundled, and imported from Settings
         ngSeed = System.currentTimeMillis() % 1000000;
         audio.applySettings(settings);
         WorldView.palette(settings.colourBlind);
@@ -1087,6 +1105,16 @@ public final class Game {
         try {
             int size = Integer.parseInt(p[1]), preset = Integer.parseInt(p[2]);
             long seed = Long.parseLong(p[3]);
+            if (preset == RealMap.PRESET) {
+                // a real place: this phone must have the map (bundled or imported)
+                RealMap.Entry e = RealMap.find(seed);
+                if (e == null || e.side != size) return false;
+                ngPreset = preset;
+                ngSeed = seed;
+                ngNational = 0;
+                codeNote = null;
+                return applyCodeRest(p);
+            }
             int si = -1;
             for (int i = 0; i < Nation.SIZES.length; i++) if (Nation.SIZES[i] == size) si = i;
             // today's maps and the small test nation aren't on the menu: a code is the way to them
@@ -1098,6 +1126,15 @@ public final class Game {
             if (si >= 0 && !sizeOffered(si)) codeNote = "This map needs more memory than the phone gives the game: it may not load";
             ngPreset = preset;
             ngSeed = seed;
+            return applyCodeRest(p);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /** A challenge code's scenario and role (after its map). */
+    private boolean applyCodeRest(String[] p) {
+        {
             if (p.length > 4) {
                 boolean found = false;
                 for (int tab = 0; tab < TABS.length; tab++) {
@@ -1128,8 +1165,6 @@ public final class Game {
                 }
             }
             return true;
-        } catch (NumberFormatException e) {
-            return false;
         }
     }
 
@@ -1265,7 +1300,7 @@ public final class Game {
             case 0: {
                 float rh = ui.dp(46), lw = Math.min(ui.dp(110), colW * 0.32f);
                 rowLabel(g, "Country", x, y, rh, lw);
-                ui.dropdown("preset", x + lw, y, colW - lw, rh - ui.dp(6), Data.presetName(ngPreset));
+                ui.dropdown("preset", x + lw, y, colW - lw, rh - ui.dp(6), ngTypeName());
                 y += rh;
                 rowLabel(g, "Size", x, y, rh, lw);
                 ui.dropdown("size", x + lw, y, colW - lw, rh - ui.dp(6), ngSizeLabel());
@@ -1280,6 +1315,13 @@ public final class Game {
                 float ccs = Ui.shrink(g, cc, colW, ui.dp(Ui.S), ui.dp(9), false);
                 g.text(Ui.fit(g, cc, colW, ccs, false), x, y + ui.dp(10), ccs, Gfx.ALIGN_LEFT, false);
                 y += ui.dp(20);
+                if (ngReal()) {
+                    // a real place's map data: OpenStreetMap's licence asks for the credit wherever the map is shown
+                    g.color(0xFF8A94A0);
+                    String credit = "Map data " + RealMap.OSM_CREDIT + " (ODbL)";
+                    g.text(Ui.fit(g, credit, colW, ui.dp(Ui.S), false), x, y + ui.dp(10), ui.dp(Ui.S), Gfx.ALIGN_LEFT, false);
+                    y += ui.dp(20);
+                }
                 if (!land) {
                     ps = Math.min(colW, bottom - y);
                     px0 = x + (colW - ps) / 2;
@@ -1391,7 +1433,7 @@ public final class Game {
             }
             default: {
                 String role = baseMode ? "Base commander" : Roles.NAMES[chosenRole()];
-                y += summaryRow(g, 0, "Map", Data.presetName(ngPreset) + ", " + ngSizeLabel(), x, y, colW);
+                y += summaryRow(g, 0, "Map", ngTypeName() + ", " + ngSizeLabel(), x, y, colW);
                 y += summaryRow(g, 1, "Start", sc == null ? "None" : sc.name, x, y, colW);
                 if (baseMode) {
                     int goal = BaseScreens.GOALS[baseUi.goalIdx];
@@ -1670,7 +1712,7 @@ public final class Game {
                         preview = null;
                         previewNation = n;
                     } else {
-                        Region r = RegionGen.generate(size, preset, seed);
+                        Region r = Setup.region(size, preset, seed, 1); // (today's maps: RegionGen; a real place: RealMapGen)
                         previewNation = null;
                         preview = r;
                     }
@@ -1706,7 +1748,7 @@ public final class Game {
         closeWorld();
         loadingFrom = S_NEW;
         screen = S_LOADING;
-        loadingText = "Building " + ngSizeName().toLowerCase() + " (" + Data.presetName(preset).toLowerCase() + ")...";
+        loadingText = "Building " + ngSizeName().toLowerCase() + " (" + ngTypeName().toLowerCase() + ")...";
         loaded = null;
         loadError = null;
         final int gen = ++loadGen;
@@ -2469,6 +2511,16 @@ public final class Game {
         if (mm) {
             minimap(g, freeR - ui.dp(104) - m, y + m, ui.dp(104));
             keepHud(freeR - ui.dp(108) - m, y + m - ui.dp(4), freeR - m + ui.dp(4), y + m + ui.dp(108));
+        }
+        if (w.r.credit != null && (mm || cam.zoom <= 0.25f || w.strategic)) {
+            // a real place: its map data's credit, under the minimap (or, zoomed out to the map, in its corner)
+            float cy = mm ? y + m + ui.dp(104) + ui.dp(11) : freeB - ui.dp(6);
+            float cs = ui.dp(9);
+            g.color(0xB0000000);
+            float tw = g.textWidth(w.r.credit, cs, false);
+            g.fillRect(freeR - m - tw - ui.dp(4), cy - cs, tw + ui.dp(4), cs + ui.dp(3));
+            g.color(0xFFE0E0E0);
+            g.text(w.r.credit, freeR - m - ui.dp(2), cy, cs, Gfx.ALIGN_RIGHT, false);
         }
         {
             // the alerts drawer and the places (bookmarks and search), down the right of the map
@@ -5077,7 +5129,9 @@ public final class Game {
                 {"#", "Mods (advanced)"},
                 {"mod:import", "Import a content.ini", "Import"},
                 {"mod:share", "Share the content.ini in use", "Share"},
-                {"mod:builtin", "Content in use", customContent ? "Yours (reset)" : "Built-in"}};
+                {"mod:builtin", "Content in use", customContent ? "Yours (reset)" : "Built-in"},
+                {"#", "Real places"},
+                {"map:import", "Import map file… (.zcm, " + RealMap.list().size() + " on this phone)", "Import"}};
         // a search keeps the rows whose names have the words in them (and their section headings)
         String[][] rows = all;
         if (setQ.length() > 0) {
@@ -6911,11 +6965,26 @@ public final class Game {
             case "otherrole": autosave(); screen = S_NEW; ngStep = 2; resetScroll(); return;
             case "scorecard": scoreOpen = !scoreOpen; return;
             case "preset": {
-                String[] names = new String[Data.presetCount()];
-                for (int k = 0; k < names.length; k++) names[k] = Data.presetName(k);
-                openPick("Map type", names, ngPreset, new Pick() {
+                // the made-up countries, then the real places (bundled and imported: RealMap)
+                final java.util.List<RealMap.Entry> real = RealMap.list();
+                final int np = Data.presetCount();
+                String[] names = new String[np + real.size()];
+                int cur = ngPreset;
+                for (int k = 0; k < np; k++) names[k] = Data.presetName(k);
+                for (int k = 0; k < real.size(); k++) {
+                    names[np + k] = "Real place: " + real.get(k).label();
+                    if (ngReal() && real.get(k).id == ngSeed) cur = np + k;
+                }
+                openPick("Map type", names, cur, new Pick() {
                     public void pick(int k) {
-                        ngPreset = k;
+                        if (k >= np) {
+                            ngPreset = RealMap.PRESET;
+                            ngSeed = real.get(k - np).id;
+                            ngNational = 0;
+                        } else {
+                            if (ngReal()) ngSeed = ngSeed % 1000000;
+                            ngPreset = k;
+                        }
                     }
                 });
                 return;
@@ -6932,13 +7001,23 @@ public final class Game {
                 }
                 openPick("Map size", names.toArray(new String[0]), cur, new Pick() {
                     public void pick(int k) {
+                        if (ngReal()) {
+                            // a size is for a made-up country: back to the first of those
+                            ngPreset = 0;
+                            ngSeed = ngSeed % 1000000;
+                        }
                         ngNational = 0;
                         ngSize = idx.get(k);
                     }
                 });
                 return;
             }
-            case "seed": ngSeed = (ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
+            case "seed":
+                if (ngReal()) {
+                    toast("A real place has only its one map: pick a country under Map type for another");
+                    return;
+                }
+                ngSeed =(ngSeed * 1103515245L + 12345L + System.nanoTime()) % 1000000L; if (ngSeed < 0) ngSeed = -ngSeed; return;
             case "pause": screen = S_PAUSE; pauseMore = false; topInfo = false; return;
             case "playpause": paused = !paused; return;
             case "undo:show": undoShowT = 4; return;

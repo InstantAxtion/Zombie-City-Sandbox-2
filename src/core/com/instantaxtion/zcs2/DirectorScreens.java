@@ -1403,6 +1403,38 @@ final class DirectorScreens {
     }
 
     /**
+     * Checks an imported map file (it must read in full and lay out) and keeps a copy among the app's own files,
+     * named by its id (RealMap.fileFor), so a save made on it finds it again whatever became of the original.
+     */
+    void importMap(String name, byte[] data) {
+        RealMap m;
+        try {
+            m = RealMap.read(data, false);
+            RealMapGen.build(m); // (it lays out, or it isn't kept)
+        } catch (Throwable e) {
+            modOk = false;
+            modMsg = "\"" + name + "\" wasn't imported: " + (e.getMessage() != null ? e.getMessage() : e.toString());
+            g0.toast("That map file couldn't be read: see Settings");
+            return;
+        }
+        try {
+            String file = RealMap.fileFor(m.id);
+            OutputStream out = g0.pf.openWrite(file);
+            out.write(data);
+            out.close();
+            RealMap.scan(g0.pf);
+        } catch (Exception e) {
+            modOk = false;
+            modMsg = "Couldn't keep \"" + name + "\": " + e.getMessage();
+            return;
+        }
+        modOk = true;
+        modMsg = "Imported the map of " + m.name + " (" + String.format(java.util.Locale.US, "%.1f", m.km()) + " km, "
+                + m.buildings.size() + " buildings). Pick it under Custom game, Country: Real places. Map data " + m.attribution + ".";
+        g0.toast("Map imported: " + m.name);
+    }
+
+    /**
      * Checks an imported content.ini (every section, its triggers and scenarios: a mistake is told by line) and, if
      * it reads, keeps it as the app's content.ini.
      */
@@ -1455,6 +1487,18 @@ final class DirectorScreens {
         if (id.startsWith("rb:")) return replayButton(id);
         if (id.startsWith("cx:")) return clipButton(id);
         if (id.startsWith("mod:")) return modButton(id);
+        if (id.equals("map:import")) {
+            g0.pf.pickFile("A map file (.zcm) made with OsmImport", new Platform.FileAnswer() {
+                public void file(final String name, final byte[] data) {
+                    g0.post(new Runnable() {
+                        public void run() {
+                            importMap(name, data);
+                        }
+                    });
+                }
+            });
+            return true;
+        }
         if (id.startsWith("rp:")) {
             g0.playReplay(id.substring(3));
             return true;

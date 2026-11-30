@@ -55,10 +55,17 @@ final class Texts {
             "REPLAYS",
             "Every game is recorded. Save a replay from the pause menu, then watch the whole outbreak again, jump around in it and make clips to share.",
             "MODS",
-            "Everything in the game (people, weapons, vehicles, zombies, squads, stories and rules) comes from one file, content.ini. Import your own from Settings."
+            "Everything in the game (people, weapons, vehicles, zombies, squads, stories and rules) comes from one file, content.ini. Import your own from Settings.",
+            "REAL PLACES",
+            "Under Custom game, Map type, pick a real place: a town drawn from OpenStreetMap, its real streets, buildings, rivers and bridges, with the police, hospitals and stations where they really are. Make your own with the desktop tool OsmImport and add it with Settings, Import map file.",
+            "ABOUT",
+            "Real places' map data " + RealMap.OSM_CREDIT + ", available under the Open Database License (ODbL 1.0, openstreetmap.org/copyright). The bundled towns (Whitby, Kinsale and Lindau) were converted from it."
     };
 
     static final String[] NOTES = {
+            "1.9",
+            "- Play on real places: Whitby, Kinsale and Lindau from OpenStreetMap, or import your own map file.",
+            "",
             "1.8  Better to watch",
             "- More detail close up: varied clothes, wounded lying in blood, soldiers kneeling, police in vests.",
             "- Zombies look rotten, and each type looks different. Crawlers drag themselves along.",

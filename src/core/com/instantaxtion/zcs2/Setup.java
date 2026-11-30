@@ -39,7 +39,7 @@ public final class Setup {
     public static World newGame(Content c, int size, int preset, long seed, Content.Scenario sc, int threads, int role, int maxInd, Region pre) {
         if (role < 0) role = defaultRole(sc);
         boolean reuse = pre != null && pre.W == size && pre.preset == preset && pre.seed == seed;
-        stage = reuse ? "The map is ready" : national(size) ? "Laying out the country: land, rivers, towns and roads" : "Laying out the map";
+        stage = reuse ? "The map is ready" : preset == RealMap.PRESET ? "Laying out the real place: streets, buildings and water" : national(size) ? "Laying out the country: land, rivers, towns and roads" : "Laying out the map";
         Region r = reuse ? pre : region(size, preset, seed, threads);
         stage = "Moving the people into their homes";
         World w = new World(c, r, seed, threads);
@@ -106,9 +106,25 @@ public final class Setup {
 
     /** The map for a game: a nation (real scale) for the national sizes, else today's RegionGen map. */
     public static Region region(int size, int preset, long seed, int threads) {
+        if (preset == RealMap.PRESET) return realRegion(size, seed);
         if (!national(size)) return RegionGen.generate(size, preset, seed);
         Nation n = NationGen.generate(size, preset, seed, Math.max(1, Math.min(4, threads)));
         return Region.national(n, null);
+    }
+
+    /**
+     * A real place's map (RealMap, by its id: a game on one keeps the id as its seed). A map this device doesn't
+     * have reads as the IOException's message (wrapped) to the load or the new game that wanted it.
+     */
+    static Region realRegion(int size, long id) {
+        RealMap m;
+        try {
+            m = RealMap.load(id);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+        if (m.side != size) throw new IllegalStateException("the real-place map " + m.name + " isn't the size this game was started on");
+        return RealMapGen.build(m);
     }
 
     /** Parking places in a facility's lot (or round its yard). */
