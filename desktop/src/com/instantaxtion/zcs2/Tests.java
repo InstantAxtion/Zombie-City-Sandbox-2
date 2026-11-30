@@ -208,7 +208,8 @@ public final class Tests {
             {-8239701250703149897L, -5262759615356033626L, 4567691975477261540L, -586750600347933602L, -3969789423427792570L, 6776732134745938509L, -1866714360696943751L, 8569137942988715445L, -8390270215272726921L, -8390270215272726921L, -8390270215272726921L},
             {-4225069886478773077L, 4614444993464810022L, 44485219861541013L, -6509752343387973747L, 652525443952190310L, -4134984110170658204L, 7084962310413769865L, -5366975364876317203L, 6346323523833229489L},
     };
-    static final long[][] GOLDEN_STATE = {
+    /** GOLDEN_STATE before the battle arc (the game with battleArc = 0 must still give these: BATTLE_OFF=1). */
+    static final long[][] GOLDEN_STATE_PRE_BATTLE = {
             // re-recorded for the city's traffic mix (lifeVariety, on purpose: taxis, vans, lorries, motorbikes and tractors
             // move, park and get in each other's way differently); with VARIETY_OFF=1 the state is GOLDEN_STATE_PRE_VARIETY
                         {-3183534975758120038L, -5501561134052141123L, 8200591550162867468L, 2744467078971116940L, -6793003873711965005L, 4683264498899388832L, 8748907427172543198L},
@@ -217,14 +218,24 @@ public final class Tests {
             {-6716858361133780070L, -5936398321203103127L, -8737106600113670272L, -6331941762282136927L, -4070401443151949115L, -8310866858546310308L, -1465114421693842947L, -2303382314982550964L, -8768441096687755573L, -8768441096687755573L, -8768441096687755573L},
             {7482664012123517325L, -5783982183070073465L, -8163089127879495506L, 4282085335791687015L, 6248645264319864242L, 3518255292877294831L, -8656509991340123243L, -8672844374534641560L, -5348590277318399157L},
     };
+    static final long[][] GOLDEN_STATE = {
+            // re-recorded for 1.8's battle arc (Battles, on purpose: troops dig in, fall back and counter-attack, the
+            // Guard and the army come in stages, hordes surge in waves, ammunition comes up by truck); with BATTLE_OFF=1
+            // (battleArc = 0) the state is GOLDEN_STATE_PRE_BATTLE exactly
+            {648221364871954572L, 1401628253515707129L, -1563199361775810136L, -2379266295636324587L, 3904797299825581417L, 8469740774779115150L, 8798032610982456920L},
+            {-4510432570486691515L, -2851851315044113312L, -8070879020367063584L, 738922826927371646L, 8104986777793152713L, -5776256327461971380L, 5993504935105276281L, 8451938905385779465L, 2363199306432315178L},
+            {-3099747866632195280L, 3538838983528115164L, 8580197396526123506L, -6730806769843132079L, -8045599974901404648L, 7327497262130797841L, -2438817636339883384L, 1788092445294530941L, -608917199953490719L, 4630887270251378279L, 3073035319877386478L},
+            {-5584439535846793632L, 6464912506385388467L, -1015418656972194602L, 8561025881396885834L, -1660382337969486820L, -8018024174437815440L, -8007901483001802636L, 7402376587528780178L, 6606290804448900870L, 6606290804448900870L, 6606290804448900870L},
+            {-6137176561954750590L, -319376977461458700L, -203751527175350862L, 4543497027228277282L, -4880146603582608167L, -6336221381961192384L, -8732786972265616286L, -6884240491543967224L, -71000545392052676L},
+    };
     static final long[][] GOLDEN = {
-            // re-recorded for 1.7's content (the save lists every unit, squad, vehicle and zombie by id: the new ones
-            // are in it; GOLDEN_STATE unchanged)
-            {3885520167830020481L, 5821478987924037351L, 5477905085972360757L, 6471345190881839525L, -1309392733609135975L, -2766432129644194783L, -1849897970980244626L},
-            {-5664400997268529951L, 3246505916055056055L, 2063910380266572124L, 2800740173189522146L, -8013032408088303614L, 3434131974464508479L, -7431719080794484967L, 1757333151230527043L, -6653129486439654939L},
-            {3830862375643982000L, -4897627868044287385L, 5792144096097067536L, -2458922378129581928L, 7682462957638649740L, -1675889316333808095L, 6398351856209271366L, -3457430395924746899L, 702867434071773302L, -1087880414843356347L, -1797072315035002761L},
-            {-7688576785420331973L, 6984085642434322842L, 1508499057926497093L, 6127572279656787843L, -9044725914459161863L, -4958634924189535975L, -8935835142773382984L, 9099078588671734269L, 7352139923080767761L, 7352139923080767761L, 7352139923080767761L},
-            {-2301118557100015101L, -8284989582899906661L, -8331861381956843397L, -8754029954317151083L, -6835505573873882772L, 10419684687763593L, 7414240974153532354L, -1532189818643164174L, 735150069652988782L},
+            // re-recorded for 1.8's battle arc (a new module saved: battles; the city's job weights saved with the traffic;
+            // and the state changed with it)
+            {-2492065408721200390L, -2389937734056363697L, -609889148458676132L, 2685824954414400700L, 1757910607723364841L, 5312491414494003798L, 5274686151530204344L},
+            {2669389134339453878L, -4830452093794139615L, 6133140762527773980L, 6615905846735968311L, -8690251417747126539L, 4879639790138452069L, 1311821525619747025L, -5273116080220077942L, 216983607999802948L},
+            {6043588934150945545L, 2819159486415298663L, -5870987671123132224L, 153260748893858048L, -9189260022703172086L, -25443819247739897L, 9135153346297864637L, -3981324509016710324L, -3227970135142438606L, -310854174248909970L, 120223998062722L},
+            {1082721944454640992L, -8937120552395744294L, 8031522116873481885L, 722197281034064169L, -4079312834218386329L, 4171321756927609432L, -3176754746203857226L, 7286272671769206822L, 2641450384788351551L, 2641450384788351551L, 2641450384788351551L},
+            {3743600434088580370L, 2816774518289791039L, -3504922647559754620L, 3665661331778221502L, -7978882837228944728L, -7802909944671855142L, 1310150987905640819L, 6581133330818287357L, -3669717546832844100L},
     };
 
     /**
@@ -1641,15 +1652,20 @@ public final class Tests {
                 boolean trafficOff = System.getenv("TRAFFIC_OFF") != null;
                 // VARIETY_OFF=1: with the city's traffic all plain cars again, the state is GOLDEN_STATE_PRE_VARIETY
                 boolean varietyOff = System.getenv("VARIETY_OFF") != null;
+                // BATTLE_OFF=1: with the battle arc off, the state is GOLDEN_STATE_PRE_BATTLE
+                boolean battleOff = System.getenv("BATTLE_OFF") != null;
+                if (battleOff) content.setRule("battleArc", 0);
                 if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 0);
+                // (and the battle arc came after them all: with it off the state is as before it)
+                if (varietyOff || trafficOff || off) content.setRule("battleArc", 0);
                 // (the services came before the rules of the road: SERVICES_OFF turns both off)
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
                 for (int k = 0; k < GOLDEN.length; k++) {
                     long[][] got = golden(k);
-                    if (off || trafficOff || varietyOff) {
+                    if (off || trafficOff || varietyOff || battleOff) {
                         StringBuilder b = new StringBuilder();
                         for (long v : got[1]) b.append(b.length() > 0 ? ", " : "").append(v).append('L');
-                        long[] want = off ? GOLDEN_STATE_PRE[k] : trafficOff ? GOLDEN_STATE_PRE_TRAFFIC[k] : GOLDEN_STATE_PRE_VARIETY[k];
+                        long[] want = off ? GOLDEN_STATE_PRE[k] : trafficOff ? GOLDEN_STATE_PRE_TRAFFIC[k] : varietyOff ? GOLDEN_STATE_PRE_VARIETY[k] : GOLDEN_STATE_PRE_BATTLE[k];
                         if (!java.util.Arrays.equals(got[1], want)) bad.append("\n  scenario ").append(k).append(" state (rules off) now {").append(b).append('}');
                         continue;
                     }
@@ -1667,6 +1683,7 @@ public final class Tests {
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 1);
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
                 if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 1);
+                if (varietyOff || trafficOff || off || battleOff) content.setRule("battleArc", 1);
                 check(bad.length() == 0, "outcomes changed:" + bad);
             }
         });
@@ -4456,6 +4473,7 @@ public final class Tests {
         GuideTests.define();
         ReleaseTests.define();
         ArsenalTests.define();
+        BattleTests.define();
     }
 
     // ------------------------------------------------------------------ active-area paging (docs/SCALE_PLAN.md P2)

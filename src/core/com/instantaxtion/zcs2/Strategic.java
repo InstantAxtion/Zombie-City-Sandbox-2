@@ -354,7 +354,20 @@ public final class Strategic {
                 if (stl >= 0) w.stats.lostBySettlement[stl] += bitten;
                 w.stats.lossBy[2] += bitten;
             } else if (sec.popIn[s] > 0 && sec.zIn[s] < sec.popIn[s] * overrun || sec.hot[s] > 0 || sec.cam[s] || w.sp.secCiv[s] + w.sp.secCop[s] + w.sp.secSol[s] > 0) {
-                // reached people, a fight, or a watched place: break up into the sector
+                // reached people, a fight, or a watched place: break up into the sector (against a held line, a big
+                // horde surges a wave at a time, and the rest gathers on a flank for the next: Battles.wave)
+                int wave = w.battles.wave(h, s);
+                if (wave < h.count) {
+                    int rest = h.count - wave;
+                    h.count = wave;
+                    w.ecology.hordeArrived(h, s, sec.zIn[s]);
+                    sec.zIn[sec.touch(s)] += h.count - w.undead.watchedHorde(h, s);
+                    sec.hot[sec.touch(s)] = Math.max(sec.hot[s], 10);
+                    h.count = rest;
+                    h.waitT = w.rule("waveGap", 40);
+                    flank(h, s);
+                    continue;
+                }
                 w.ecology.hordeArrived(h, s, sec.zIn[s]);
                 // (watched: its front comes on as individuals, the rest is the mass behind them)
                 sec.zIn[sec.touch(s)] += h.count - w.undead.watchedHorde(h, s);
@@ -479,6 +492,25 @@ public final class Strategic {
             }
         }
         for (int k = hordes.size() - 1; k >= 0; k--) if (!hordes.get(k).alive) hordes.remove(k);
+    }
+
+    /** A horde that has thrown a wave at a line gathers again a sector to one side of it, to come on round the flank. */
+    private void flank(Horde h, int s) {
+        Sectors sec = w.sec;
+        float hx = h.tx - h.x, hy = h.ty - h.y;
+        boolean first = (h.id + w.battles.live.size()) % 2 == 0;
+        int best = -1;
+        // a quarter turn either side of the way it faces (Sectors.neighbour: E, W, S, N, ...)
+        int[] sides = Math.abs(hx) > Math.abs(hy) ? new int[]{2, 3} : new int[]{0, 1};
+        for (int k = 0; k < 2 && best < 0; k++) {
+            int d = sides[first ? k : 1 - k];
+            if ((sec.connect[s] & (1 << d)) == 0) continue;
+            int t = sec.neighbour(s, d);
+            if (t >= 0 && sec.sameLand(s, t)) best = t;
+        }
+        if (best < 0) return;
+        h.x = sec.cx(best);
+        h.y = sec.cy(best);
     }
 
     /**

@@ -143,13 +143,13 @@ public final class Military {
         // one measure of how many soldiers the reported picture calls for, for the Guard and the regulars alike (a
         // smaller war gets the same kind of army, artillery and armour included, only less of it)
         float want = w.rule("soldiersBase", 2500) + nat * w.rule("soldiersPerDead", 0.1f);
-        if (w.gov.level >= 3 && guardT <= 0 && room && dead > 100 && soldiers < want) {
+        if (w.gov.level >= 3 && guardT <= 0 && room && dead > 100 && soldiers < want && w.battles.stage() >= 2) {
             arrive("guard_brigade", "National Guard");
             guardsArrived++;
             guardT = w.c.rule("mobiliseEvery", 240) * 1.25f;
         }
         // national mobilisation: a new formation every few game hours while the army is short of that
-        if (w.gov.level >= 4 && regularT <= 0 && room && dead > 1500 && soldiers < want) {
+        if (w.gov.level >= 4 && regularT <= 0 && room && dead > 1500 && soldiers < want && w.battles.stage() >= 3) {
             String[] kinds = Data.outside("mobilise", new String[]{"infantry"}); // (content.ini's [outside] mobilise)
             arrive(kinds[regularsArrived % kinds.length], "Army");
             regularsArrived++;
