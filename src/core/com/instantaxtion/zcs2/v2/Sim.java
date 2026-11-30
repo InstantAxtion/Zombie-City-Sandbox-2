@@ -20,7 +20,7 @@ public final class Sim {
     // ---- outcome
     public static final int RUNNING = 0, WON = 1, LOST = 2;
     public static final int END_NONE = 0, END_CLEARED = 1, END_STRAGGLERS = 2, END_LANDLOCKED = 3, END_TOO_FEW = 4,
-            END_SAVED_TOO_FEW = 5, END_TIME = 6;
+            END_SAVED_TOO_FEW = 5, END_TIME = 6, END_HAVENS_FELL = 7;
     public int outcome = RUNNING, endReason;
 
     // ---- pass bits: who may enter a cell
@@ -30,7 +30,7 @@ public final class Sim {
     public static final byte K_FREE = 0, K_CIV = 1, K_ZOMBIE = 2, K_TURNING = 3, K_OFFICER = 4, K_DEAD = 5, K_GONE = 6;
     public static final byte S_CALM = 0, S_WARY = 1, S_PANIC = 2, S_SHELTER = 3, S_GUIDED = 4;
     public static final byte R_TROOPER = 0, R_POLICE = 1, R_MILITIA = 2;
-    public static final byte F_MEDIC = 1, F_WAS_OFFICER = 2, F_ATTACK = 4;
+    public static final byte F_MEDIC = 1, F_WAS_OFFICER = 2, F_ATTACK = 4, F_WINDED = 8;
     /** Guides (what a calm person follows): lanes from 1, rally points from 100, loudspeakers from 200, gates 300. */
     public static final int G_LANE = 1, G_RALLY = 100, G_SPEAKER = 200, G_GATE = 300;
 
@@ -71,6 +71,8 @@ public final class Sim {
     // ---- havens and barricades
     public final boolean[] breached;
     public final float[] wallHp, wallMax;
+    /** How many zombies have hit each barricade plot this step (and the step it counts for): only so many reach one. */
+    private final int[] wallHitTick, wallHitN;
     public final int[] breachTick;
     public int breaches;
     public final float[] breachX = new float[8], breachY = new float[8];
@@ -207,6 +209,8 @@ public final class Sim {
         breachTick = new int[lay.hN];
         wallHp = new float[lay.wN];
         wallMax = new float[lay.wN];
+        wallHitTick = new int[lay.wN];
+        wallHitN = new int[lay.wN];
         for (int w = 0; w < lay.wN; w++) wallHp[w] = wallMax[w] = Rules.wallMaxHp(lay.wLevel[w]);
         // bridges
         int nb = town.bridges + 1;
@@ -535,7 +539,11 @@ public final class Sim {
                 spawnZombies(c, 1 + rng.nextInt(3));
             }
             if (obN > 0) return;
-            outbreakAnywhere = true;
+            // the guns reach every home: the least covered ones (within 50 m of the least cover), else anywhere
+            float least = Float.MAX_VALUE;
+            outbreakSlack = Float.MAX_VALUE;
+            for (int b = 0; b < town.bN; b++) if (outbreakOk(b)) least = Math.min(least, coverOf(b));
+            outbreakSlack = least < Float.MAX_VALUE ? least + 50 : 0;
             total = 0;
             for (int b = 0; b < town.bN; b++) if (outbreakOk(b)) total += town.bPop[b] + 1;
         }
@@ -611,8 +619,23 @@ public final class Sim {
         attackWall(i, w);
     }
 
-    /** While false, outbreaks may start within the guns' reach (when there's nowhere else). */
-    private boolean outbreakAnywhere;
+    /** How far inside the guns' reach (meters, past the clearance) outbreaks may start: 0 unless every home is covered. */
+    private float outbreakSlack;
+
+    /** How deep a home's door is inside the planned guns' reach and clearance (meters; 0 or less: out of reach). */
+    private float coverOf(int b) {
+        int door = town.bDoor[b];
+        float dx0 = (door % W + 0.5f) * Town.CELL, dy0 = (door / W + 0.5f) * Town.CELL;
+        float worst = 0;
+        for (int u = 0; u < U; u++) {
+            int k = uKind[u];
+            if (k == Rules.MORTAR || k == Rules.LONGGUN || k == Rules.ROCKETS) continue;
+            float r = uRange[u] + Rules.OUTBREAK_CLEAR;
+            float d = (float) Math.sqrt(d2(uX[u], uY[u], dx0, dy0));
+            worst = Math.max(worst, r - d);
+        }
+        return worst;
+    }
 
     private boolean outbreakOk(int b) {
         int door = town.bDoor[b];
@@ -620,13 +643,7 @@ public final class Sim {
         if (lay.havenOfCell(door) >= 0 || lay.bSupply[b] >= 0) return false;
         float dx0 = (door % W + 0.5f) * Town.CELL, dy0 = (door / W + 0.5f) * Town.CELL;
         // out of every planned gun's reach (artillery aside): the first minutes are the player's to answer
-        if (!outbreakAnywhere)
-            for (int u = 0; u < U; u++) {
-                int k = uKind[u];
-                if (k == Rules.MORTAR || k == Rules.LONGGUN || k == Rules.ROCKETS) continue;
-                float r = uRange[u] + Rules.OUTBREAK_CLEAR;
-                if (d2(uX[u], uY[u], dx0, dy0) < r * r) return false;
-            }
+        if (outbreakSlack < Float.MAX_VALUE && coverOf(b) > outbreakSlack) return false;
         float clear = Rules.OUTBREAK_CLEAR;
         for (int w = 0; w < lay.wN; w++) {
             int q = lay.wPlot[w];
@@ -966,6 +983,7 @@ public final class Sim {
         ax[i] = x[i];
         ay[i] = y[i];
         cd[i] = rng.nextInt(10);
+        fl[i] = 0;
         gAlive[grpId]++;
         medic(i);
     }
@@ -1168,10 +1186,13 @@ public final class Sim {
             if (!(k == K_CIV && st[i] != S_SHELTER) && k != K_OFFICER) continue;
             int c = cellOf(x[i], y[i]);
             seedCell[seedN] = c;
-            seedLvl[seedN] = 0;
+            // people already running from zombies count as farther: the rest of the horde fans out to the unaware
+            // and people the horde has already reached count as farther by how many zombies are round them
+            int lv = k == K_CIV && (st[i] == S_PANIC || st[i] == S_WARY) ? FLEEING_LEVEL : 0;
+            seedLvl[seedN] = Math.min(SEED_MAX_LEVEL, lv + CLAIMED_LEVEL * zombiesAround(x[i], y[i]));
             seedN++;
         }
-        int lvlN = seedN;
+        int lvlN = 0;
         for (int w = 0; w < lay.wN; w++) {
             if (wallHp[w] <= 0 || lay.wUnder[w] || lay.wHaven[w] < 0 || breached[lay.wHaven[w]]) continue;
             int lv = Math.min(40, (int) (wallHp[w] / 200));
@@ -1190,9 +1211,21 @@ public final class Sim {
         sortSeeds(lvlN);
     }
 
+    /** Scent levels (cells) added for a person running away, and for each zombie within a bucket of them. */
+    static final int FLEEING_LEVEL = 25, CLAIMED_LEVEL = 4, SEED_MAX_LEVEL = 60;
+
+    /** Zombies in the 3 x 3 buckets (48 m) round a point. */
+    private int zombiesAround(float px, float py) {
+        int bx = Math.min(BW - 1, Math.max(0, (int) (px / BUCKET))), by = Math.min(BH - 1, Math.max(0, (int) (py / BUCKET)));
+        int n = 0;
+        for (int yy = Math.max(0, by - 1); yy <= Math.min(BH - 1, by + 1); yy++)
+            for (int xx = Math.max(0, bx - 1); xx <= Math.min(BW - 1, bx + 1); xx++) n += zCount[yy * BW + xx];
+        return n;
+    }
+
     /** Sorts the seeds from 'from' on by level (insertion into level runs: few distinct levels). */
     private void sortSeeds(int from) {
-        // a counting sort over levels 0..40, in place through the frontier buffer
+        // a counting sort over levels 0..60, in place through the frontier buffer
         int[] cnt = frontier2;
         int maxL = 0;
         for (int k = from; k < seedN; k++) maxL = Math.max(maxL, seedLvl[k]);
@@ -1357,7 +1390,7 @@ public final class Sim {
                         dmg[i] = 0;
                         tg[i] = -1;
                         cd[i] = 0;
-                        if (wasOfficer) fl[i] = 0;
+                        fl[i] = 0;
                     }
                     break;
                 default:
@@ -1411,8 +1444,9 @@ public final class Sim {
         // down the scent (divers: the swimming way when it's 20 m shorter or the dry way doesn't reach)
         char[] f = scent.d;
         if (diverK && (scent.d[c] == Field.INF || diver.d[c] + 5 < scent.d[c])) f = diver.d;
-        // closing in on people or a haven counts as contact (stragglers far from anything don't)
-        if (f[c] <= CONTACT_CELLS) contact = true;
+        // closing in on people or a haven counts as contact (stragglers far from anything don't); with nobody left
+        // outside, a zombie on its way to a haven's walls does too, however far (only cut-off ones don't keep it going)
+        if (f[c] <= CONTACT_CELLS || (f[c] != Field.INF && civs == sheltered)) contact = true;
         int nc = down(f, c, mask, true);
         if (attackW >= 0) {
             attackWall(i, attackW);
@@ -1450,8 +1484,15 @@ public final class Sim {
             activity();
             return;
         }
-        damageWall(w, Rules.ZOMBIE_WALL_DPS * DT);
         if (scent.d[cellOf(x[i], y[i])] != Field.INF) activity();
+        // only so many can get at one plot of wall at once; the rest wait their turn
+        if (wallHitTick[w] != tick) {
+            wallHitTick[w] = tick;
+            wallHitN[w] = 0;
+        }
+        if (wallHitN[w] >= Rules.WALL_REACH) return;
+        wallHitN[w]++;
+        damageWall(w, Rules.ZOMBIE_WALL_DPS * DT);
     }
 
     void damageWall(int w, float d) {
@@ -1565,8 +1606,10 @@ public final class Sim {
             }
             case S_PANIC: {
                 if (tm[i] <= 0) {
+                    // out of breath: they walk on, and can't run again for a while
                     st[i] = S_WARY;
-                    tm[i] = Rules.secs(4);
+                    fl[i] |= F_WINDED;
+                    tm[i] = Rules.secs(Rules.WINDED_SECONDS);
                 }
                 float fx0 = ax[i], fy0 = ay[i];
                 // a gate near enough, and not toward the zombie
@@ -1589,9 +1632,10 @@ public final class Sim {
             case S_WARY: {
                 if (tm[i] <= 0) {
                     st[i] = S_CALM;
+                    fl[i] &= ~F_WINDED;
                     break;
                 }
-                move(i, ax[i], ay[i], Rules.WARY_SPEED, P_HUM);
+                move(i, ax[i], ay[i], (fl[i] & F_WINDED) != 0 ? Rules.WINDED_SPEED : Rules.WARY_SPEED, P_HUM);
                 shelterCheck(i);
                 return;
             }
@@ -1720,10 +1764,13 @@ public final class Sim {
             ax[i] = dx - dy * j;
             ay[i] = dy + dx * j;
             gd[i] = 0;
-            if (d2 <= Rules.PANIC_SIGHT * Rules.PANIC_SIGHT) {
+            boolean winded = (fl[i] & F_WINDED) != 0;
+            if (s == S_PANIC || winded) {
+                // a panicked run lasts its time; a winded person can only walk away
+            } else if (d2 <= Rules.PANIC_SIGHT * Rules.PANIC_SIGHT) {
                 st[i] = S_PANIC;
                 tm[i] = Rules.secs(Rules.PANIC_SECONDS);
-            } else if (s != S_PANIC) {
+            } else {
                 st[i] = S_WARY;
                 tm[i] = Rules.secs(4);
             }
@@ -1880,6 +1927,8 @@ public final class Sim {
     }
 
     private void activity() {
+        // a broken horde: what its stragglers do no longer holds the countdown off
+        if (brokenHorde()) return;
         if (countdown >= 0) event(E_COUNTDOWN_OFF, 0);
         quietFor = 0;
         countdown = -1;
@@ -2763,7 +2812,8 @@ public final class Sim {
             knotT = -1;
             int made = 0;
             float r2 = Rules.KNOT_RADIUS * Rules.KNOT_RADIUS;
-            for (int i = 0; i < n && made < Rules.KNOT_MAX; i++) {
+            int most = Rules.knotMax(startPop);
+            for (int i = 0; i < n && made < most; i++) {
                 if (kind[i] != K_ZOMBIE || st[i] != Rules.MUT_NONE) continue;
                 if (d2(x[i], y[i], knotX, knotY) > r2) continue;
                 float p = rng.nextFloat();
@@ -2861,6 +2911,12 @@ public final class Sim {
             end(LOST, END_TOO_FEW);
             return;
         }
+        // every haven has fallen: nobody else can be saved (airlifts and lift choppers need an intact haven), so the
+        // stage is decided: won if enough were taken out before, else lost
+        if (lay.hN > 0 && breaches >= lay.hN) {
+            finish(END_HAVENS_FELL);
+            return;
+        }
         if (zombies == 0 && turning == 0 && shN == 0) {
             finish(END_CLEARED);
             return;
@@ -2896,11 +2952,20 @@ public final class Sim {
         if (tick >= Rules.secs(3600)) finish(END_TIME);
     }
 
+    /**
+     * Is the horde broken: at least {@link Rules#BROKEN_MIN} zombies have walked, and those still up are a twentieth
+     * of them or fewer? (Worked out from the kills and the count, so it needs nothing saved.)
+     */
+    public boolean brokenHorde() {
+        int walked = kills + zombies;
+        return walked >= Rules.BROKEN_MIN && zombies <= walked * Rules.BROKEN_SHARE;
+    }
+
     /** The battle is won (unless too few were saved). */
     private void finish(int reason) {
         count();
         int saved = saved();
-        if (saved < startPop * sc.minimum()) end(LOST, END_SAVED_TOO_FEW);
+        if (saved < startPop * sc.minimum()) end(LOST, reason == END_HAVENS_FELL ? reason : END_SAVED_TOO_FEW);
         else end(WON, reason);
     }
 

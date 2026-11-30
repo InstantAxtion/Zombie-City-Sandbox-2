@@ -6,13 +6,20 @@ public final class Texts {
     }
 
     /** The one place the version lives: build.sh makes versionName from it and versionCode = major*100+minor*10+patch. */
-    public static final String VERSION = "3.0.0";
+    public static final String VERSION = "3.0.1";
 
     public static final String NAME = "Zombie City Sandbox 2";
     public static final String TAGLINE = "Wall in, hold out, save the town";
 
     /** What's new (Help, What's new), newest version first: the version, then its lines. */
     public static final String[][] WHATS_NEW = {
+            {"3.0.1",
+                    "Battles end on their own, mostly in 8 to 20 minutes: a broken horde collapses, and when every haven has fallen the stage is decided at once.",
+                    "The outbreak spreads faster: zombies fan out to people who haven't seen them yet, and people who ran tire for a few seconds.",
+                    "Fairer later stages: more money on the bigger maps, stronger walls (500 to 8,000 HP), only ten zombies can batter one stretch of wall at a time, and swarm knots sized to the crowd.",
+                    "Covering the whole town with guns no longer starts the outbreak under them: it starts where they reach least.",
+                    "Clearer screens: the stage card says what you need to save, the loadout's lines fit, and the countdown says when the horde is broken.",
+            },
             {"3.0",
                     "A new way to play. Plan with the clock stopped: draw havens with your finger, give them gates, put riflemen, marksmen and autoguns on real buildings, lay hazards in the streets. Then press Ready and hold out.",
                     "Havens: walls with strength you can raise, gates people use to get in. Lose one wall and the whole haven falls.",
@@ -46,7 +53,7 @@ public final class Texts {
             {"Planning", "The clock is stopped while you plan. Money comes with the town: more people, more money. Pick a "
                     + "tool at the bottom and use it on the map. Undo takes back the last change; Remove takes anything "
                     + "back for its full price."},
-            {"Havens", "Pick Haven and drag a loop round an area with your finger: walls go up on the plot grid, $1 a "
+            {"Havens", "Pick Haven and drag a loop round an area with your finger: walls go up on the plot grid, $2 a "
                     + "plot. People living inside start safe. Add gates (tap a wall) or nobody outside can get in. Zombies "
                     + "attack walls, the weakest first: if any part falls, the whole haven is breached and its people "
                     + "scatter. Level up the sides they'll hit. A haven inside another is a last line."},
@@ -69,7 +76,9 @@ public final class Texts {
                     + "every minute (to 30 hp on Normal). From stage 2 swarm knots turn them into bloaters (burst on "
                     + "walls), plated (shrug off bullets) and divers (swim)."},
             {"The end", "When every zombie is dead you win. If things go quiet for 10 s, the stragglers collapse 30 s "
-                    + "later. If the zombies left can't reach anyone (a fallen bridge), you win after a minute."},
+                    + "later; once the horde is broken (a twentieth of it left), they collapse 40 s later whatever they do. "
+                    + "If the zombies left can't reach anyone (a fallen bridge), you win after a minute. If every haven "
+                    + "falls, it's over: won only if enough were flown out first."},
     };
 
     /** Shown while a town loads, one every few seconds. */

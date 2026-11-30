@@ -4,7 +4,7 @@
 #   ./test.sh save       only the tests whose names start with "save"
 #   ./test.sh none       compile only (for OsmImport and the other desktop tools)
 #   ./test.sh --shots    also play through every screen with taps and save screenshots to build/shots
-#   ./test.sh --balance [seeds] [mission]   the bot plays every mission and seed at four levels: the star table
+#   ./test.sh --balance [attempts] [campaigns] [difficulty] [levels] [stages]   the bots play every stage: the balance table
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf build/test

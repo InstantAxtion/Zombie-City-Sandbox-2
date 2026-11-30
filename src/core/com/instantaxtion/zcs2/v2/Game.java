@@ -695,7 +695,7 @@ public final class Game {
                 {"Money", sc == null ? "" : "about " + Ui.money(sc.money(people))},
                 {"Skill points", sc == null ? "" : Integer.toString(sc.skillPoints(people))},
                 {"Outbreaks", sc == null ? "" : sc.outbreakPoints() + ", hidden until Ready"},
-                {"Lost under", Math.round(Rules.minimum(stage) * 100) + "% alive"},
+                {"To clear it", "save " + Math.round(Rules.minimum(stage) * 100) + "% or more"},
                 {"Best", progress.cleared(key) ? Rules.BADGE[progress.badge(key)] + ", " + progress.get(key).bestPermille / 10f + "% saved" : "not cleared yet"},
         };
         for (String[] f : facts) {
@@ -1178,12 +1178,14 @@ public final class Game {
         if (!r.won) {
             if (r.reason == Sim.END_TOO_FEW) return "Too few left alive";
             if (r.reason == Sim.END_SAVED_TOO_FEW) return "Cleared, but too few saved";
+            if (r.reason == Sim.END_HAVENS_FELL) return "Every haven fell";
             return "Stage lost";
         }
         switch (r.reason) {
             case Sim.END_STRAGGLERS: return "The last stragglers collapsed";
             case Sim.END_LANDLOCKED: return "The horde was cut off";
             case Sim.END_TIME: return "The outbreak burned out";
+            case Sim.END_HAVENS_FELL: return "Every haven fell, but enough were flown out";
             default: return "Every zombie destroyed";
         }
     }

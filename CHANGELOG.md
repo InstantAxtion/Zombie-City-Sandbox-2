@@ -5,6 +5,55 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
 (`Texts.WHATS_NEW`) says the same in a few lines. 2.3 was never released: its polish is part of 3.0.
 
+## 3.0.1 (2026-11-30)
+
+Balance and pacing. The 3.0 balance run (`./test.sh --balance 2`) had the bots lose from stage 3 or 4 of every
+campaign, every bot lose Stone Cove 4 and 5 and Island Gate 4 and 5, and many late battles run to the hour's safety
+cap. The causes and the changes, each explained in `docs/V3_DESIGN.md` section 16:
+
+- **The outbreak fans out.** People already running from zombies count 100 m farther on the zombies' scent, and
+  everyone 16 m farther for each zombie near them, so the horde spreads to the people nobody has reached instead of
+  marching as one stack behind a fleeing crowd. People who ran are winded for 6 s (they walk, and can't run again).
+  Doing nothing now loses a stage in 9 to 20 minutes (21 to 60 in 3.0).
+- **Battles end.** Once every haven has fallen the stage is decided at once (won only if enough were flown out). A
+  broken horde (a twentieth or less of all the zombies still up) collapses 40 s later whatever its last ones do. With
+  nobody left outside, zombies on their way to a haven keep the battle going however far they are. No bot game
+  reaches the hour's cap (46 of 150 did in 3.0); the median battle is 14 minutes (42 in 3.0).
+- **Walls matter.** At most 10 zombies batter one plot at once (in 3.0 a whole horde stacked on one plot); walls are
+  500 to 8,000 HP (from 250 to 4,000).
+- **Money follows the ground.** The money formula counts the crowd each stage's ground holds at stage 1's density
+  (our people are a sample): $1,545, $2,017, $2,714, $3,697 and $4,692 for stages 1 to 5 (stage 5 was $2,909).
+  Skill points still count the people on the map.
+- **Swarm knots sized to the crowd**: one in 400 of the stage's people (4 on stage 1 to 18 on stage 5; 30 on every
+  stage in 3.0).
+- **Outbreaks under the guns**: when the guns reach every home, the outbreak starts where they reach least (3.0 picked
+  anywhere, so stage 1 could be over in seconds).
+- **An excellent bot** for the balance run: it weighs havens by people, class buildings and how many wall plots
+  zombies could reach, plans the best few in full (gates on every street, rally points, a loudspeaker, mines on the
+  bridges and in the streets at the wall, caltrops, mortars, riflemen covering every exposed plot, marksmen, walls
+  raised) and keeps the one that did best on a practice outbreak; in battle it drops troopers on nearby outbreaks,
+  strikes swarm knots and crowds clear of people and walls, and calls the gunship over the horde. The good bot now
+  spreads its riflemen along the walls zombies can reach. The balance run uses every core and reports minutes and caps.
+- **Balance tests** (`./test.sh balance`): the rules above, and a quick run of the four bots on the two made-up towns
+  with the result each must reach and no battle past 45 minutes.
+- **Screens**: the stage card says the share to save ("To clear it: save 4% or more") instead of "Lost under 4%
+  alive"; the loadout's ability lines fit a 360 dp phone ("2 SP: Six bombs in a strip: hits everyone"); the
+  countdown says when the horde is broken; Help explains the new endings and gives walls' price as $2 a plot (it
+  said $1).
+
+The balance run, 50 games a bot (wins; badges of the wins):
+
+| Bot | Won, 3.0 | Won, 3.0.1 | 3.0.1 wins by stage (1 to 5, of 10 each) | 3.0.1 badges of the wins | Games at the 60-minute cap, 3.0 → 3.0.1 |
+|---|---|---|---|---|---|
+| nothing | 0 | 0 | 0, 0, 0, 0, 0 | | 6 → 0 |
+| basic | 24 | 22 | 10, 7, 2, 2, 1 (3.0: 10, 6, 6, 2, 0) | Honor 3, Valor 9, Laurel 8, Legend 2 | 22 → 0 |
+| good | 32 | 39 | 10, 10, 8, 8, 3 (3.0: 10, 9, 3, 5, 5) | Steel 2, Honor 5, Valor 6, Laurel 19, Legend 7 | 18 → 0 |
+| excellent | (new) | 48 | 10, 10, 10, 10, 8 | Steel 3, Honor 1, Laurel 22, Legend 22 | 0 |
+
+Battle length (all 200 games): 3.0 median 42 minutes, 31% at the cap; 3.0.1 median 14 minutes, 90% within 32,
+longest 48. Every stage is won by the excellent bot at least once (Stone Cove 5 and Island Gate 5 one of two); the
+good bot wins stage 5 of Prairie Watch, Island Gate and Twin Rivers once each, with Steel or Honor.
+
 ## 3.0 (2026-11-30)
 
 A new game on the same towns: plan with the clock stopped, press Ready, hold out. Its rules follow a PC

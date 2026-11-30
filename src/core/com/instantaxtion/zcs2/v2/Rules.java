@@ -30,6 +30,20 @@ public final class Rules {
         return (int) Math.round(MONEY_BASE + MONEY_GRANT * c / (c + MONEY_HALF));
     }
 
+    /**
+     * The townsfolk a stage's people stand for, which the money formula counts. Our people are a sample (a few
+     * thousand at most, for the phone), and the ground grows faster than they do: stage 5 covers 16 times stage 1's
+     * ground with under 5 times its people, and walls and guns are bought by the length of ground they hold. So each
+     * person counts for the crowd the stage's ground would hold at stage 1's density: civilians x max(1, (side /
+     * 700 m)^2 x 1,500 / people asked for). Skill points stay with the people on the map: an ability's reach doesn't
+     * grow with the ground.
+     */
+    public static int crowd(int civilians, int areaM, int peopleAsked) {
+        float side = areaM / (float) STAGE_SIDE[0];
+        float f = Math.max(1, side * side * STAGE_PEOPLE[0] / Math.max(1f, peopleAsked));
+        return Math.round(civilians * f);
+    }
+
     /** Where the skill points' slope changes (the reference doesn't say: ours). */
     public static final int SP_SHIFT = 4000;
 
@@ -46,7 +60,7 @@ public final class Rules {
     public static final int HAVENS = 2, HAVENS_EDGE = 3, HAVEN_EXTRA_COST = 100;
     /** A wall costs $1 a 4 m cell of the grid: $2 a plot. */
     public static final int GATE_COST = 15, WALL_COST = 2;
-    public static final int WALL_HP = 250, WALL_LEVELS = 5;
+    public static final int WALL_HP = 500, WALL_LEVELS = 5;
 
     public static int wallMaxHp(int level) {
         return WALL_HP << (Math.max(1, Math.min(WALL_LEVELS, level)) - 1);
@@ -59,6 +73,8 @@ public final class Rules {
 
     /** Zombies' damage to a barricade, HP a second each. */
     public static final float ZOMBIE_WALL_DPS = 2;
+    /** The most zombies that can batter one plot (8 m) of barricade at once (ours: the rest wait behind them). */
+    public static final int WALL_REACH = 10;
     /** Under this share of the population protected at Ready, the game warns. */
     public static final float PROTECTED_WARN = 0.04f;
     /** A unit's building must be this much inside an intact haven for free reloads. */
@@ -248,15 +264,15 @@ public final class Rules {
     public static final float[] AB_DELAY = {3, 0, 0, 5, 3, 4, 2, 6, 6, 8};
     public static final String[] AB_TEXT = {
             "20 troopers land where you tap",
-            "A quarter of the people near the tap take up arms",
+            "People near the tap take up arms",
             "Riflemen leave their post to hunt",
-            "Six bombs along a strip: hits everyone",
+            "Six bombs in a strip: hits everyone",
             "One precise blast: hits everyone",
-            "A sea of fire for 30 s: hits everyone",
-            "Brings a building down: hits everyone under it",
+            "30 s of fire: hits everyone",
+            "Drops a building on everyone under it",
             "Hunts the biggest crowds of zombies",
-            "Flies people from the streets to a haven",
-            "Circles a spot and fires at the crowds"};
+            "Flies street crowds to a haven",
+            "Circles a spot, firing at the crowds"};
     public static final int DROP_TROOPERS = 20, SORTIE_TROOPERS = 8;
     public static final float DROP_RADIUS = 40, DROP_SPREAD = 10;
     public static final float MUSTER_RADIUS = 120, MUSTER_SHARE = 0.25f, MUSTER_COOLDOWN = 30;
@@ -319,7 +335,13 @@ public final class Rules {
     public static final float OUTBREAK_CLEAR = 60;
     /** Swarm knots: how often one may form, its countdown, the share of each kind. */
     public static final float KNOT_EVERY = 15, KNOT_COUNTDOWN = 10, KNOT_RADIUS = 30, KNOT_CLEAR = 80;
-    public static final int KNOT_MAX = 30;
+    /**
+     * The most zombies a knot turns: 150 in the reference's cities of tens of thousands; ours take the same share
+     * of the stage's crowd, one in 400 of its people (about 4 on stage 1, 6 on stage 2, 18 on stage 5), at least 4.
+     */
+    public static int knotMax(int people) {
+        return Math.max(4, Math.round(people / 400f));
+    }
 
     public static float knotChance(int stage, int diff) {
         if (stage < 2) return 0;
@@ -330,6 +352,8 @@ public final class Rules {
 
     public static final float CALM_SPEED = 1.3f, MILL_SPEED = 0.8f, WARY_SPEED = 1.5f, PANIC_SPEED = 2.4f,
             GUIDE_SPEED = 1.3f;
+    /** After a panicked run, a person is out of breath for this long: walking, unable to run again. */
+    public static final float WINDED_SECONDS = 6, WINDED_SPEED = 1.0f;
     /** How far a panicked person's run swings sideways (as a share of straight away). */
     public static final float ZIGZAG = 0.7f;
     public static final float PANIC_SIGHT = 40, WARY_SIGHT = 70, GUNFIRE_HEARD = 60, PANIC_SECONDS = 10,
@@ -341,6 +365,12 @@ public final class Rules {
     // ------------------------------------------------------------------ winning
 
     public static final float QUIET = 10, STRAGGLERS = 30, LANDLOCKED = 60;
+    /**
+     * A broken horde (ours): once at least this many zombies have walked and no more than this share of them are
+     * still up, kills, bites and blows no longer hold the straggler countdown off.
+     */
+    public static final int BROKEN_MIN = 100;
+    public static final float BROKEN_SHARE = 0.05f;
 
     /** The stage's minimum share alive (4% to 8%). */
     public static float minimum(int stage) {

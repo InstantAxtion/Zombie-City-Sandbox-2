@@ -73,9 +73,14 @@ public final class Scenario {
         return !ruleChanged();
     }
 
+    /** The townsfolk the money formula counts for this many people on the map (see {@link Rules#crowd}). */
+    public int crowd(int civilians) {
+        return Rules.crowd(civilians, areaM, people);
+    }
+
     /** The stage's money for this many people on the map (with the rule change and the assist). */
     public int money(int civilians) {
-        float m = Rules.money(civilians) * moneyMul * (1 + 0.1f * assist);
+        float m = Rules.money(crowd(civilians)) * moneyMul * (1 + 0.1f * assist);
         return Math.round(m);
     }
 

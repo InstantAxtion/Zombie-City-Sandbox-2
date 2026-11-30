@@ -50,7 +50,7 @@ Android shell is `src/android`; the desktop window, tests and tools are `desktop
 ./test.sh              # the test suite, on a desktop JVM
 ./test.sh sim          # only the tests whose names start with "sim"
 ./test.sh --shots      # the tests, then every screen played through with taps, as screenshots in build/shots
-./test.sh --balance 3  # the bot plays every campaign stage 3 times at three levels: saved %, wins, badges
+./test.sh --balance 2  # the bots play every campaign stage twice at four levels (on every core): saved %, wins, badges, minutes
 ./build.sh             # the signed APK, into release/ZombieCitySandbox2.apk
 ./play.sh              # the game in a desktop window (mouse = finger, wheel = zoom, Esc = back)
 ```
@@ -70,13 +70,16 @@ file with its CRC and backup); every button on every screen, planning by finger,
 place, the tour, every label fitting a 360 dp phone at both text sizes, the safe area; the sounds, the mixer, that
 sound and drawing never change the battle, vibration, and the cost of a crowded frame.
 
-**Balance** (`./test.sh --balance 2`: 5 campaigns x 5 stages x 2 outbreaks): doing nothing loses every stage;
-the basic bot (one square haven, four gates, riflemen) wins 24 of 50 games; the good bot (a haven sized to the money,
-riflemen along the walls, autoguns by the gates, marksmen, stronger walls, air drops and bomb runs aimed at the
-thickest crowds) wins 32 of 50, with badges mostly Laurel on the early stages and losses from stage 3 or 4 of each
-campaign. The stages get harder as they grow; the late stages need what a bot doesn't do well (lanes, class buildings,
-bridges brought down). Some late-stage battles run to the 60-minute safety cap (the outbreak burns out: counted as won
-if enough are saved).
+**Balance** (`./test.sh --balance 2`: 5 campaigns x 5 stages x 2 outbreaks, four bots, on every core): doing
+nothing loses every stage; the basic bot (one square haven, four gates, riflemen) wins 22 of 50, every stage 1, 7 of 10
+stage 2s and 1 stage 5; the good bot (a haven sized to the money, riflemen spread along the walls zombies can reach,
+autoguns by the gates, marksmen, stronger walls, air drops and strikes on the thickest crowds) wins 39, including 3
+stage 5s with Steel or Honor; the excellent bot (havens weighed by people, class buildings and how much wall the
+zombies can reach, rally points, a loudspeaker, mines on the bridges and at the walls, guns covering every exposed
+plot, a practice outbreak to pick its plan, troopers on the outbreaks, strikes on swarm knots, the gunship) wins 48,
+every stage at least once, 44 of them with Laurel or Legend. No battle reaches the 60-minute safety cap; the median
+lasts 14 minutes, the longest 48. `./test.sh balance` runs the pacing rules and a quick subset of the bots. What
+changed from 3.0 and why: `docs/V3_DESIGN.md` section 16.
 
 `java -cp build/test com.instantaxtion.zcs2.v2.Shots dir 1080 2340 3` takes the screenshots at another size.
 Making a town from OpenStreetMap data on the desktop: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md) (`OsmImport`, now in
@@ -90,7 +93,7 @@ builds the APK on every push (signed with the debug key).
 ## Building a release
 
 **The version** is kept in one place, `Texts.VERSION` in `src/core/com/instantaxtion/zcs2/v2/Texts.java`. `build.sh`
-reads it and writes `versionName` (3.0.0) and `versionCode` (major x 100 + minor x 10 + patch: 300) into the APK.
+reads it and writes `versionName` (3.0.1) and `versionCode` (major x 100 + minor x 10 + patch: 301) into the APK.
 For a new version: change `Texts.VERSION`, write its notes in `Texts.WHATS_NEW` and [`CHANGELOG.md`](CHANGELOG.md),
 and build.
 

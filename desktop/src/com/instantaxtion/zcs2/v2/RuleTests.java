@@ -18,11 +18,31 @@ final class RuleTests {
                 check(Rules.money(100000000) <= 7000 && Rules.money(100000000) > 6990, "the limit is $7,000");
                 for (int c = 0; c < 20000; c += 500) check(Rules.money(c + 500) >= Rules.money(c), "more people, more money");
                 Scenario s = new Scenario();
+                // a stage 1 square: each person counts once
+                s.areaM = Rules.STAGE_SIDE[0];
+                s.people = Rules.STAGE_PEOPLE[0];
+                check(s.crowd(5000) == 5000 && s.money(5000) == 2500, "stage 1: the people on the map");
                 s.moneyMul = 2;
                 check(s.money(5000) == 5000, "a rule change doubles it");
                 s.moneyMul = 1;
                 s.assist = 2;
                 check(s.money(5000) == 3000, "adaptive assist: +10% a level");
+                s.assist = 0;
+                // bigger stages: each person stands for the crowd stage 1's density would put on the ground
+                int prevMoney = 0;
+                for (int st = 1; st <= Rules.STAGES; st++) {
+                    s.areaM = Rules.STAGE_SIDE[st - 1];
+                    s.people = Rules.STAGE_PEOPLE[st - 1];
+                    float side = Rules.STAGE_SIDE[st - 1] / (float) Rules.STAGE_SIDE[0];
+                    float want = Math.max(1, side * side * Rules.STAGE_PEOPLE[0] / Rules.STAGE_PEOPLE[st - 1]);
+                    check(Math.abs(s.crowd(s.people) - s.people * want) <= 1, "stage " + st + ": the crowd counted " + s.crowd(s.people));
+                    check(s.money(s.people) == Rules.money(s.crowd(s.people)), "the formula on the crowd");
+                    check(s.money(s.people) > prevMoney, "more money each stage: " + s.money(s.people));
+                    prevMoney = s.money(s.people);
+                }
+                check(prevMoney > 4500, "stage 5 buys walls round a bigger town: " + prevMoney);
+                s.stage = Rules.STAGES;
+                check(s.skillPoints(s.people) == Rules.skillPoints(s.people, Rules.STAGES), "skill points count the people on the map");
             }
         });
         Tests.test("rules.skill-points", new Tests.Test() {
@@ -84,7 +104,7 @@ final class RuleTests {
                 check(Rules.range(Rules.MARKSMAN, 500, 40) > Rules.range(Rules.MARKSMAN, 500, 4), "height sets a marksman's reach");
                 check(Rules.range(Rules.MORTAR, 500, 40) > Rules.range(Rules.MORTAR, 500, 4), "and a mortar's");
                 check(Rules.magazine(Rules.AUTOGUN, 1) == 1000 && Rules.magazine(Rules.AUTOGUN, 2) == 2000, "autogun rounds by level");
-                check(Rules.wallMaxHp(1) == 250 && Rules.wallMaxHp(5) == 4000, "walls 250 to 4,000 HP");
+                check(Rules.wallMaxHp(1) == 500 && Rules.wallMaxHp(5) == 8000, "walls 500 to 8,000 HP");
             }
         });
         Tests.test("layout.haven", new Tests.Test() {

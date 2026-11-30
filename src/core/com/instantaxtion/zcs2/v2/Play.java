@@ -184,7 +184,10 @@ final class Play {
                 case Sim.E_BRIDGE_DOWN: game.toast("A bridge has fallen"); game.haptic(Game.H_WARN); break;
                 case Sim.E_KNOT: game.toast("A swarm knot is forming: break it up in 10 s"); game.haptic(Game.H_WARN); break;
                 case Sim.E_MUTATED: game.toast(a + " zombies mutated"); break;
-                case Sim.E_STRAGGLERS: game.toast("All quiet: stragglers collapse in " + (int) sc.stragglers + " s"); break;
+                case Sim.E_STRAGGLERS:
+                    game.toast(sim.brokenHorde() ? "The horde is broken: the last of it collapses in " + (int) sc.stragglers + " s"
+                            : "All quiet: stragglers collapse in " + (int) sc.stragglers + " s");
+                    break;
                 case Sim.E_LANDED: game.toast("Troopers landing"); break;
                 case Sim.E_DRY: game.toast("An autogun is out of rounds"); break;
                 case Sim.E_FUEL: game.toast("A fuel store blew up"); break;
@@ -745,7 +748,8 @@ final class Play {
         String s = null;
         int col = 0xF21C2330;
         if (sim.countdown > 0) {
-            s = cached(70, (sim.countdown + 9) / 10, "Stragglers collapse in ", " s");
+            s = sim.brokenHorde() ? cached(90, (sim.countdown + 9) / 10, "Horde broken: the rest collapse in ", " s")
+                    : cached(70, (sim.countdown + 9) / 10, "Stragglers collapse in ", " s");
             col = 0xF22FA36B;
         } else if (sim.landTimer > 0 && sim.zombies > 0) {
             s = cached(71, (Rules.secs(Rules.LANDLOCKED) - sim.landTimer + 9) / 10, "Cut off: the horde starves in ", " s");
@@ -1052,7 +1056,7 @@ final class Play {
             float tx = pad + 50 * d, room = w - 50 * d - 112 * d;
             ui.box(tx, tx + room);
             ui.textFit(Rules.AB_NAME[a], tx, cy - 2 * d, room, 14, open ? Ui.TEXT : Ui.FAINT, Gfx.ALIGN_LEFT, true);
-            String sub = open ? Rules.AB_SP[a] + " SP a level: " + Rules.AB_TEXT[a] : "Clear " + Progress.ABILITY_AT[a] + (Progress.ABILITY_AT[a] == 1 ? " stage" : " stages");
+            String sub = open ? Rules.AB_SP[a] + " SP: " + Rules.AB_TEXT[a] : "Clear " + Progress.ABILITY_AT[a] + (Progress.ABILITY_AT[a] == 1 ? " stage" : " stages");
             ui.textFit(sub, tx, cy + 13 * d * ts, room, Ui.T_TINY, open ? Ui.MUTED : Ui.LOCKED, Gfx.ALIGN_LEFT, false);
             ui.unbox();
             if (open) {

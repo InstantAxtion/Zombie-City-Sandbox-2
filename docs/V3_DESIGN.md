@@ -80,11 +80,16 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
 
 ## 4. Money and skill points
 
-* **Money** per stage: `money = 1000 + 6000 · C / (C + 15000)`, C = civilians on the map, rounded to the dollar [R].
-  No income in battle [R]. Money doesn't depend on earlier stages [R].
+* **Money** per stage: `money = 1000 + 6000 · C / (C + 15000)`, rounded to the dollar [R], where C is the **crowd**
+  the stage's people stand for: civilians on the map × max(1, (side / 700 m)² × 1,500 / people asked for) [O, 3.0.1:
+  our people are a sample capped for the phone, so a stage 5 square has 16 times stage 1's ground but under 5 times
+  its people; each person counts for the crowd stage 1's density would put there: stage 1 × 1, 2 × 1.22, 3 × 1.71,
+  4 × 2.45, 5 × 3.43, so $1,545, $2,017, $2,714, $3,697, $4,692]. No income in battle [R]. Money doesn't depend on
+  earlier stages [R].
 * **Skill points** (SP) per stage: `1 + 1·√(min(C, S)/10000) + 9·max(0, √(C/10000) − √(S/10000))`, rounded up,
   plus 1 per stage after the first [R formula, R iOS "SP rises every stage"; the shift point S = 4000 and the
-  rounding are ours [O]]. SP buys ability levels in the **loadout**; it can be moved between abilities freely while
+  rounding are ours [O]]; C here is the people on the map, not the crowd (an ability's reach doesn't grow with the
+  ground). SP buys ability levels in the **loadout**; it can be moved between abilities freely while
   planning [R]; unspent SP is wasted [R].
 * **Refunds**: while planning anything placed can be removed for its full price [R].
 
@@ -95,9 +100,11 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
   [D]; each haven after the first costs **$100** more [R?].
 * **Gates**: tap a barricade plot to make it a gate ($15) [R?]. Civilians and officers pass gates; zombies don't. A
   haven **with no gate is closed**: nobody outside can get in [R]. The game warns when a haven has no gate [R tutorial].
-* **Barricade HP**: level 1 has 250 HP a plot; each level doubles it, up to level 5 (4,000 HP) [O: the reference
-  lets walls reach thousands of HP]. Levelling up a plot from level L costs $2·L [O]. Plots under a building are part
-  of the building: they can't be attacked [R].
+* **Barricade HP**: level 1 has 500 HP a plot; each level doubles it, up to level 5 (8,000 HP) [O: the reference
+  lets walls reach thousands of HP; 250 to 4,000 in 3.0]. Levelling up a plot from level L costs $2·L [O]. Plots under
+  a building are part of the building: they can't be attacked [R]. **At most 10 zombies batter one plot at once**; the
+  rest wait behind them [O, 3.0.1: zombies don't push each other aside, so in 3.0 a whole horde stacked on one plot
+  and took 1,000 HP a second off it, which made wall levels and chokepoints worthless].
 * **Breach**: when any barricade plot (or gate) of a haven falls, the whole haven is **breached** [R]: the hole
   opens, its people scatter in panic (only an intact haven inside it, or another intact haven, can save them [R]),
   units on its buildings lose their free reloads [R], and its class buildings stop working [R]. A breached haven
@@ -198,7 +205,10 @@ difficulty. Riflemen, marksmen, autoguns and officers never hit people [R].
 * Stage s has `1 + s` outbreak points (Hard and Brutal: one more) [D], each of 1 to 3 zombies [R], at random homes
   outside every haven, at least 60 m from barricades and out of reach of every planned gun but artillery [O: the
   reference doesn't say; players there ring outbreaks with paratroopers at the start, so they aren't covered; with
-  nearly everything walled in, they come in where roads leave town]. Points are drawn from the seed and the attempt number, so a retry moves them [R]. They're hidden while
+  nearly everything walled in, they come in where roads leave town]. When the guns reach every home and every road
+  out, they start at the homes the guns reach least (within 50 m of the least-covered depth) [O, 3.0.1: 3.0 fell back
+  to anywhere at random, so on small stages the 1-hp zombies were shot where they stood and the battle was over in
+  seconds]. Points are drawn from the seed and the attempt number, so a retry moves them [R]. They're hidden while
   planning and revealed at Ready [D, uncertain in the reference]. After a breach, a retry shows up to 3 red flags
   where the havens fell [R].
 * **Infection** is a bite: a zombie within 1.5 m bites every 1 s; the victim turns 1 to 2 s later [D] (frozen while
@@ -216,7 +226,11 @@ Every zombie has the current hp minus the damage it has taken. Mutants have 3× 
   the reference's outbreaks are "quick-spreading" [R]; this is the main tuning deviation].
 * They see people within 50 m [D] and chase the nearest; otherwise they follow a **scent field** to the nearest
   people outside havens or to haven barricades, the weaker barricades first (a plot's HP adds to its distance) [R:
-  drawn to crowds and perimeters, weak sections first]. At a barricade or gate they attack it: 2 HP a second each [O].
+  drawn to crowds and perimeters, weak sections first]. People already running (wary or panicked) count 100 m
+  farther, and everyone counts 16 m farther for each zombie within a bucket (48 m) of them, up to 240 m [O, 3.0.1: the
+  reference's zombies "fan out and begin to infect the population"; ours all followed one field to the same
+  nearest person, so they marched as one stacked horde behind a fleeing crowd and an undefended stage took 25 to 60
+  minutes to fall; now the rest of the horde heads for the people nobody has reached yet]. At a barricade or gate they attack it: 2 HP a second each [O].
 * **Bridges** are the only way over water [R]. Bridges have HP (2,000 for a bridge; 28% with the Brittle bridges edge
   [R]); blasts that can hurt structures (charges, mines, long gun, bomb run, pinpoint, demolish) damage the bridge
   cells they reach; a bridge at 0 HP falls: its cells become water and everyone on it drowns [R].
@@ -225,8 +239,9 @@ Every zombie has the current hp minus the damage it has taken. Mutants have 3× 
 ### Mutants (stage 2 on) [R, R? numbers]
 Every 15 s, with a chance of 0% (stage 1), 5, 10, 15, 20% (stage 5) (+5% Hard and Brutal), a **swarm knot** forms
 on the biggest group of zombies at least 80 m from any haven: a red ring with a 10 s countdown. If zombies are still
-in it then, up to 30 of them within 30 m mutate (scaled from 150 for our towns): 40% bloaters, 20% plated, 40%
-divers. Killing them first stops it [R].
+in it then, up to one in 400 of the stage's people (4 on stage 1, 6 on stage 2, 18 on stage 5; at least 4) within
+30 m mutate: 40% bloaters, 20% plated, 40% divers [R? 150 in the reference's cities of tens of thousands; 3.0 used
+30 on every stage, which on stages 2 to 3 turned a fifth of a small horde into bloaters and broke every haven]. Killing them first stops it [R].
 * **Bloater** (orange): at a barricade it bursts: every barricade plot within 9 m loses 10% of its maximum HP, and it
   dies [R].
 * **Plated** (pale gold ring): every hit does 3 less damage (riflemen 2, autogun 1), fire ignores it, the gun chopper
@@ -237,8 +252,11 @@ divers. Killing them first stops it [R].
 * **Calm**: milling near home; follow lanes, rally points, loudspeakers; walk into a haven through a gate within 60 m
   on their own [R].
 * **Wary** (zombie within 70 m, or gunfire within 60 m): walk away from it [R v0.43.1].
-* **Panicked** (sees a zombie within 40 m [D], or fire): run (2.4 m/s, zig-zagging) away from the nearest zombie for 10 s,
-  renewed by new threats [R?]; head for an intact haven's gate within 150 m unless that leads toward a zombie [R].
+* **Panicked** (sees a zombie within 40 m [D], or fire): run (2.4 m/s, zig-zagging) away from the nearest zombie for 10 s
+  [R?] (fire still sets it off again); head for an intact haven's gate within 150 m unless that leads toward a zombie [R].
+  After the run they are **winded** for 6 s: they walk away at 1 m/s and can't run again until it passes [O, 3.0.1:
+  in 3.0 a zombie in sight renewed the panic every look, so people ran for ever just ahead of a zombie barely faster
+  than them].
   Lanes and rally points don't steer the panicked [R].
 * **Sheltered**: inside an intact haven they mill about inside. If the haven is breached they panic and look for an
   intact inner haven [R].
@@ -254,9 +272,22 @@ nearest zombie (along a field from the zombies) and back off when one is within 
 
 * **Win** when every zombie is dead [R]. **Straggler countdown**: after 10 s with no kill, bite or barricade hit, a
   30 s countdown starts ("stragglers collapse in"); any of those resets it; at 0 the rest die and the battle is won
-  [R]. **Landlocked**: when no living zombie can reach any people or haven for 60 s, the battle is won [R].
+  [R]. A zombie chasing someone in sight, or within 148 m (by the streets) of people or a wall, is in contact too
+  [O]; and when nobody is left outside a haven, so is any zombie on its way to one, however far [R: only zombies
+  with no path to a safe zone stop resetting the timer; 3.0.1]. **Landlocked**: when no living zombie can reach any
+  people or haven for 60 s, the battle is won [R].
+* **A broken horde**: once at least 100 zombies have walked and those still up are a twentieth of them or fewer,
+  kills, bites and blows no longer hold the countdown off, so the rest collapse 40 s later [O, 3.0.1: with a haven
+  holding, a few dozen zombies hunting the people left outside, and dying at the walls, made a kill or a bite every
+  few seconds, and late stages ran to the hour's safety cap; "any meaningful kill or contact" [R] reads as the horde's,
+  not its last stragglers'].
+* **Every haven fallen**: when the plan had havens and all of them are breached, nobody else can be saved (airlifts
+  and lift choppers need an intact haven), so the battle ends there: won if enough were already taken out, else lost
+  [O, 3.0.1: 3.0 played on, often to the cap, to a result already decided]. With no haven at all the battle plays on.
 * **Lose** when the civilians still alive and unbitten fall under the stage's **minimum** (4% on stage 1, rising to 8%
-  on stage 5) [D], or when the battle is won with fewer saved than the minimum [O].
+  on stage 5) [D], or when the battle is won with fewer saved than the minimum [O]. The stage card says it as the
+  share to save.
+* A battle that somehow reaches an hour ends ("the outbreak burned out") as a safety net; no bot game reaches it.
 * **Score** = saved ÷ the civilians the stage started with [R]. Kills are listed per unit and in total [R].
 * **Badges** (our tiers): **Grit** over 0%, **Steel** 8%, **Honor** over 17%, **Valor** over 25% [D thresholds],
   **Laurel** 40%, **Legend** 60% [O, our higher tiers].
@@ -353,4 +384,60 @@ points; infection and turning; zombie hp growth and cap; water and bridges, a fa
 landlocking; win timers (quiet, countdown, landlocked) and loss; scoring and badges; friendly fire by weapon group and
 difficulty; abilities; mutants; determinism and save/load mid-battle; OSM conversion of a fixture through the
 on-device path; the United Kingdom block; every button on every screen; every label fits at 360 dp; the balance bot
-over the campaign.
+over the campaign. From 3.0.1 the `balance.*` tests hold the pacing rules (every haven fallen, a broken horde, ten at
+a wall, winded people, knots by the crowd, the crowd behind the money) and a fast subset of the balance run: on two
+made-up towns, doing nothing loses stage 2 within 25 minutes, the basic bot wins stages 1 and 2, the good bot stage 3
+with Honor or better, the excellent bot stage 3 with Laurel or better and more saved than the good one, and no game
+runs past 45 minutes.
+
+## 16. Balance and pacing (3.0.1)
+
+The 3.0 bot runs (`./test.sh --balance 2`: five campaigns × five stages × two outbreaks) had doing nothing lose all
+50, the basic bot win 24 and the good bot 32, mostly with the top badge on stages 1 and 2 and then losing from stage
+3 or 4 of every campaign; Stone Cove 4 and 5 and Island Gate 4 and 5 were lost by every bot; and many late battles
+ran to the 60-minute safety cap. The causes, found by playing the losing and the long battles step by step, and what
+changed (each is also noted where the rule is above):
+
+| Cause | What it did | Change |
+|---|---|---|
+| **Zombies didn't fan out.** Every zombie followed one scent field to the nearest person, so the whole outbreak marched as one stacked horde behind a crowd fleeing just ahead of it. | An undefended stage took 21 to 60 minutes to fall (Prairie Watch 1 never fell within the hour); with guns killing the horde's front, late stages ran to the cap. | People already running count 100 m farther on the scent, and each zombie within 48 m of someone counts 16 m more, so the rest of the horde heads for people nobody has reached [§8]. |
+| **Panic never ended.** A zombie in sight renewed a person's 10 s panic every look, and a panicked person zig-zags at nearly a zombie's pace. | Chases lasted minutes; the spread crawled. | After a run people are winded for 6 s (walking at 1 m/s, unable to run again) [§8]. Doing nothing now loses in 9 to 20 minutes. |
+| **Battles that were decided played on.** With every haven breached nobody more can be saved, but the battle ran on. | Long, already-lost (or, with an airlift, already-won) battles to the cap. | Every haven fallen ends the battle: won if enough were flown out, else lost [§9]. |
+| **The straggler rule never fired late on.** Any kill, bite or zombie within 148 m of people or a wall held the countdown off, and a few dozen zombies hunting the people left outside a holding haven make one every few seconds. | 20 to 30-minute tails of a few dozen zombies; won battles at the cap. | A broken horde (a twentieth or less of all that walked still up) collapses 40 s later whatever it does [§9]. |
+| **No limit on how many zombies hit one plot.** Zombies don't push each other aside, so a horde stacked on the weakest plot and took 1,000 HP a second off it. | Wall levels, gates on a bridge and every chokepoint were worthless against a horde: Island Gate's causeway gates fell in seconds. | At most 10 zombies batter one plot at once [§5]; walls 500 to 8,000 HP (from 250 to 4,000) so a level-1 plot lasts 25 s under a full crowd. |
+| **Money didn't grow with the ground.** The money formula counts civilians, and our people are a sample: stage 5 has 16 times stage 1's ground but 4.7 times its people, so $2,909 against $1,545 had to wall in a town four times as wide. | Late havens were thin and small; most people were left outside. | Money counts the crowd the stage's ground holds at stage 1's density ($1,545 to $4,692) [§4]. Skill points still count the people on the map. |
+| **Swarm knots weren't scaled to the stage.** 30 zombies mutated per knot on every stage. | On stages 2 and 3 a knot turned a fifth of a small horde into bloaters; ten bloaters bring down any wall, whatever its level. | Up to one in 400 of the stage's people (4 on stage 1 to 18 on stage 5) [§8]. |
+| **Outbreaks under the guns.** When guns reached every home and road out, the outbreak fell back to anywhere at random. | Stage 1 battles over in seconds (0.0 minutes for the good bot), with nothing to play. | The outbreak starts where the guns reach least [§8]. |
+
+Not changed, and why: zombie hp growth (3 a minute to 30 [R]) is fine once battles end in 8 to 20 minutes;
+wall prices ($1 a cell [R], $2·L a level) were never the limit once the money followed the ground; water and
+bridges (zombies isolated by water) end through the landlocked rule, and bridges brought down by mines are now part
+of how the excellent bot plays Island Gate; zombies walking toward unreachable places don't hold a battle open
+(their scent is infinite there, which counts neither as contact nor against the landlocked rule).
+
+**The bots** (`desktop/.../Bot.java`): *nothing*; *basic* (a square haven sized to a fifth of the money, a gate a
+side, riflemen on the biggest buildings, air drops); *good* (sized to the money, gates on streets, riflemen spread
+along the walls zombies can reach, autoguns by the gates, a marksman a side, level-2 walls, air drops, bomb runs and
+pinpoints on crowds away from people); *excellent*, new in 3.0.1: weighs square havens by people and class buildings
+less a price for each wall plot zombies could stand at and for stretches too few buildings could cover, plans the best
+three in full (gates on every street crossing, a civic hall as a Loudspeaker, rally points inside the gates, mines on
+nearby bridges with Brittle bridges, mines and caltrops in the streets at the wall, mortar crews from stage 3,
+riflemen chosen so every exposed plot is covered by three guns (six on a street), marksmen round the walls, walls to
+level 3 then higher), plays each once on a practice outbreak (a different attempt's: it knows the town, not where it
+starts) and keeps the one that saved the most without coming near to falling; in battle it drops troopers on
+outbreaks within 150 m of its walls, strikes swarm knots and crowds clear of people, walls and fuel stores, and calls
+the gunship over the horde at the walls.
+
+**Before and after** (`./test.sh --balance 2`, 50 games a bot; wins, then the badges of the wins):
+
+| Bot | Won, 3.0 | Won, 3.0.1 | 3.0.1 wins by stage (1 to 5, of 10 each) | 3.0.1 badges of the wins | Games at the 60-minute cap, 3.0 → 3.0.1 |
+|---|---|---|---|---|---|
+| nothing | 0 | 0 | 0, 0, 0, 0, 0 | | 6 → 0 |
+| basic | 24 | 22 | 10, 7, 2, 2, 1 (3.0: 10, 6, 6, 2, 0) | Honor 3, Valor 9, Laurel 8, Legend 2 | 22 → 0 |
+| good | 32 | 39 | 10, 10, 8, 8, 3 (3.0: 10, 9, 3, 5, 5) | Steel 2, Honor 5, Valor 6, Laurel 19, Legend 7 | 18 → 0 |
+| excellent | (new) | 48 | 10, 10, 10, 10, 8 | Steel 3, Honor 1, Laurel 22, Legend 22 | 0 |
+
+Battle length (all 200 games): 3.0 median 42 minutes, 31% at the cap; 3.0.1 median 14 minutes, 90% within 32,
+longest 48. Every stage is won by the excellent bot at least once (Stone Cove 5 and Island Gate 5 one of two); the
+good bot wins stage 5 of Prairie Watch, Island Gate and Twin Rivers once each, with Steel or Honor.
+
