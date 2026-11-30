@@ -5,6 +5,14 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (1.4 is 140). The in-game "What's new" screen (`Texts.NOTES`)
 shows the same list; the dates are those of the commits that set each version.
 
+## 1.8 (2026-11-30)
+
+Better to watch.
+
+- Lifelike people (freezing, spreading panic, helping the bitten, fighting back) and zombies (gaits, milling, feeding, banging on doors, searching).
+- More detail close up: varied clothes, rotting zombie types, litter, building damage in stages, plank barricades, open-door cars, better night look.
+- Bigger battles that swing both ways: police, Guard then army; digging in, falling back to bridges and rivers, comebacks, horde waves, ammo trucks.
+
 ## 1.7 (2026-11-29)
 
 Biggest update yet.
