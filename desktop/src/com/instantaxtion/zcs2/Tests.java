@@ -208,7 +208,8 @@ public final class Tests {
             {-8239701250703149897L, -5262759615356033626L, 4567691975477261540L, -586750600347933602L, -3969789423427792570L, 6776732134745938509L, -1866714360696943751L, 8569137942988715445L, -8390270215272726921L, -8390270215272726921L, -8390270215272726921L},
             {-4225069886478773077L, 4614444993464810022L, 44485219861541013L, -6509752343387973747L, 652525443952190310L, -4134984110170658204L, 7084962310413769865L, -5366975364876317203L, 6346323523833229489L},
     };
-    static final long[][] GOLDEN_STATE = {
+    /** GOLDEN_STATE before 1.8's lifelike people and dead (the game with lifelike = 0 must still give these). */
+    static final long[][] GOLDEN_STATE_PRE_LIFELIKE = {
             // re-recorded for the city's traffic mix (lifeVariety, on purpose: taxis, vans, lorries, motorbikes and tractors
             // move, park and get in each other's way differently); with VARIETY_OFF=1 the state is GOLDEN_STATE_PRE_VARIETY
                         {-3183534975758120038L, -5501561134052141123L, 8200591550162867468L, 2744467078971116940L, -6793003873711965005L, 4683264498899388832L, 8748907427172543198L},
@@ -217,14 +218,25 @@ public final class Tests {
             {-6716858361133780070L, -5936398321203103127L, -8737106600113670272L, -6331941762282136927L, -4070401443151949115L, -8310866858546310308L, -1465114421693842947L, -2303382314982550964L, -8768441096687755573L, -8768441096687755573L, -8768441096687755573L},
             {7482664012123517325L, -5783982183070073465L, -8163089127879495506L, 4282085335791687015L, 6248645264319864242L, 3518255292877294831L, -8656509991340123243L, -8672844374534641560L, -5348590277318399157L},
     };
+    static final long[][] GOLDEN_STATE = {
+            // re-recorded for 1.8's lifelike people and dead (lifelike, on purpose: the old slower, freezing, panic
+            // caught from others, armed people holding, helpers; the dead's gaits, the freshly risen twitching then
+            // quick, the fed slower, milling, searching and beating on doors by the camera); with LIFELIKE_OFF=1 the
+            // state is GOLDEN_STATE_PRE_LIFELIKE
+            {17468171481732504L, -550456903042227794L, 5383971043505836563L, 1816231079127812037L, -3936937629411895548L, 1673195489303985559L, 5035547527543591306L},
+            {8518410102281812149L, -8629247034146070083L, 3352863032228332090L, -4389657011060367183L, -5613711560600970819L, 4584613783374624120L, 5343561025752865448L, -208713319381105449L, -535057993811029409L},
+            {733720507646991037L, -5817707774657543004L, 8340695822789365687L, -1733084834637750357L, 8139080537175702461L, 9121807306387216503L, -8937215523679520109L, 4687211341253532647L, -3153610535403307615L, -3909606342029958289L, -4904079695219476985L},
+            {-5978333533595447935L, -5369169660904695275L, -6395097775331263888L, 8868826208747487618L, -8997051936194358641L, -187331434891928383L, 7368554652392891854L, 7907259259952133345L, -6178403908548944000L, -6178403908548944000L, -6178403908548944000L},
+            {2541475017295450100L, 2960861661602554682L, 8382247854054849593L, -5356437356515176075L, -6369395732624889004L, -7791068758611609977L, 3788430418168394388L, -3395987051048594505L, 2881360574501763268L},
+    };
     static final long[][] GOLDEN = {
-            // re-recorded for 1.7's content (the save lists every unit, squad, vehicle and zombie by id: the new ones
-            // are in it; GOLDEN_STATE unchanged)
-            {3885520167830020481L, 5821478987924037351L, 5477905085972360757L, 6471345190881839525L, -1309392733609135975L, -2766432129644194783L, -1849897970980244626L},
-            {-5664400997268529951L, 3246505916055056055L, 2063910380266572124L, 2800740173189522146L, -8013032408088303614L, 3434131974464508479L, -7431719080794484967L, 1757333151230527043L, -6653129486439654939L},
-            {3830862375643982000L, -4897627868044287385L, 5792144096097067536L, -2458922378129581928L, 7682462957638649740L, -1675889316333808095L, 6398351856209271366L, -3457430395924746899L, 702867434071773302L, -1087880414843356347L, -1797072315035002761L},
-            {-7688576785420331973L, 6984085642434322842L, 1508499057926497093L, 6127572279656787843L, -9044725914459161863L, -4958634924189535975L, -8935835142773382984L, 9099078588671734269L, 7352139923080767761L, 7352139923080767761L, 7352139923080767761L},
-            {-2301118557100015101L, -8284989582899906661L, -8331861381956843397L, -8754029954317151083L, -6835505573873882772L, 10419684687763593L, 7414240974153532354L, -1532189818643164174L, 735150069652988782L},
+            // re-recorded for 1.8's lifelike people and dead (the state changed on purpose, above; and the dead's save
+            // has the risen, the searching and the still at its end)
+            {-4866576408820208432L, 1143214358320902012L, 3613783776855460737L, 8727598079887794896L, -3818186089969839376L, 4646308310500765601L, -8452702728252907997L},
+            {-7249508341001056765L, 7209429890521155586L, 8451841544570689866L, 7550870949730772772L, -3681341643334951633L, -7229387886135191506L, -7420879008091455922L, 4502037665823929915L, -6346351399319004644L},
+            {-5951792309337792114L, -9081760665595376831L, 2845880852975330375L, -3641476988561653337L, -9214883073130118381L, -6847882785786234511L, 5214265295156133888L, 2052171287950461656L, -4962235154247726067L, -8685499797928637740L, -5465213233585200946L},
+            {-3369041758428246626L, -6475642204573927323L, 4667401611539433471L, 596003624302330643L, 5438021945406823945L, -1186491467741690339L, 8490788262655676574L, 1721699779518175129L, -8771870543255673389L, -8771870543255673389L, -8771870543255673389L},
+            {-933003674851126458L, -5405623593535481092L, 4613762297327498800L, 3629879772501667257L, -1130743665740698110L, -3687880564952650473L, 8399208857766110672L, -1964469676093532740L, 126805721550014192L},
     };
 
     /**
@@ -1641,15 +1653,20 @@ public final class Tests {
                 boolean trafficOff = System.getenv("TRAFFIC_OFF") != null;
                 // VARIETY_OFF=1: with the city's traffic all plain cars again, the state is GOLDEN_STATE_PRE_VARIETY
                 boolean varietyOff = System.getenv("VARIETY_OFF") != null;
+                // LIFELIKE_OFF=1: with 1.8's lifelike people and dead off, the state is GOLDEN_STATE_PRE_LIFELIKE (every
+                // switch before it turns it off too: they were all recorded without it)
+                boolean lifeOff = System.getenv("LIFELIKE_OFF") != null || varietyOff || trafficOff || off;
+                if (lifeOff) content.setRule("lifelike", 0);
                 if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 0);
                 // (the services came before the rules of the road: SERVICES_OFF turns both off)
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
                 for (int k = 0; k < GOLDEN.length; k++) {
                     long[][] got = golden(k);
-                    if (off || trafficOff || varietyOff) {
+                    if (lifeOff) {
                         StringBuilder b = new StringBuilder();
                         for (long v : got[1]) b.append(b.length() > 0 ? ", " : "").append(v).append('L');
-                        long[] want = off ? GOLDEN_STATE_PRE[k] : trafficOff ? GOLDEN_STATE_PRE_TRAFFIC[k] : GOLDEN_STATE_PRE_VARIETY[k];
+                        long[] want = off ? GOLDEN_STATE_PRE[k] : trafficOff ? GOLDEN_STATE_PRE_TRAFFIC[k] : varietyOff ? GOLDEN_STATE_PRE_VARIETY[k]
+                                : GOLDEN_STATE_PRE_LIFELIKE[k];
                         if (!java.util.Arrays.equals(got[1], want)) bad.append("\n  scenario ").append(k).append(" state (rules off) now {").append(b).append('}');
                         continue;
                     }
@@ -1667,6 +1684,7 @@ public final class Tests {
                 if (off) for (String k : SERVICE_RULES) content.setRule(k, 1);
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
                 if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 1);
+                if (lifeOff) content.setRule("lifelike", 1);
                 check(bad.length() == 0, "outcomes changed:" + bad);
             }
         });
@@ -4412,7 +4430,8 @@ public final class Tests {
                 w.ecology.strain[s] = 1;
                 int b = w.spawnZombie(p[0] + 20, p[1], walker);
                 w.step();
-                check(w.undead.speedMul(b) > 1.1f, "the runners' strain isn't faster");
+                // (each of the dead has its gait too, 1.8: the strain is what is left of its pace)
+                check(w.undead.speedMul(b) / Traits.gaitSpeed(w.e.uid[b]) > 1.1f, "the runners' strain isn't faster");
                 // alphas: some of the dead lead, and their roars are noises on the scent field
                 int leaders = 0;
                 Tools.paintZombies(w, p[0], p[1], 400, 300, walker.index);
@@ -4449,6 +4468,7 @@ public final class Tests {
         lifeTests();
         ServicesTests.define();
         VehicleTests.define();
+        LifeTests.define();
         BaseTests.define();
         OpsTests.define();
         UiTests.define();

@@ -266,7 +266,15 @@ final class ArsenalTests {
 
         Tests.add("arsenal: carpet bombs fall in a line, one a second", new Tests.T() {
             public void run() {
-                World w = world(78);
+                // (the dead's 1.8 finer behaviour off: this counts the bombs' kills on a painted crowd, at the edge of
+                // its threshold, and the dead milling by the camera move that crowd by chance either way)
+                Tests.content().setRule("lifelike", 0);
+                World w;
+                try {
+                    w = world(78);
+                } finally {
+                    Tests.content().setRule("lifelike", 1);
+                }
                 float[] p = spot(w);
                 Tools.paintZombies(w, p[0], p[1], 120, 300, -1);
                 int before = zombies(w);

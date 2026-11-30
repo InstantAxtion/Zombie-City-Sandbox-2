@@ -780,6 +780,35 @@ public final class WorldView {
             }
         }
         drawBuildings(g, cam, n);
+        if (np == null && cam.zoom >= 1.2f) peeks(g, cam, n);
+    }
+
+    /**
+     * 1.8: people hiding in a building with the dead in its street peek out (a face at a window by the door, now in
+     * one building, now another). Drawn only: the counts inside are the sectors'.
+     */
+    private void peeks(Gfx g, Camera cam, int n) {
+        Region r = w.r;
+        float z = cam.zoom;
+        int slot = (int) (time / 2.5f);
+        for (int k = 0; k < n; k++) {
+            int b = dbid[k];
+            float dx = r.doorX(b), dy = r.doorY(b);
+            int s = r.sectorOfPx(dx, dy);
+            if (s < 0 || w.sec.popIn[s] <= 0 || w.sp.secZ[s] <= 0) continue;
+            if (((b * 0x9E3779B1 + slot * 0x85EBCA6B) >>> 28) > 4) continue;
+            // the window: on the wall by the door, a little in from it
+            float cx = (dbx[k] + dbw[k] / 2f) * 16f, cy = (dby[k] + dbh[k] / 2f) * 16f;
+            float vx = dx - cx, vy = dy - cy, vl = (float) Math.sqrt(vx * vx + vy * vy) + 0.01f;
+            float inset = Math.min(dbw[k], dbh[k]) * 16f * 0.5f - 5;
+            float px = cam.toScreenX(dx - vx / vl * 10 + (vy / vl) * 6), py = cam.toScreenY(dy - vy / vl * 10 - (vx / vl) * 6);
+            if (inset < 4 || px < -20 || py < -20 || px > g.width() + 20 || py > g.height() + 20) continue;
+            float wsz = Math.max(1.5f, 1.4f * z); // (a head in it the size of a person's)
+            g.color(0xFF1A1E24);
+            g.fillRect(px - wsz, py - wsz * 0.8f, wsz * 2, wsz * 1.6f);
+            g.color(0xFFE6C29C);
+            g.fillCircle(px + (float) Math.sin(time * 0.8f + b) * wsz * 0.35f, py, wsz * 0.55f);
+        }
     }
 
     /** Buildings standing up: soft shadows, walls leaning away from the screen's middle, roofs. */
@@ -1774,9 +1803,14 @@ public final class WorldView {
      * swing of it (ph, -1..1), a lunge (bite) or a gun's kick. Drawn straight, or once into a sprite.
      */
     private void figure(Gfx g, float sx, float sy, float r, float fx, float fy, boolean dead, boolean armed, int outfit, int body, int head,
-                        int legs, int hair, boolean helmet, float stride, float ph, float bite, float kick, boolean moving) {
+                        int legs, int hair, boolean helmet, float stride, float ph, float bite, float kick, boolean moving, int pose, int trait) {
         float ol = Math.max(1, 0.8f * dp);
         float nx = -fy, ny = fx;
+        // 1.8: crouched (kneeling by someone, or at a meal), the old stooped and grey, the dead's gaits
+        boolean low = pose == Ents.PO_KNEEL || pose == Ents.PO_FEED || (dead && trait == Traits.G_DRAG);
+        if (low) r *= 0.84f;
+        boolean elderly = !dead && trait == 1;
+        if (elderly) hair = 0xFFC4C2BC;
         // the finer touches (feet, outlines on the arms, kit) only where they show
         boolean fine = r >= 5.5f;
         // shadow
@@ -1793,15 +1827,29 @@ public final class WorldView {
         if (dead) {
             // arms reaching out in front, one higher than the other; a lunge when it bites
             float la = r * (1.5f + 0.2f * ph) + bite, lb = r * (1.3f - 0.2f * ph) + bite;
+            // (1.8) hanging when it idles or feeds, pounding in turn on a door, splayed as it twitches on the ground;
+            // a limper's one arm short, a loper's and a dragger's long
+            float sideA = 0, sideB = 0;
+            switch (pose) {
+                case Ents.PO_IDLE: la *= 0.45f; lb *= 0.4f; break;
+                case Ents.PO_FEED: la *= 0.55f; lb *= 0.5f; break;
+                case Ents.PO_BANG: la = r * (1.55f + 0.55f * ph); lb = r * (1.55f - 0.55f * ph); break;
+                case Ents.PO_TWITCH: la = r * (0.9f + 0.3f * ph); lb = r * (0.9f - 0.3f * ph); sideA = 1.1f; sideB = 1.1f; break;
+                default:
+                    if (trait == Traits.G_LIMP) lb *= 0.6f;
+                    else if (trait == Traits.G_LOPE || trait == Traits.G_DRAG) { la *= 1.2f; lb *= 1.2f; }
+            }
             float ax = sx + nx * r * 0.7f, ay = sy + ny * r * 0.7f, bx = sx - nx * r * 0.7f, by = sy - ny * r * 0.7f;
+            float aex = ax + fx * la + nx * la * sideA, aey = ay + fy * la + ny * la * sideA;
+            float bex = bx + fx * lb - nx * lb * sideB, bey = by + fy * lb - ny * lb * sideB;
             if (fine) {
                 g.color(DEAD_RIM);
-                g.line(ax, ay, ax + fx * la, ay + fy * la, aw + ol);
-                g.line(bx, by, bx + fx * lb, by + fy * lb, aw + ol);
+                g.line(ax, ay, aex, aey, aw + ol);
+                g.line(bx, by, bex, bey, aw + ol);
             }
             g.color(fine ? MapPainter.shade(body, 0.85f) : DEAD_RIM);
-            g.line(ax, ay, ax + fx * la, ay + fy * la, aw * 0.7f);
-            g.line(bx, by, bx + fx * lb, by + fy * lb, aw * 0.7f);
+            g.line(ax, ay, aex, aey, aw * 0.7f);
+            g.line(bx, by, bex, bey, aw * 0.7f);
             sx += fx * bite * 0.4f;
             sy += fy * bite * 0.4f;
         } else if (armed) {
@@ -1818,6 +1866,9 @@ public final class WorldView {
             g.color(body);
             g.line(sx + nx * r * 0.8f, sy + ny * r * 0.8f, gx0 + fx * r * 0.9f, gy0 + fy * r * 0.9f, aw * 0.7f);
             g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw * 0.7f);
+        } else if (pose != Ents.PO_NONE && pose != Ents.PO_AIM) {
+            // (at every size: a pose has to read at the street zoom, where people are a few px across)
+            livingArms(g, sx, sy, r, fx, fy, nx, ny, aw, ol, body, ph, pose);
         } else if (fine && moving) {
             // arms swinging against the stride
             float s = -stride * ph * 0.8f;
@@ -1873,9 +1924,19 @@ public final class WorldView {
         // the head, and what is on it
         float hx = sx + fx * r * 0.15f, hy = sy + fy * r * 0.15f;
         if (dead) {
-            // lolling to one side
-            hx += nx * r * 0.25f;
-            hy += ny * r * 0.25f;
+            // lolling to one side (further when it idles; turned this way and that when it looks about)
+            float loll = pose == Ents.PO_IDLE ? 0.45f : pose == Ents.PO_SEARCH ? 0.45f * (ph >= 0 ? 1 : -1) : trait == Traits.G_LIMP ? -0.3f : 0.25f;
+            hx += nx * r * loll;
+            hy += ny * r * loll;
+            if (pose == Ents.PO_FEED || pose == Ents.PO_ALERT || trait == Traits.G_LOPE) {
+                // down at the meal, craned towards a sound, or leaning into its lope
+                hx += fx * r * 0.3f;
+                hy += fy * r * 0.3f;
+            }
+        } else if (elderly || pose == Ents.PO_KNEEL || pose == Ents.PO_HURT) {
+            // stooped
+            hx += fx * r * 0.22f;
+            hy += fy * r * 0.22f;
         }
         if (fine) {
             g.color(dead ? DEAD_RIM : LIVING_LINE);
@@ -1935,6 +1996,50 @@ public final class WorldView {
         }
     }
 
+    /**
+     * The living's arms by what they're doing (1.8): hands to the face, frozen; flung up running in a panic; reaching
+     * out to someone hurt, kneeling; clutching a bite; waving to be seen at an evacuation.
+     */
+    private void livingArms(Gfx g, float sx, float sy, float r, float fx, float fy, float nx, float ny, float aw, float ol, int body, float ph, int pose) {
+        float ax = sx + nx * r * 0.85f, ay = sy + ny * r * 0.85f, bx = sx - nx * r * 0.85f, by = sy - ny * r * 0.85f;
+        float aex, aey, bex, bey;
+        switch (pose) {
+            case Ents.PO_FREEZE:
+                aex = sx + fx * r * 0.9f + nx * r * 0.3f; aey = sy + fy * r * 0.9f + ny * r * 0.3f;
+                bex = sx + fx * r * 0.9f - nx * r * 0.3f; bey = sy + fy * r * 0.9f - ny * r * 0.3f;
+                break;
+            case Ents.PO_PANIC:
+                aex = ax + nx * r * (0.9f + 0.3f * ph) + fx * r * 0.5f; aey = ay + ny * r * (0.9f + 0.3f * ph) + fy * r * 0.5f;
+                bex = bx - nx * r * (0.9f - 0.3f * ph) + fx * r * 0.5f; bey = by - ny * r * (0.9f - 0.3f * ph) + fy * r * 0.5f;
+                break;
+            case Ents.PO_KNEEL:
+                aex = ax + fx * r * 1.6f; aey = ay + fy * r * 1.6f;
+                bex = bx + fx * r * 1.1f; bey = by + fy * r * 1.1f;
+                break;
+            case Ents.PO_HURT:
+                aex = sx + fx * r * 0.2f + nx * r * 0.2f; aey = sy + fy * r * 0.2f + ny * r * 0.2f;
+                bex = bx - fx * r * 0.3f; bey = by - fy * r * 0.3f;
+                break;
+            case Ents.PO_WAVE:
+                aex = ax + nx * r * 1.3f + fx * r * (0.6f * ph); aey = ay + ny * r * 1.3f + fy * r * (0.6f * ph);
+                bex = bx - fx * r * 0.3f; bey = by - fy * r * 0.3f;
+                break;
+            default:
+                return;
+        }
+        g.color(LIVING_LINE);
+        g.line(ax, ay, aex, aey, aw + ol);
+        g.line(bx, by, bex, bey, aw + ol);
+        g.color(MapPainter.shade(body, 0.8f));
+        g.line(ax, ay, aex, aey, aw * 0.7f);
+        g.line(bx, by, bex, bey, aw * 0.7f);
+        if (pose == Ents.PO_HURT) {
+            // blood where they hold it
+            g.color(0xD0B01818);
+            g.fillCircle(aex, aey, r * 0.3f);
+        }
+    }
+
     private void person(Gfx g, Camera cam, int i) {
         Ents e = w.e;
         float z = cam.zoom;
@@ -1960,11 +2065,23 @@ public final class WorldView {
         float fx = (float) Math.cos(a), fy = (float) Math.sin(a);
         // true to size: half a metre across (the sizes in content.ini are footprints, 4 for an ordinary person)
         float r = rad / 4 * PERSON_R * z;
+        int pose = e.pose[i];
+        // who they are: the dead's gait, the living old or not (Traits: from the uid, the same as the simulation's)
+        int trait = dead ? Traits.gait(e.uid[i]) : kind == Ents.CIV && Traits.elderly(e.uid[i]) ? 1 : 0;
         if (dead) {
-            // the dead lurch
-            float wob = (float) Math.sin(time * 5 + i * 1.3f) * r * 0.18f;
+            // the dead lurch: a limp's hitch, a lope's quick roll, a drag's slow heave; a fresh one twitches on the spot
+            float wob;
+            if (pose == Ents.PO_TWITCH) wob = (float) Math.sin(time * 47 + i) * (float) Math.sin(time * 13 + i * 0.7f) * r * 0.35f;
+            else if (pose == Ents.PO_IDLE) wob = (float) Math.sin(time * 1.6f + i * 1.3f) * r * 0.14f;
+            else if (trait == Traits.G_LIMP) wob = (Math.abs((float) Math.sin(time * 3.5f + i * 1.3f)) - 0.5f) * r * 0.45f;
+            else if (trait == Traits.G_LOPE) wob = (float) Math.sin(time * 8 + i * 1.3f) * r * 0.14f;
+            else if (trait == Traits.G_DRAG) wob = (float) Math.sin(time * 2.2f + i * 1.3f) * r * 0.25f;
+            else wob = (float) Math.sin(time * 5 + i * 1.3f) * r * 0.18f;
             sx += -fy * wob;
             sy += fx * wob;
+        } else if (pose == Ents.PO_FREEZE) {
+            // trembling
+            sx += (float) Math.sin(time * 31 + i) * r * 0.06f;
         }
         // walking: the stride from how fast they move
         float sp = (float) Math.sqrt(e.vx[i] * e.vx[i] + e.vy[i] * e.vy[i]);
@@ -1991,6 +2108,8 @@ public final class WorldView {
             int strideQ = dead || !moving ? 0 : stride / r > 0.3f ? 2 : 1;
             int phQ = fineQ && (dead || moving) ? Math.round(ph + 1) : 1;
             int poseQ = !fineQ ? 0 : dead ? (bite > r * 0.25f ? 1 : 0) : armed ? (kick < -r * 0.12f ? 1 : 0) : 0;
+            int poseK = pose & 15, traitK = trait & 3;
+            if (poseK != 0 && phQ == 1 && !moving) phQ = Math.round(ph + 1); // (a pose's own motion: the pounding, the waving)
             boolean civBody = kind == Ents.CIV && !dead && w.unitOf(i).weapon == null && !colourBlind;
             int typeIdx = dead ? w.ztypeOf(i).index : w.unitOf(i).index;
             // (the reach of what is drawn: a gun held out, the arms of the dead, else the shadow and a swing)
@@ -2000,7 +2119,8 @@ public final class WorldView {
                 long key = 1L | (long) (rq + 64) << 1 | (long) ab << 9 | (long) phQ << 15 | (long) strideQ << 18
                         | (long) poseQ << 20 | (long) typeIdx << 22 | (long) kind << 30 | (dead ? 1L : 0) << 33 | (helmet && dead ? 1L : 0) << 34
                         | (long) (civBody ? (e.uid[i] * 7) % CIV.length : 15) << 35 | (long) (outfit == O_CIV ? legsIdx : 7) << 39
-                        | (long) (outfit == O_CIV || outfit == O_SURVIVOR ? hairIdx : 7) << 42 | (colourBlind ? 1L : 0) << 45;
+                        | (long) (outfit == O_CIV || outfit == O_SURVIVOR ? hairIdx : 7) << 42 | (colourBlind ? 1L : 0) << 45
+                        | (long) poseK << 46 | (long) traitK << 50;
                 sprite = sprites.find(key);
                 if (sprite < 0) {
                     sprite = sprites.add(key, side);
@@ -2008,14 +2128,14 @@ public final class WorldView {
                         float qa = (float) (ab * 2 * Math.PI / ANGLES);
                         Gfx sg = sprites.begin(sprite);
                         figure(sg, 0, 0, rs, (float) Math.cos(qa), (float) Math.sin(qa), dead, armed, outfit, body, head, legs, hair, helmet,
-                                strideQ * rs * 0.55f / 2, phQ - 1, poseQ * rs * 0.4f, -poseQ * rs * 0.2f, strideQ > 0);
+                                strideQ * rs * 0.55f / 2, phQ - 1, poseQ * rs * 0.4f, -poseQ * rs * 0.2f, strideQ > 0, poseK, traitK);
                         sprites.end(sg);
                     }
                 }
             }
             if (sprite >= 0) sprites.draw(g, sprite, sx, sy);
-            else figure(g, sx, sy, r, fx, fy, dead, armed, outfit, body, head, legs, hair, helmet, stride, ph, bite, kick, moving);
-        } else figure(g, sx, sy, r, fx, fy, dead, armed, outfit, body, head, legs, hair, helmet, stride, ph, bite, kick, moving);
+            else figure(g, sx, sy, r, fx, fy, dead, armed, outfit, body, head, legs, hair, helmet, stride, ph, bite, kick, moving, pose, trait);
+        } else figure(g, sx, sy, r, fx, fy, dead, armed, outfit, body, head, legs, hair, helmet, stride, ph, bite, kick, moving, pose, trait);
         if (i == w.playerEnt) {
             g.color(0xFFFFE040);
             g.strokeCircle(sx, sy, r * 2.4f, 2 * dp);
