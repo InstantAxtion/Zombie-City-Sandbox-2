@@ -731,6 +731,9 @@ public final class Fires extends Module {
         float z = cam.zoom, t = view.time, dp = cam.dp;
         float x0 = cam.x0() - 400, y0 = cam.y0() - 400, x1 = cam.x1() + 400, y1 = cam.y1() + 400;
         boolean dark = w.daylight() < 0.5f;
+        // close up a big fire's glow and smoke would each cover the screen many times over: they stop at about the
+        // screen's size (no difference to see, and much less to fill)
+        float capR = Math.max(g.width(), g.height()) * 0.35f;
         float wxv = (float) Math.cos(wind), wyv = (float) Math.sin(wind);
         // the water from the hoses: a jet from each firefighter at work to the burning building, spray where it lands
         if (z > 0.2f)
@@ -779,7 +782,7 @@ public final class Fires extends Module {
                 continue;
             }
             // the glow on everything round it, stronger by night
-            view.glow(g, view.glowFire, sx, sy, size * (dark ? 3.4f : 2.2f) * flick, (dark ? 0.85f : 0.5f) * (0.4f + h * 0.6f));
+            view.glow(g, view.glowFire, sx, sy, Math.min(capR, size * (dark ? 3.4f : 2.2f)) * flick, (dark ? 0.85f : 0.5f) * (0.4f + h * 0.6f));
             int fxl = view.effects;
             // charring on the roof under the flames
             g.color(0x38100804);
@@ -790,7 +793,7 @@ public final class Fires extends Module {
                 float ph = ((t * 0.2f + (float) k / puffs + b * 0.17f) % 1f);
                 float lean = ph * ph;
                 float px = sx + wxv * lean * size * 3.4f + (float) Math.sin(t * 0.7f + k) * size * 0.12f, py = sy + wyv * lean * size * 3.4f - ph * size * 1.4f;
-                view.glow(g, view.smoke, px, py, size * (0.6f + ph * 2f), Math.min(1, (1 - ph) * (dark ? 0.75f : 1.1f) * (0.5f + h * 0.5f)));
+                view.glow(g, view.smoke, px, py, Math.min(capR * 0.6f, size * (0.6f + ph * 2f)), Math.min(1, (1 - ph) * (dark ? 0.75f : 1.1f) * (0.5f + h * 0.5f)));
             }
             // flames: tongues licking up and downwind, layered red, orange and a yellow-white heart
             // flames keep about the size of real ones: a big roof gets more of them, not bigger ones
@@ -802,7 +805,7 @@ public final class Fires extends Module {
             ux /= ul;
             uy /= ul;
             // the heat's own glow under the flames
-            view.glow(g, view.glowFire, sx, sy, size * 1.1f * flick, 0.55f + h * 0.4f);
+            view.glow(g, view.glowFire, sx, sy, Math.min(capR * 0.5f, size * 1.1f) * flick, 0.55f + h * 0.4f);
             for (int k = 0; k < nf; k++) {
                 float fx = sx + (Rng.unit(b, k, 1) - 0.5f) * size * 0.8f, fy = sy + (Rng.unit(b, k, 2) - 0.5f) * size * 0.8f;
                 float fl = 0.6f + 0.4f * (float) Math.sin(t * 9 + k * 1.7f + b) * (float) Math.sin(t * 5.3f + k);

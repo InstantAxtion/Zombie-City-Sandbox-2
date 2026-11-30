@@ -23,7 +23,7 @@ public final class StreetBench {
         World w = Setup.newGame(c, 20480, RegionGen.COAST, 7, c.scenario("sandbox"), 2);
         System.out.printf("world in %.1f s%n", (System.currentTimeMillis() - t0) / 1000f);
         w.rules.v[Rules.WEATHER] = Weather.RAIN + 1;
-        w.rules.v[Rules.TIME] = 2; // 1 am
+        w.rules.v[Rules.TIME] = Integer.getInteger("zcs2.time", 2); // 2: 1 am (-Dzcs2.time= another of Rules.HOURS for a day shot)
         w.weather.state = Weather.RAIN;
         Region.Settlement cap = w.r.city();
         float ox = cap.cx * 16f, oy = cap.cy * 16f;

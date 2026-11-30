@@ -394,6 +394,7 @@ public final class WorldView {
         juice.v_blood = blood;
         juice.update(w, cam, dt, this);
         if (z >= 0.3f && blood) decals(g, cam, x0, y0, x1, y1);
+        if (z >= LITTER_ZOOM) litter(g, cam);
         juice.ground(g, cam);
         prof(2);
         if (z >= 0.3f) bodies(g, cam, x0, y0, x1, y1);
@@ -531,6 +532,84 @@ public final class WorldView {
                     map.chunk(cx, cy, lvl, true);
                 }
         }
+    }
+
+    /** From this zoom the streets show what the outbreak has left on them. */
+    static final float LITTER_ZOOM = 1.2f;
+    /** How far the outbreak has gone (0..1: the share of the dead among the dead and living), eased, and when it was last read. */
+    private float litterLevel = -1, litterT = -99;
+
+    /**
+     * Litter, debris and things dropped in flight on the roads and pavements, more as the outbreak goes on: each tile
+     * has its own few things (from a hash of where it is), and shows them once the outbreak is far enough along.
+     * Shapes only a few pixels across, so drawn straight: a few hundred a frame at the closest zoom.
+     */
+    private void litter(Gfx g, Camera cam) {
+        if (time - litterT > 1 || litterLevel < 0) {
+            // the dead against the living within a kilometre or so of the view (read once a second)
+            Ents e = w.e;
+            int zs = 0, cs = 0;
+            float qx = cam.cx, qy = cam.cy, qr = 1200 * 1200;
+            for (int i = 0; i < e.top; i++) {
+                if (e.loc[i] != Ents.FREE) continue;
+                float dx = e.x[i] - qx, dy = e.y[i] - qy;
+                if (dx * dx + dy * dy > qr) continue;
+                if (e.kind[i] == Ents.ZOMBIE) zs++;
+                else if (e.kind[i] == Ents.CIV) cs++;
+            }
+            float lv = zs + cs > 0 ? Math.min(1, zs * 1.6f / (zs + cs)) : 0;
+            litterLevel = litterLevel < 0 ? lv : litterLevel + (lv - litterLevel) * 0.2f;
+            litterT = time;
+        }
+        float lv = litterLevel;
+        if (lv < 0.02f) return;
+        Region r = w.r;
+        float z = cam.zoom;
+        int tx0 = (int) Math.floor(cam.x0() / 16), ty0 = (int) Math.floor(cam.y0() / 16);
+        int tx1 = (int) Math.floor(cam.x1() / 16), ty1 = (int) Math.floor(cam.y1() / 16);
+        float u = z * 1.8f; // things a few tens of centimetres across
+        long seed = w.seed * 31L + 7;
+        for (int ty = ty0; ty <= ty1; ty++)
+            for (int tx = tx0; tx <= tx1; tx++) {
+                int t = r.t(tx, ty);
+                if (!Tile.roadish(t) && t != Tile.PAVEMENT && t != Tile.PLAZA && t != Tile.LOT) continue;
+                long cell = (long) ty * 65536 + tx;
+                for (int k = 0; k < 3; k++) {
+                    if (Rng.unit(seed, cell, k * 7) > lv * (t == Tile.PAVEMENT ? 0.5f : 0.3f)) continue;
+                    float px = cam.toScreenX(tx * 16 + Rng.unit(seed, cell, k * 7 + 1) * 16), py = cam.toScreenY(ty * 16 + Rng.unit(seed, cell, k * 7 + 2) * 16);
+                    float a = Rng.unit(seed, cell, k * 7 + 3) * 6.283f, ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    int kind = (int) (Rng.unit(seed, cell, k * 7 + 4) * 9);
+                    switch (kind) {
+                        case 0: case 1: // paper, a flattened box
+                            g.color(kind == 0 ? 0xC8E8E4D8 : 0xD0A88A5E);
+                            g.line(px - ca * u * 0.6f, py - sa * u * 0.6f, px + ca * u * 0.6f, py + sa * u * 0.6f, u * (kind == 0 ? 0.8f : 1.2f));
+                            break;
+                        case 2: // a can, a bottle
+                            g.color(0xE0B0B4B8);
+                            g.line(px, py, px + ca * u * 0.5f, py + sa * u * 0.5f, u * 0.3f);
+                            break;
+                        case 3: // a bin bag, split
+                            g.color(0xF0202226);
+                            g.fillCircle(px, py, u * 0.7f);
+                            g.color(0xC0D8D0B0);
+                            g.fillCircle(px + ca * u * 0.6f, py + sa * u * 0.6f, u * 0.25f);
+                            break;
+                        case 4: // a dropped suitcase or bag
+                            g.color(Rng.unit(seed, cell, k * 7 + 5) < 0.5f ? 0xFF5A3A24 : 0xFF2A3A5A);
+                            g.line(px - ca * u * 0.45f, py - sa * u * 0.45f, px + ca * u * 0.45f, py + sa * u * 0.45f, u * 0.7f);
+                            break;
+                        case 5: // clothes, a coat
+                            g.color(MapPainter.alpha(CIV[(int) (Rng.unit(seed, cell, k * 7 + 5) * CIV.length)], 0.85f));
+                            g.fillCircle(px, py, u * 0.5f);
+                            g.fillCircle(px + ca * u * 0.5f, py + sa * u * 0.5f, u * 0.35f);
+                            break;
+                        default: // debris: glass, brick and shards
+                            g.color(kind == 6 ? 0xB0C8D8E0 : kind == 7 ? 0xE0804A3A : 0xD0707070);
+                            g.line(px, py, px + ca * u * 0.35f, py + sa * u * 0.35f, u * 0.3f);
+                            g.line(px + sa * u * 0.6f, py - ca * u * 0.6f, px + sa * u * 0.6f + ca * u * 0.25f, py - ca * u * 0.6f + sa * u * 0.25f, u * 0.25f);
+                    }
+                }
+            }
     }
 
     private void decals(Gfx g, Camera cam, float x0, float y0, float x1, float y1) {
@@ -1779,9 +1858,33 @@ public final class WorldView {
         float nx = -fy, ny = fx;
         // the finer touches (feet, outlines on the arms, kit) only where they show
         boolean fine = r >= 5.5f;
-        // shadow
-        g.color(0x40000000);
-        g.fillCircle(sx + r * 0.35f, sy + r * 0.45f, r * 1.2f);
+        if (figPose == POSE_LYING) {
+            lying(g, sx, sy, r, fx, fy, body, head, legs, hair, outfit, ol, fine);
+            return;
+        }
+        if (dead && figLook == ZL_CRAWLER) {
+            crawler(g, sx, sy, r, fx, fy, body, head, legs, ph, bite, ol, fine);
+            return;
+        }
+        boolean crouch = figPose == POSE_CROUCH;
+        if (crouch) {
+            // kneeling: a leg folded under behind them, the other knee up, the body lower and smaller from above
+            g.color(0x40000000);
+            g.fillCircle(sx + r * 0.3f, sy + r * 0.35f, r * 1.05f);
+            if (fine) {
+                g.color(MapPainter.shade(legs, 0.7f));
+                g.line(sx - fx * r * 0.2f + nx * r * 0.5f, sy - fy * r * 0.2f + ny * r * 0.5f, sx - fx * r * 1.3f + nx * r * 0.4f, sy - fy * r * 1.3f + ny * r * 0.4f, r * 0.55f);
+                g.fillCircle(sx + fx * r * 0.5f - nx * r * 0.45f, sy + fy * r * 0.5f - ny * r * 0.45f, r * 0.4f);
+            }
+            r *= 0.88f;
+        } else {
+            // shadow
+            g.color(0x40000000);
+            g.fillCircle(sx + r * 0.35f, sy + r * 0.45f, r * 1.2f);
+        }
+        // the dead: brutes broad, bloaters bellied
+        if (dead && (figLook == ZL_BRUTE || figLook == ZL_BLOATER)) r *= 1.1f;
+        boolean run = !dead && !crouch && stride > r * 0.22f;
         // feet, striding
         if (fine && (moving || dead)) {
             float s = dead ? r * 0.35f * ph : stride * ph;
@@ -1820,7 +1923,7 @@ public final class WorldView {
             g.line(sx - nx * r * 0.8f, sy - ny * r * 0.8f, gx0 + fx * r * 0.3f, gy0 + fy * r * 0.3f, aw * 0.7f);
         } else if (fine && moving) {
             // arms swinging against the stride
-            float s = -stride * ph * 0.8f;
+            float s = -stride * ph * (run ? 1.3f : 0.8f);
             g.color(MapPainter.shade(body, 0.8f));
             g.fillCircle(sx + nx * r * 0.95f + fx * s, sy + ny * r * 0.95f + fy * s, r * 0.32f);
             g.fillCircle(sx - nx * r * 0.95f - fx * s, sy - ny * r * 0.95f - fy * s, r * 0.32f);
@@ -1839,7 +1942,17 @@ public final class WorldView {
         }
         // kit on the back and chest by who they are
         if (fine) switch (outfit) {
+            case O_POLICE:
+                // a stab vest, a hi-vis band across the shoulders
+                g.color(0xFF1A2030);
+                g.fillCircle(sx, sy, r * 0.72f);
+                g.color(0xFFD8E838);
+                g.line(sx + nx * r * 0.8f - fx * r * 0.25f, sy + ny * r * 0.8f - fy * r * 0.25f, sx - nx * r * 0.8f - fx * r * 0.25f, sy - ny * r * 0.8f - fy * r * 0.25f, r * 0.2f);
+                break;
             case O_SOLDIER:
+                // plate carrier and pack
+                g.color(MapPainter.shade(body, 0.78f));
+                g.line(sx + nx * r * 0.6f, sy + ny * r * 0.6f, sx - nx * r * 0.6f, sy - ny * r * 0.6f, r * 0.75f);
                 g.color(MapPainter.shade(body, 0.7f));
                 g.fillCircle(sx - fx * r * 0.45f, sy - fy * r * 0.45f, r * 0.5f);
                 break;
@@ -1862,16 +1975,44 @@ public final class WorldView {
                 g.fillCircle(sx - fx * r * 0.55f, sy - fy * r * 0.55f, r * 0.55f);
                 break;
             case O_DEAD:
-                // torn clothes: a dark rent and blood
+                // torn clothes: a dark rent, pale skin showing through, and blood down the front
                 g.color(MapPainter.shade(body, 0.6f));
                 g.fillCircle(sx + nx * r * 0.4f * ph - fx * r * 0.2f, sy + ny * r * 0.4f * ph - fy * r * 0.2f, r * 0.35f);
+                g.color(DEAD_SKIN);
+                g.fillCircle(sx + nx * r * 0.62f, sy + ny * r * 0.62f, r * 0.2f);
                 g.color(0xB0801010);
                 g.fillCircle(sx - nx * r * 0.5f + fx * r * 0.2f, sy - ny * r * 0.5f + fy * r * 0.2f, r * 0.28f);
+                g.fillCircle(sx + fx * r * 0.45f, sy + fy * r * 0.45f, r * 0.2f);
+                switch (figLook) {
+                    case ZL_BLOATER:
+                        // a swollen, mottled belly
+                        g.color(MapPainter.mix(body, 0xFF8A9A50, 0.5f));
+                        g.fillCircle(sx + fx * r * 0.35f, sy + fy * r * 0.35f, r * 0.85f);
+                        g.color(0x90506020);
+                        g.fillCircle(sx + fx * r * 0.5f + nx * r * 0.3f, sy + fy * r * 0.5f + ny * r * 0.3f, r * 0.22f);
+                        g.fillCircle(sx + fx * r * 0.2f - nx * r * 0.35f, sy + fy * r * 0.2f - ny * r * 0.35f, r * 0.16f);
+                        break;
+                    case ZL_RIOT:
+                        // what's left of riot armour: black plates
+                        g.color(0xFF181A1E);
+                        g.line(sx + nx * r * 0.75f, sy + ny * r * 0.75f, sx - nx * r * 0.75f, sy - ny * r * 0.75f, r * 0.8f);
+                        g.color(0xFF3A3E46);
+                        g.fillCircle(sx + nx * r * 0.95f, sy + ny * r * 0.95f, r * 0.38f);
+                        g.fillCircle(sx - nx * r * 0.95f, sy - ny * r * 0.95f, r * 0.38f);
+                        break;
+                    case ZL_STALKER:
+                        // a dark hood
+                        g.color(0xFF22262A);
+                        g.fillCircle(sx - fx * r * 0.2f, sy - fy * r * 0.2f, r * 0.7f);
+                        break;
+                    default:
+                }
                 break;
             default:
         }
         // the head, and what is on it
-        float hx = sx + fx * r * 0.15f, hy = sy + fy * r * 0.15f;
+        float lean = run || (dead && (figLook == ZL_SPRINTER || figLook == ZL_STALKER)) ? 0.45f : crouch ? 0.3f : 0.15f;
+        float hx = sx + fx * r * lean, hy = sy + fy * r * lean;
         if (dead) {
             // lolling to one side
             hx += nx * r * 0.25f;
@@ -1927,12 +2068,113 @@ public final class WorldView {
                     g.color(0xFF3A3F44);
                     g.fillCircle(hx, hy, r * 0.5f);
                 }
-                // a smear of blood on the face, sunken eyes
+                if (figLook == ZL_RIOT) {
+                    g.color(0xFF16181C);
+                    g.fillCircle(hx - fx * r * 0.05f, hy - fy * r * 0.05f, r * 0.64f);
+                    g.color(0xFF505A66);
+                    g.line(hx + fx * r * 0.3f + nx * r * 0.4f, hy + fy * r * 0.3f + ny * r * 0.4f, hx + fx * r * 0.3f - nx * r * 0.4f, hy + fy * r * 0.3f - ny * r * 0.4f, r * 0.2f);
+                } else if (!helmet) {
+                    // matted hair, thin on top
+                    g.color(0xFF2A241E);
+                    g.fillCircle(hx - fx * r * 0.2f + nx * r * 0.1f, hy - fy * r * 0.2f + ny * r * 0.1f, r * 0.36f);
+                }
+                // a smear of blood on the face, sunken eyes; a screamer's mouth wide open
                 g.color(0xC0901818);
-                g.fillCircle(hx + fx * r * 0.32f, hy + fy * r * 0.32f, r * 0.24f);
+                g.fillCircle(hx + fx * r * 0.32f, hy + fy * r * 0.32f, r * (figLook == ZL_SCREAMER ? 0.34f : 0.24f));
+                if (figLook == ZL_SCREAMER) {
+                    g.color(0xFF200608);
+                    g.fillCircle(hx + fx * r * 0.36f, hy + fy * r * 0.36f, r * 0.17f);
+                }
                 break;
             default:
         }
+    }
+
+    static final int POSE_LYING = 2, POSE_CROUCH = 3;
+    static final int ZL_CRAWLER = 1, ZL_BLOATER = 2, ZL_SCREAMER = 3, ZL_RIOT = 4, ZL_SPRINTER = 5, ZL_BRUTE = 6, ZL_STALKER = 7;
+    /** The rot over the dead's clothes, and their bloodless skin. */
+    static final int ROT = 0xFF6E7A5E, DEAD_SKIN = 0xFFA8B49C;
+    private static final int[] SKIN = {0xFFF0CDA8, 0xFFE6C29C, 0xFFD2A07A, 0xFFB07A52, 0xFF8A5A3A, 0xFF6A4228};
+    /** The pose and the look of the figure being drawn (set by person(), read by figure()). */
+    private int figPose, figLook;
+    private int[] zlooks;
+
+    private int zlook(Content.ZType t) {
+        if (zlooks == null) {
+            zlooks = new int[w.c.ztypes.size()];
+            for (int k = 0; k < zlooks.length; k++) {
+                String id = w.c.ztypes.get(k).id;
+                zlooks[k] = id.equals("crawler") ? ZL_CRAWLER : id.equals("bloater") ? ZL_BLOATER : id.equals("screamer") ? ZL_SCREAMER
+                        : id.equals("riotgear") || id.equals("armoured") ? ZL_RIOT : id.equals("sprinter") || id.equals("runner") ? ZL_SPRINTER
+                        : id.equals("brute") || id.equals("bruiser") || id.equals("giant") ? ZL_BRUTE : id.equals("stalker") ? ZL_STALKER : 0;
+            }
+        }
+        return t.index >= 0 && t.index < zlooks.length ? zlooks[t.index] : 0;
+    }
+
+    /** Someone lying wounded: stretched out the way they faced, arms flung out, blood pooling under them. */
+    private void lying(Gfx g, float sx, float sy, float r, float fx, float fy, int body, int head, int legs, int hair, int outfit, float ol, boolean fine) {
+        float nx = -fy, ny = fx;
+        g.color(0x90700C0C);
+        g.fillCircle(sx + nx * r * 0.3f, sy + ny * r * 0.3f, r * 1.5f);
+        g.color(0x30000000);
+        g.line(sx - fx * r * 1.8f + r * 0.2f, sy - fy * r * 1.8f + r * 0.25f, sx + fx * r * 1.6f + r * 0.2f, sy + fy * r * 1.6f + r * 0.25f, r * 1.5f);
+        g.color(legs);
+        g.line(sx - fx * r * 0.3f + nx * r * 0.3f, sy - fy * r * 0.3f + ny * r * 0.3f, sx - fx * r * 2.1f + nx * r * 0.45f, sy - fy * r * 2.1f + ny * r * 0.45f, r * 0.5f);
+        g.line(sx - fx * r * 0.3f - nx * r * 0.3f, sy - fy * r * 0.3f - ny * r * 0.3f, sx - fx * r * 1.4f - nx * r * 0.9f, sy - fy * r * 1.4f - ny * r * 0.9f, r * 0.5f);
+        g.color(LIVING_LINE);
+        g.line(sx - fx * r * 0.5f, sy - fy * r * 0.5f, sx + fx * r * 0.7f, sy + fy * r * 0.7f, r * 1.35f + ol * 2);
+        g.color(body);
+        g.line(sx + fx * r * 0.5f + nx * r * 0.6f, sy + fy * r * 0.5f + ny * r * 0.6f, sx + fx * r * 1.1f + nx * r * 1.5f, sy + fy * r * 1.1f + ny * r * 1.5f, r * 0.4f);
+        g.line(sx + fx * r * 0.5f - nx * r * 0.6f, sy + fy * r * 0.5f - ny * r * 0.6f, sx + fx * r * 0.2f - nx * r * 1.6f, sy + fy * r * 0.2f - ny * r * 1.6f, r * 0.4f);
+        g.line(sx - fx * r * 0.5f, sy - fy * r * 0.5f, sx + fx * r * 0.7f, sy + fy * r * 0.7f, r * 1.35f);
+        if (fine) {
+            g.color(0xC0901010);
+            g.fillCircle(sx + nx * r * 0.25f, sy + ny * r * 0.25f, r * 0.3f);
+        }
+        float hx = sx + fx * r * 1.35f, hy = sy + fy * r * 1.35f;
+        g.color(LIVING_LINE);
+        g.fillCircle(hx, hy, r * 0.6f + ol * 0.7f);
+        g.color(head);
+        g.fillCircle(hx, hy, r * 0.6f);
+        if (outfit == O_CIV || outfit == O_SURVIVOR) {
+            g.color(hair);
+            g.fillCircle(hx + fx * r * 0.2f, hy + fy * r * 0.2f, r * 0.45f);
+        }
+    }
+
+    /** A crawler: no legs to speak of, dragging itself flat along the ground on its arms. */
+    private void crawler(Gfx g, float sx, float sy, float r, float fx, float fy, int body, int head, int legs, float ph, float bite, float ol, boolean fine) {
+        float nx = -fy, ny = fx;
+        g.color(0x30000000);
+        g.fillCircle(sx + r * 0.2f, sy + r * 0.25f, r * 1.0f);
+        g.color(0x707A1010);
+        g.line(sx - fx * r * 2.4f, sy - fy * r * 2.4f, sx - fx * r * 0.6f, sy - fy * r * 0.6f, r * 0.7f);
+        g.color(legs);
+        g.line(sx - fx * r * 0.4f + nx * r * 0.25f, sy - fy * r * 0.4f + ny * r * 0.25f, sx - fx * r * 1.5f + nx * r * 0.35f, sy - fy * r * 1.5f + ny * r * 0.35f, r * 0.42f);
+        g.line(sx - fx * r * 0.4f - nx * r * 0.25f, sy - fy * r * 0.4f - ny * r * 0.25f, sx - fx * r * 1.1f - nx * r * 0.4f, sy - fy * r * 1.1f - ny * r * 0.4f, r * 0.42f);
+        float la = r * (1.4f + 0.4f * ph) + bite, lb = r * (1.4f - 0.4f * ph) + bite;
+        if (fine) {
+            g.color(DEAD_RIM);
+            g.line(sx + nx * r * 0.5f, sy + ny * r * 0.5f, sx + nx * r * 0.8f + fx * la, sy + ny * r * 0.8f + fy * la, r * 0.42f + ol);
+            g.line(sx - nx * r * 0.5f, sy - ny * r * 0.5f, sx - nx * r * 0.8f + fx * lb, sy - ny * r * 0.8f + fy * lb, r * 0.42f + ol);
+        }
+        g.color(DEAD_SKIN);
+        g.line(sx + nx * r * 0.5f, sy + ny * r * 0.5f, sx + nx * r * 0.8f + fx * la, sy + ny * r * 0.8f + fy * la, r * 0.32f);
+        g.line(sx - nx * r * 0.5f, sy - ny * r * 0.5f, sx - nx * r * 0.8f + fx * lb, sy - ny * r * 0.8f + fy * lb, r * 0.32f);
+        g.color(DEAD_RIM);
+        g.line(sx - fx * r * 0.5f, sy - fy * r * 0.5f, sx + fx * r * 0.4f, sy + fy * r * 0.4f, r * 1.2f + ol * 2);
+        g.color(body);
+        g.line(sx - fx * r * 0.5f, sy - fy * r * 0.5f, sx + fx * r * 0.4f, sy + fy * r * 0.4f, r * 1.2f);
+        g.color(0xB0801010);
+        g.fillCircle(sx - fx * r * 0.4f, sy - fy * r * 0.4f, r * 0.35f);
+        float hx = sx + fx * r * 0.95f, hy = sy + fy * r * 0.95f;
+        g.color(DEAD_RIM);
+        g.fillCircle(hx, hy, r * 0.55f + ol * 0.7f);
+        g.color(head);
+        g.fillCircle(hx, hy, r * 0.55f);
+        g.color(0xC0901818);
+        g.fillCircle(hx + fx * r * 0.28f, hy + fy * r * 0.28f, r * 0.22f);
     }
 
     private void person(Gfx g, Camera cam, int i) {
@@ -1946,13 +2188,14 @@ public final class WorldView {
         if (dead) {
             Content.ZType t = w.ztypeOf(i);
             rad = Math.min(t.radius, 7); // a giant reads as a big one, not a blob over the crowd
-            body = t.color;
-            head = MapPainter.shade(t.color, 0.82f);
+            // pale, rotten: the type's colour gone grey-green, the skin a bloodless grey
+            body = MapPainter.mix(t.color, ROT, 0.3f);
+            head = MapPainter.mix(MapPainter.shade(t.color, 0.82f), DEAD_SKIN, 0.55f);
         } else {
             Content.Unit u = w.unitOf(i);
             rad = u.radius;
             body = u.color;
-            head = kind == Ents.CIV ? 0xFFE6C29C : MapPainter.shade(u.color, 0.7f);
+            head = kind == Ents.CIV ? SKIN[(e.uid[i] >> 3) % SKIN.length] : MapPainter.shade(u.color, 0.7f);
             if (kind == Ents.CIV && u.weapon == null) body = civColor(e.uid[i]);
         }
         if (colourBlind) body = dead ? C_DEAD : kind == Ents.COP ? C_COP : kind == Ents.SOLDIER ? C_ARMY : body;
@@ -1979,6 +2222,13 @@ public final class WorldView {
         float kick = armed && e.aimT[i] > 0 && e.target[i] >= 0 ? -r * 0.25f * Math.max(0, (float) Math.sin(time * 30 + i)) : 0;
         boolean helmet = (e.flags[i] & Ents.F_HELMET) != 0;
         boolean moving = stride > 0.05f * r;
+        // the pose: lying wounded (badly hurt and still), crouching to shoot (armed, aiming, standing still)
+        int pose = 0;
+        if (!dead && e.hp[i] < e.maxHp[i] * 0.3f && sp < 3) pose = POSE_LYING;
+        else if (armed && kind != Ents.CIV && e.aimT[i] > 0 && sp < 2 && (e.uid[i] & 3) != 0) pose = POSE_CROUCH;
+        figLook = dead ? zlook(w.ztypeOf(i)) : 0;
+        figPose = pose;
+        int skinIdx = kind == Ents.CIV && !dead ? (e.uid[i] >> 3) % SKIN.length : 7;
         if (sprites != null) {
             // a sprite of this look and pose, drawn once and copied (the pose in steps: heading, stride, swing, lunge)
             int rq = Math.round((float) (Math.log(r) / LOG_STEP));
@@ -1990,17 +2240,17 @@ public final class WorldView {
             boolean fineQ = rs >= 5.5f;
             int strideQ = dead || !moving ? 0 : stride / r > 0.3f ? 2 : 1;
             int phQ = fineQ && (dead || moving) ? Math.round(ph + 1) : 1;
-            int poseQ = !fineQ ? 0 : dead ? (bite > r * 0.25f ? 1 : 0) : armed ? (kick < -r * 0.12f ? 1 : 0) : 0;
+            int poseQ = pose != 0 ? pose : !fineQ ? 0 : dead ? (bite > r * 0.25f ? 1 : 0) : armed ? (kick < -r * 0.12f ? 1 : 0) : 0;
             boolean civBody = kind == Ents.CIV && !dead && w.unitOf(i).weapon == null && !colourBlind;
             int typeIdx = dead ? w.ztypeOf(i).index : w.unitOf(i).index;
             // (the reach of what is drawn: a gun held out, the arms of the dead, else the shadow and a swing)
-            int side = (int) Math.ceil(rs * (armed ? 6f : dead ? 5.3f : 3.9f) + 2 * Math.max(1, 0.8f * dp) + 4);
+            int side = (int) Math.ceil(rs * (armed || pose == POSE_LYING ? 6f : dead ? 5.3f : 3.9f) + 2 * Math.max(1, 0.8f * dp) + 4);
             int sprite = -1;
             if (side <= SpriteAtlas.MAX && typeIdx < 256 && rq > -64 && rq < 190) {
                 long key = 1L | (long) (rq + 64) << 1 | (long) ab << 9 | (long) phQ << 15 | (long) strideQ << 18
                         | (long) poseQ << 20 | (long) typeIdx << 22 | (long) kind << 30 | (dead ? 1L : 0) << 33 | (helmet && dead ? 1L : 0) << 34
                         | (long) (civBody ? (e.uid[i] * 7) % CIV.length : 15) << 35 | (long) (outfit == O_CIV ? legsIdx : 7) << 39
-                        | (long) (outfit == O_CIV || outfit == O_SURVIVOR ? hairIdx : 7) << 42 | (colourBlind ? 1L : 0) << 45;
+                        | (long) (outfit == O_CIV || outfit == O_SURVIVOR ? hairIdx : 7) << 42 | (colourBlind ? 1L : 0) << 45 | (long) skinIdx << 46;
                 sprite = sprites.find(key);
                 if (sprite < 0) {
                     sprite = sprites.add(key, side);
@@ -2008,7 +2258,7 @@ public final class WorldView {
                         float qa = (float) (ab * 2 * Math.PI / ANGLES);
                         Gfx sg = sprites.begin(sprite);
                         figure(sg, 0, 0, rs, (float) Math.cos(qa), (float) Math.sin(qa), dead, armed, outfit, body, head, legs, hair, helmet,
-                                strideQ * rs * 0.55f / 2, phQ - 1, poseQ * rs * 0.4f, -poseQ * rs * 0.2f, strideQ > 0);
+                                strideQ * rs * 0.55f / 2, phQ - 1, poseQ == 1 ? rs * 0.4f : 0, poseQ == 1 ? -rs * 0.2f : 0, strideQ > 0);
                         sprites.end(sg);
                     }
                 }
@@ -2071,7 +2321,9 @@ public final class WorldView {
     }
 
     /** Ordinary clothes: warm, muted. */
-    private static final int[] CIV = {0xFFE8D2A8, 0xFFD9B38C, 0xFFC98A5E, 0xFFE6C27A, 0xFFB7795A, 0xFFF0E0C0, 0xFFCFA070, 0xFFDDA88A, 0xFFA87A5E, 0xFFE0B890};
+    /** Civilians' clothes: shirts, jackets and coats in everyday colours. */
+    private static final int[] CIV = {0xFFC23A30, 0xFF2E7F8A, 0xFF2A3F6E, 0xFFD8A830, 0xFF4A7A3A, 0xFFEDEBE4, 0xFF8A8E94, 0xFF7A2A3A,
+            0xFF6AA0D0, 0xFF6A4A8A, 0xFFE07A3A, 0xFF3A3A40, 0xFFB8C8A0, 0xFFD07A9A, 0xFF8A6A48};
 
     static final int O_CIV = 0, O_SURVIVOR = 1, O_POLICE = 2, O_SWAT = 3, O_SOLDIER = 4, O_MEDIC = 5, O_FIRE = 6, O_DEAD = 7;
     private static final int[] HAIR = {0xFF2A1E16, 0xFF141210, 0xFF5A3A22, 0xFF8A6A3A, 0xFFC8A868, 0xFF7A7470, 0xFF3A2A1E, 0xFF6A2A1A};

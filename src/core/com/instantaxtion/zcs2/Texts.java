@@ -59,6 +59,11 @@ final class Texts {
     };
 
     static final String[] NOTES = {
+            "1.8",
+            "- Closer up, more to see: civilians in varied clothes and skin tones, runners leaning forward, the badly wounded lying in blood, soldiers kneeling to shoot, police in vests.",
+            "- The dead look rotten: pale grey-green skin, torn clothes, blood. Crawlers drag themselves along the ground; bloaters, screamers, riot-gear, stalkers and brutes each look their own.",
+            "- Streets fill with litter, dropped bags, clothes and broken glass as the outbreak spreads.",
+            "- Big fires draw faster close up.",
             "1.7  Biggest update yet",
             "- 12 scenarios with goals, a clock and 1 to 3 stars: Patient Zero, Last Ferry, Hold the Bridge and more.",
             "- Challenges for any game: fast zombies, no air, fog, double hordes, no undo, budget cuts.",
