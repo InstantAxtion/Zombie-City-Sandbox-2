@@ -328,6 +328,7 @@ public final class SaveIO {
         w.endText = in.readUTF();
         w.camX0 = in.readFloat(); w.camY0 = in.readFloat(); w.camX1 = in.readFloat(); w.camY1 = in.readFloat();
         w.camDetail = in.readBoolean();
+        w.snapCamera(); // (as Life works out its area from the camera as saved)
         w.maxIndividuals = in.readInt();
         w.strategic = in.readBoolean();
         readEnts(in, w.e, map);

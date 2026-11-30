@@ -24,12 +24,22 @@ public final class Ents {
     public static final int F_CREW = 1 << 21;
     /** Waiting for the ambulance that is coming for them (they stay where they are unless the dead come). */
     public static final int F_PATIENT = 1 << 22;
+    // poses (pose[]): the living
+    public static final byte PO_NONE = 0, PO_FREEZE = 1, PO_PANIC = 2, PO_KNEEL = 3, PO_AIM = 4, PO_HURT = 5, PO_WAVE = 6;
+    // and the dead
+    public static final byte PO_IDLE = 8, PO_TWITCH = 9, PO_BANG = 10, PO_FEED = 11, PO_SEARCH = 12, PO_ALERT = 13;
+
     /** Stopped at a checkpoint already (counted once). */
     public static final int F_STOPPED = 1 << 23;
 
     public int cap, top, live;
     public float[] x, y, vx, vy, hp, maxHp, face, timer, aimT, infT, gx, gy, dvx, dvy;
     public byte[] kind, loc, state;
+    /**
+     * What someone is visibly doing, for the picture only (PO_*): written by their own think, never read by the
+     * simulation and never saved (the next think writes it again).
+     */
+    public byte[] pose;
     public short[] type, ammo, kills, rank;
     public int[] flags, target, squad, vehicle, uid, home, intent, intentArg;
     private int[] freeList;
@@ -47,7 +57,7 @@ public final class Ents {
         x = grow(x, n); y = grow(y, n); vx = grow(vx, n); vy = grow(vy, n); hp = grow(hp, n); maxHp = grow(maxHp, n);
         face = grow(face, n); timer = grow(timer, n); aimT = grow(aimT, n); infT = grow(infT, n); gx = grow(gx, n);
         gy = grow(gy, n); dvx = grow(dvx, n); dvy = grow(dvy, n);
-        kind = grow(kind, n); loc = grow(loc, n); state = grow(state, n);
+        kind = grow(kind, n); loc = grow(loc, n); state = grow(state, n); pose = grow(pose, n);
         type = grow(type, n); ammo = grow(ammo, n); kills = grow(kills, n); rank = grow(rank, n);
         flags = grow(flags, n); target = grow(target, n); squad = grow(squad, n); vehicle = grow(vehicle, n);
         uid = grow(uid, n); home = grow(home, n); intent = grow(intent, n); intentArg = grow(intentArg, n);
@@ -79,6 +89,7 @@ public final class Ents {
         gx[i] = px;
         gy[i] = py;
         state[i] = 0;
+        pose[i] = 0;
         ammo[i] = kills[i] = rank[i] = 0;
         flags[i] = 0;
         target[i] = -1;
@@ -151,6 +162,7 @@ public final class Ents {
         squad[i] = -1;
         target[i] = -1;
         state[i] = 0;
+        pose[i] = 0;
         timer[i] = 0;
         if (act != null) act.touchPx(x[i], y[i]);
     }

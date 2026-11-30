@@ -227,11 +227,15 @@ final class ServicesTests {
         Tests.add("services: police and a bus carry people out of a street the dead hold", new Tests.T() {
             public void run() {
                 Tests.content().setRule("airAssault", 0);
+                // (and 1.8's lifelike people and dead off: whether the bus gets through the town's traffic in time is
+                // chance, and any change to the people in the streets reshuffles that traffic)
+                Tests.content().setRule("lifelike", 0);
                 World w;
                 try {
                     w = game(7, 1536, "sandbox");
                 } finally {
                     Tests.content().setRule("airAssault", 1);
+                    Tests.content().setRule("lifelike", 1);
                 }
                 Region.Settlement ct = w.r.city();
                 int s = -1;

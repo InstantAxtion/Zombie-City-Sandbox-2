@@ -118,6 +118,33 @@ public final class World {
     // the camera, as an input: sectors in view are simulated in detail (recorded in replays)
     public float camX0, camY0, camX1, camY1;
     public boolean camDetail;
+    /** Content rule lifelike (1.8): the people's and the dead's finer behaviour on (see CivAI, ZombieAI, Undead). */
+    final boolean lifelike;
+    /** How far past the camera's edges people and the dead still behave in detail (the close-up LOD). */
+    static final float CLOSE_MARGIN = 250;
+
+    /**
+     * Close to the camera: where the finer touches of behaviour run (freezing, kneeling by the hurt, the dead
+     * milling, searching, beating on doors). Further away the cheap rules do (the camera is an input: replays record it).
+     */
+    boolean closeUp(float x, float y) {
+        return closeOn && x >= closeX0 && x <= closeX1 && y >= closeY0 && y <= closeY1;
+    }
+
+    /**
+     * The close-up area as of this second (the camera is recorded once a second, as the once-a-second update sees it,
+     * so the simulation reads it only then: a replay or a load gives the same).
+     */
+    private float closeX0, closeY0, closeX1, closeY1;
+    private boolean closeOn;
+
+    void snapCamera() {
+        closeOn = lifelike && camDetail;
+        closeX0 = camX0 - CLOSE_MARGIN;
+        closeY0 = camY0 - CLOSE_MARGIN;
+        closeX1 = camX1 + CLOSE_MARGIN;
+        closeY1 = camY1 + CLOSE_MARGIN;
+    }
 
     /** The most individuals the phone should simulate (aggregates take the rest). */
     public int maxIndividuals = 60000;
@@ -142,6 +169,7 @@ public final class World {
         this.r = r;
         r.recordEdits(); // from here on, changes to the map go into its overlay (saves hold that, not the tiles)
         national = r.sect != Region.SECT;
+        lifelike = rule("lifelike", 0) > 0;
         // a map made from a nation is sparse by construction: its chunks come from the cache as they become active
         if (r.nation != null) sparse = true;
         this.seed = seed;
@@ -488,6 +516,7 @@ public final class World {
     }
 
     private void secondly(float dt) {
+        snapCamera();
         r.roads.l1Weight = rule("routeWeight", 1);
         boolean prof = partNs != null;
         if (prof && partNames.isEmpty()) {

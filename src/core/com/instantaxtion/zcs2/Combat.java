@@ -394,6 +394,7 @@ final class Combat {
                             ? w.c.ztype("armoured").index : -1, i, w.r.sectorOfPx(e.x[i], e.y[i]));
                     e.rise(i, zt.index, zt.hp);
                     if (zt.helmet || wasArmed) e.flags[i] |= Ents.F_HELMET;
+                    if (w.lifelike) ud.risen(i);
                     w.stats.zombiesMade++;
                     w.stats.risen++;
                     if (i == w.playerEnt) w.playerEnt = -1;

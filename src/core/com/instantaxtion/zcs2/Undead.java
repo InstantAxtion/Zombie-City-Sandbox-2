@@ -33,6 +33,17 @@ public final class Undead extends Module {
     float[] leadX = new float[0], leadY = new float[0];
     /** How fast it goes on the scent with its leader (held back ahead of it, hurried behind), worked out then too. */
     float[] pace = new float[0];
+    /**
+     * 1.8: when it rose (0 for one that never lay dead: painted, or from the sectors), where it last saw its prey and
+     * until when it looks for it there, and until when it stands still (turned to a sound, or beating on a door).
+     */
+    float[] bornAt = new float[0], lastX = new float[0], lastY = new float[0], searchUntil = new float[0], pauseUntil = new float[0];
+    /** How long the freshly risen lie twitching before they get up, and how long after that they are quick. */
+    static final float RISE_T = 1.6f, FRESH_T = 15, FRESH_SPEED = 1.15f;
+    /** How long one fed is sated (slower), and how much. */
+    static final float SATED_T = 30, SATED_SPEED = 0.8f;
+    /** How long one that lost its prey looks for it where it saw it last. */
+    static final float SEARCH_T = 10;
 
     /** Night, as of the start of this step (read in the think phase). */
     boolean night;
@@ -103,6 +114,11 @@ public final class Undead extends Module {
         leadX = Arrays.copyOf(leadX, n);
         leadY = Arrays.copyOf(leadY, n);
         pace = Arrays.copyOf(pace, n);
+        bornAt = Arrays.copyOf(bornAt, n);
+        lastX = Arrays.copyOf(lastX, n);
+        lastY = Arrays.copyOf(lastY, n);
+        searchUntil = Arrays.copyOf(searchUntil, n);
+        pauseUntil = Arrays.copyOf(pauseUntil, n);
     }
 
     /** True if slot i is one of the dead whose state is set up. */
@@ -122,6 +138,8 @@ public final class Undead extends Module {
         Ents e = w.e;
         e.state[i] = (byte) (S_INIT | (st & 3) << STRAIN_SHIFT);
         phaseUntil[i] = coolUntil[i] = frenzyUntil[i] = 0;
+        bornAt[i] = searchUntil[i] = pauseUntil[i] = 0;
+        feedUntil[i] = 0;
         roarAt[i] = (float) w.time + roarEvery * Rng.unit(w.seed, e.uid[i], 0x52);
         // the armoured strain: tougher in every body
         if (st == 2) {
@@ -174,9 +192,22 @@ public final class Undead extends Module {
     /** How much faster than its type this one is now (its strain, the night). */
     float speedMul(int i) {
         int st = strain(i);
-        if (st == 1) return strainFast;
-        if (st == 3) return night ? strainNight : 0.92f;
-        return 1f;
+        float m = st == 1 ? strainFast : st == 3 ? (night ? strainNight : 0.92f) : 1f;
+        // its gait (1.8: the dead walk, limp, lope or drag themselves), quick when freshly risen, slow when sated
+        if (!w.lifelike) return m;
+        m *= Traits.gaitSpeed(w.e.uid[i]);
+        float now = (float) w.time;
+        if (bornAt[i] > 0 && now - bornAt[i] < FRESH_T) m *= FRESH_SPEED;
+        else if (feedUntil[i] > 0 && now > feedUntil[i] && now - feedUntil[i] < SATED_T) m *= SATED_SPEED;
+        return m;
+    }
+
+    /** A body has just risen as one of the dead (one thread, from the bodies pass): set up, it lies twitching a moment. */
+    void risen(int i) {
+        prepare();
+        init(i);
+        bornAt[i] = (float) w.time;
+        if (bornAt[i] <= 0) bornAt[i] = 1e-3f;
     }
 
     /** Hunts by night (the stalkers' strain, or a type that does). */
@@ -470,6 +501,17 @@ public final class Undead extends Module {
         o.writeInt(devoured);
         o.writeInt(roars);
         o.writeInt(frontOut);
+        // 1.8, at the end (an older save simply ends before it): the risen, the searching and the still
+        o.writeInt(n);
+        for (int i = 0; i < top; i++) {
+            if (!keep(i)) continue;
+            o.writeInt(i);
+            o.writeFloat(bornAt[i]);
+            o.writeFloat(lastX[i]);
+            o.writeFloat(lastY[i]);
+            o.writeFloat(searchUntil[i]);
+            o.writeFloat(pauseUntil[i]);
+        }
     }
 
     /** The dead whose state is set up (the state byte itself is saved with everyone). */
@@ -511,6 +553,16 @@ public final class Undead extends Module {
         devoured = in.readInt();
         roars = in.readInt();
         frontOut = in.readInt();
+        if (in.available() <= 0) return;
+        int m2 = in.readInt();
+        for (int k = 0; k < m2; k++) {
+            int i = in.readInt();
+            bornAt[i] = in.readFloat();
+            lastX[i] = in.readFloat();
+            lastY[i] = in.readFloat();
+            searchUntil[i] = in.readFloat();
+            pauseUntil[i] = in.readFloat();
+        }
     }
 
     @Override

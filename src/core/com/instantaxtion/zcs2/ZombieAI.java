@@ -27,6 +27,15 @@ final class ZombieAI {
         if ((st & Undead.S_INIT) == 0) u.init(i);
         if (e.aimT[i] > 0) e.aimT[i] -= World.DT;
         int t = e.target[i];
+        float now = (float) w.time;
+        // freshly risen: it lies twitching a moment before it gets up and goes (then it is quick for a while: Undead.speedMul)
+        if (w.lifelike && u.bornAt[i] > 0 && now - u.bornAt[i] < Undead.RISE_T) {
+            e.dvx[i] = 0;
+            e.dvy[i] = 0;
+            e.target[i] = -1;
+            e.pose[i] = Ents.PO_TWITCH;
+            return;
+        }
         // far from anything: think less often (the dead are patient)
         if (t < 0 && u.phase(i) == Undead.P_NONE) {
             int every = e.timer[i] > 2.5f ? 2 : 4;
@@ -34,7 +43,8 @@ final class ZombieAI {
         }
         Content.ZType zt = w.ztypeOf(i);
         float x = e.x[i], y = e.y[i];
-        float now = (float) w.time;
+        e.pose[i] = Ents.PO_NONE;
+        int prev = t;
         // keep or drop the target
         if (t >= 0) {
             if (e.loc[t] != Ents.FREE || e.kind[t] == Ents.ZOMBIE) t = -1;
@@ -53,6 +63,11 @@ final class ZombieAI {
                 else if (dx * dx + dy * dy < 100 * 100) heard = n;
             }
         }
+        // lost sight of them close to the camera (still alive: away, indoors, in a car), it goes to where it saw them
+        // last and looks about (World.closeUp). One that was bitten to death or turned is a meal or one of its own.
+        if (prev >= 0 && t < 0 && e.kind[prev] != Ents.ZOMBIE && e.loc[prev] != Ents.BODY && e.loc[prev] != Ents.NONE && w.closeUp(x, y)) {
+            u.searchUntil[i] = now + Undead.SEARCH_T;
+        }
         if ((st & Undead.S_FEED) != 0 && feed(i, t, zt, now)) return;
         if (t < 0 && u.phase(i) != Undead.P_NONE) {
             // lost them mid-lunge: rest a moment
@@ -64,6 +79,7 @@ final class ZombieAI {
         f[CLOSE] = 1e9f;
         if (t >= 0) hunt(i, t, zt, now, s);
         else roam(i, heard, zt, now, s);
+        if (t >= 0) u.searchUntil[i] = 0;
         // the big ones shove cars out of their way (and wreck them)
         if (zt.smash && f[PRESS] != 0 && e.intent[i] == 0 && e.aimT[i] <= 0) {
             int v = w.veh.near(x, y, zt.radius + 16);
@@ -73,6 +89,7 @@ final class ZombieAI {
             }
         }
         steer(i, zt, now, s);
+        if (e.intent[i] == I_SMASH || e.intent[i] == I_BREAKIN) e.pose[i] = Ents.PO_BANG;
     }
 
     /** At a meal (only someone alive close by takes them away from it); true if that's all this think does. */
@@ -90,6 +107,7 @@ final class ZombieAI {
             }
         }
         e.target[i] = -1;
+        e.pose[i] = Ents.PO_FEED;
         float bx = e.x[body] - x, by = e.y[body] - y, bd = (float) Math.sqrt(bx * bx + by * by) + 0.01f;
         float sp = bd > 8 ? zt.walk : 0;
         e.dvx[i] = bx / bd * sp;
@@ -107,6 +125,9 @@ final class ZombieAI {
         float dx = e.x[t] - x, dy = e.y[t] - y;
         float d = (float) Math.sqrt(dx * dx + dy * dy) + 0.01f;
         float reach = zt.radius + 4 + 4;
+        // where it last saw them (looked for there if it loses them: closeRoam)
+        u.lastX[i] = e.x[t];
+        u.lastY[i] = e.y[t];
         float mul = u.speedMul(i);
         // a frenzy (several pressed round one victim: see steer) makes them all faster
         if (now < u.frenzyUntil[i]) mul *= u.frenzySpeed;
@@ -193,6 +214,7 @@ final class ZombieAI {
         float[] f = s.f;
         int dist = w.flow.downhill(e.x[i], e.y[i], f);
         boolean scent = dist != Flow.INF && (f[0] != 0 || f[1] != 0);
+        if (w.closeUp(e.x[i], e.y[i]) && closeRoam(i, heard, scent, dist, zt, now, f)) return;
         if (zt.hides && heard < 0 && (!scent || dist > 6)) {
             // a crawler lies still in the rubble and waits for someone to come close
             way(f, 0, 0, 0, false);
@@ -220,6 +242,52 @@ final class ZombieAI {
         if (scent && dist <= 14 && e.intent[i] == 0) roar(i, now);
         // a slow vehicle close by is something to claw at
         if (zt.breakIn) claw(i, zt, f);
+    }
+
+    /**
+     * The finer touches of roaming, close to the camera only: it stops and turns to a sound or a smell before it
+     * goes, and one that lost its prey goes to where it saw it last and stands looking about. True if that decided
+     * the way.
+     */
+    private boolean closeRoam(int i, int heard, boolean scent, int dist, Content.ZType zt, float now, float[] f) {
+        Ents e = w.e;
+        Undead u = w.undead;
+        // (in a town the people indoors are always faintly on the air: the dead by the camera bang on their doors,
+        // and mill about, while nothing closer calls them)
+        if (bang(i, zt, now, f)) return true;
+        if (now < u.pauseUntil[i] && scent) {
+            // the head up, turned to it
+            e.face[i] = World.fastAtan2(f[1], f[0]);
+            e.pose[i] = Ents.PO_ALERT;
+            way(f, 0, 0, 0, false);
+            return true;
+        }
+        if (scent && e.timer[i] < 0.5f && heard < 0 && now > u.pauseUntil[i] + 3) {
+            // something on the air after a while of nothing: a moment's stillness first
+            u.pauseUntil[i] = now + 0.5f + 0.5f * Rng.unit(w.seed, e.uid[i], w.tick);
+            e.timer[i] = 5;
+            e.face[i] = World.fastAtan2(f[1], f[0]);
+            e.pose[i] = Ents.PO_ALERT;
+            way(f, 0, 0, 0, false);
+            return true;
+        }
+        if (now < u.searchUntil[i] && heard < 0 && !(scent && dist <= 3)) {
+            float dx = u.lastX[i] - e.x[i], dy = u.lastY[i] - e.y[i], d = (float) Math.sqrt(dx * dx + dy * dy) + 0.01f;
+            if (d > 14) way(f, dx / d, dy / d, zt.walk * 1.4f * u.speedMul(i), true);
+            else {
+                // there, and nobody: looking this way and that
+                way(f, 0, 0, 0, false);
+                e.face[i] = World.fastAtan2(dy, dx) + (float) Math.sin(now * 1.7f + i) * 1.4f;
+                e.pose[i] = Ents.PO_SEARCH;
+            }
+            e.timer[i] = 3;
+            return true;
+        }
+        if (heard < 0 && (!scent || dist > 6)) {
+            long slot = w.tick / 80 + i;
+            return idle(i, slot, Rng.unit(w.seed, e.uid[i], slot) * 6.283f, f);
+        }
+        return false;
     }
 
     private static void way(float[] f, float dx, float dy, float speed, boolean pressing) {
@@ -289,10 +357,58 @@ final class ZombieAI {
         way(f, w.sec.driftX[sec] * 0.7f + (float) Math.cos(wa) * 0.5f, w.sec.driftY[sec] * 0.7f + (float) Math.sin(wa) * 0.5f,
                 zt.walk * 0.55f * w.undead.speedMul(i), false);
         if (e.timer[i] > 0) e.timer[i] -= World.DT * 4;
+        if (w.closeUp(x, y) && closeDrift(i, zt, sec, slot, wa, f)) return;
         // people inside a building next to me: get in
         if (zt.breakIn && w.sec.popIn[sec] > 0 && Rng.unit(w.seed, w.tick, e.uid[i]) < 0.004f && nextToBuilding(x, y)) {
             e.intent[i] = I_BREAKIN;
         }
+    }
+
+    /**
+     * Idling close to the camera: the dead mill about (standing swaying a while, turning, shuffling on), and beat
+     * on the doors and walls of a building with people inside before they get in. True if that decided the way.
+     */
+    private boolean closeDrift(int i, Content.ZType zt, int sec, long slot, float wa, float[] f) {
+        return bang(i, zt, (float) w.time, f) || idle(i, slot, wa, f);
+    }
+
+    /**
+     * Beating on the door or wall of a building with people inside, right next to it (now and then, for a few s). A
+     * barricade in its way it beats down for real (steer: smash).
+     */
+    private boolean bang(int i, Content.ZType zt, float now, float[] f) {
+        Ents e = w.e;
+        Undead u = w.undead;
+        float x = e.x[i], y = e.y[i];
+        if (!zt.breakIn || w.sec.popIn[w.r.sectorOfPx(x, y)] <= 0) return false;
+        int side = buildingSide(x, y);
+        if (side < 0 || !(now < u.pauseUntil[i] || Rng.unit(w.seed, e.uid[i], w.tick ^ 0xBA5E) < 0.01f)) return false;
+        if (now >= u.pauseUntil[i]) u.pauseUntil[i] = now + 3 + 3 * Rng.unit(w.seed, e.uid[i], w.tick ^ 0xD00);
+        way(f, 0, 0, 0, false);
+        e.face[i] = side == 0 ? 0 : side == 1 ? (float) Math.PI : side == 2 ? (float) Math.PI / 2 : -(float) Math.PI / 2;
+        e.pose[i] = Ents.PO_BANG;
+        // (getting in stays as rare as it was, from the drift: a crowd beating on doors by the camera got into whole
+        // streets of homes at once and the outbreak ran away)
+        return true;
+    }
+
+    /** A while standing, swaying, looking somewhere new (two four-second slots in five). */
+    private boolean idle(int i, long slot, float wa, float[] f) {
+        Ents e = w.e;
+        if (Rng.unit(w.seed, e.uid[i], slot ^ 0x1D1E) >= 0.4f) return false;
+        way(f, 0, 0, 0, false);
+        e.face[i] = wa;
+        e.pose[i] = Ents.PO_IDLE;
+        return true;
+    }
+
+    /** Which side of it a building is on, right next to it (0 east, 1 west, 2 south, 3 north); else -1. */
+    private int buildingSide(float x, float y) {
+        for (int d = 0; d < 4; d++) {
+            float ax = x + (d == 0 ? 12 : d == 1 ? -12 : 0), ay = y + (d == 2 ? 12 : d == 3 ? -12 : 0);
+            if (tileAt(ax, ay) == Tile.BUILDING) return d;
+        }
+        return -1;
     }
 
     /** An alpha roars now and then (the intent). */

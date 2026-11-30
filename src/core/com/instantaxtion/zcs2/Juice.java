@@ -819,7 +819,8 @@ final class Juice {
                     break;
                 }
                 case P_LIGHT:
-                    v.glow(g, v.glowWarm, sx, sy, Math.max(30 * dp, psize[i] * z * 2), (1 - t) * 0.7f);
+                    // (brighter by night, and no bigger than the screen needs close up)
+                    v.glow(g, v.glowWarm, sx, sy, Math.min(Math.max(30 * dp, psize[i] * z * 2), 220 * dp), (1 - t) * (v.nightNow > 0.5f ? 0.9f : 0.7f));
                     break;
                 case P_FIRE: {
                     // the fireball's afterglow: a hot core going to a dull red, rising

@@ -219,6 +219,19 @@ public final class Tests {
             {7482664012123517325L, -5783982183070073465L, -8163089127879495506L, 4282085335791687015L, 6248645264319864242L, 3518255292877294831L, -8656509991340123243L, -8672844374534641560L, -5348590277318399157L},
     };
     static final long[][] GOLDEN_STATE = {
+            // re-recorded for 1.8's battle arc and lifelike people and dead together (both on purpose: see
+            // GOLDEN_STATE_PRE_LIFELIKE and GOLDEN_STATE_PRE_BATTLE); LIFELIKE_OFF=1 gives GOLDEN_STATE_PRE_LIFELIKE,
+            // BATTLE_OFF=1 (both off) GOLDEN_STATE_PRE_BATTLE
+            {6031513298973700743L, 7408270684786874344L, 6484160528081067211L, 1121806519754076663L, 6060447280145825420L, 7927327968743205643L, -6692608836695705776L},
+            {-8803588235441258362L, 111364164346260092L, 1117063013424539671L, 130834985212982686L, 4084301148683809056L, 2567186644622493162L, -3298563673788859260L, 463163343634602255L, 5414960006302179451L},
+            {-853501336919695322L, -8622170174430818677L, 2135330536489678559L, 3548658949966524551L, 632758281557882500L, 6488620923331781849L, 5399780597906795074L, 788116517655603181L, -7878736099267056407L, 8992742417383542924L, 4735023289788520318L},
+            {3581526491901783747L, -7679461574688724129L, -4799809843480656969L, 1346474602846329395L, 7137796491104130769L, -6940527856970407988L, -8880858473170489106L, -6392994591945958801L, 8791296434481231125L, 8791296434481231125L, 8791296434481231125L},
+            {3533547026291979221L, -2944168390856384681L, -3137079616565550977L, 962978634675158048L, 3589229116876438017L, 1629217100637877748L, -8092714846780374036L, -2370837119448416324L, -2954312156466521738L},
+    };
+    /**
+     * GOLDEN_STATE with the battle arc but before 1.8's lifelike people and dead (lifelike = 0: LIFELIKE_OFF=1).
+     */
+    static final long[][] GOLDEN_STATE_PRE_LIFELIKE = {
             // re-recorded for 1.8's battle arc (Battles, on purpose: troops dig in, fall back and counter-attack, the
             // Guard and the army come in stages, hordes surge in waves, ammunition comes up by truck); with BATTLE_OFF=1
             // (battleArc = 0) the state is GOLDEN_STATE_PRE_BATTLE exactly. Recorded again for the tug-of-war: smaller
@@ -233,11 +246,11 @@ public final class Tests {
     static final long[][] GOLDEN = {
             // re-recorded for 1.8's battle arc (a new module saved: battles; the city's job weights saved with the traffic;
             // and the state changed with it)
-            {2287287902028505947L, -7299945335460169209L, -6813886329945646488L, -4410983851012542246L, 2451824862586758084L, -6639168691169488809L, 7966602411196463267L},
-            {584411399948058935L, 2915148395502862366L, 4570593634748633328L, 7691201832798559097L, 1806788677010331956L, -7326812122794625088L, -1932524162402578463L, 9129127373348536547L, 3822606652626141473L},
-            {316267333152366918L, 4910638582807049072L, -1538223951306695434L, 547585651990808063L, -5315502520258671165L, 3641091703355856829L, -1381845731675612028L, 6454355099624140891L, 3727144704783854657L, 4346652716326644739L, -3653879430034792776L},
-            {2929413733742574281L, -3381907775313775279L, -7874958154717964974L, 2631904753898753720L, -4067645134437863125L, 7872295343963575129L, 1079190570090817676L, 6195650377383234742L, 200864906643028839L, 200864906643028839L, 200864906643028839L},
-            {-7209608194889581976L, -1712059437073574615L, -1563261800356331702L, -3696663265886021204L, 2559793698120732859L, 6141242492286580160L, -1757082250845342102L, -7562283202485304390L, 6085739909303405023L},
+            {8480687701398563029L, 97046246760485780L, -7349457086782315279L, 1677961405836929839L, -6924272465380723334L, -3723154699454538358L, -7696344169580298265L},
+            {-5734289971112396100L, -2270542437510674502L, -1654152229037433706L, -5877972418923522770L, 6277481753916943438L, 428787091904320596L, 6118308282959260898L, 270165469823270429L, 7819708339117411521L},
+            {-3187639644294064761L, 8730413696682947015L, -4999464219066571989L, -8311140814559325799L, 7645147121910864610L, 6989897038549689059L, 7392877434079534229L, -3129057046146935391L, 8818544027258456072L, -4557826546555257573L, -2404261710030575055L},
+            {-6476958811679680811L, 8251349350213315133L, 2004666309533799885L, 4251361442205882978L, -8564515779139235999L, 79530181904300914L, -7819806066144630432L, -1037072394741238805L, 6503523185853275054L, 6503523185853275054L, 6503523185853275054L},
+            {911930654267041810L, 2286608075313706332L, 6828086417726125397L, 8125153904853508951L, 6145578058605181782L, 8593584937182501492L, 2327230562219176332L, -7671633533853804722L, 5719868942584137683L},
     };
 
     /**
@@ -1654,9 +1667,14 @@ public final class Tests {
                 boolean trafficOff = System.getenv("TRAFFIC_OFF") != null;
                 // VARIETY_OFF=1: with the city's traffic all plain cars again, the state is GOLDEN_STATE_PRE_VARIETY
                 boolean varietyOff = System.getenv("VARIETY_OFF") != null;
-                // BATTLE_OFF=1: with the battle arc off, the state is GOLDEN_STATE_PRE_BATTLE
+                // BATTLE_OFF=1: with the battle arc off (and 1.8's lifelike people and dead, which came alongside it),
+                // the state is GOLDEN_STATE_PRE_BATTLE
                 boolean battleOff = System.getenv("BATTLE_OFF") != null;
                 if (battleOff) content.setRule("battleArc", 0);
+                // LIFELIKE_OFF=1: with the lifelike people and dead off (the battle arc on), GOLDEN_STATE_PRE_LIFELIKE;
+                // every switch before it turns it off too
+                boolean lifeOff = System.getenv("LIFELIKE_OFF") != null || battleOff || varietyOff || trafficOff || off;
+                if (lifeOff) content.setRule("lifelike", 0);
                 if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 0);
                 // (and the battle arc came after them all: with it off the state is as before it)
                 if (varietyOff || trafficOff || off) content.setRule("battleArc", 0);
@@ -1664,10 +1682,11 @@ public final class Tests {
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 0);
                 for (int k = 0; k < GOLDEN.length; k++) {
                     long[][] got = golden(k);
-                    if (off || trafficOff || varietyOff || battleOff) {
+                    if (off || trafficOff || varietyOff || battleOff || lifeOff) {
                         StringBuilder b = new StringBuilder();
                         for (long v : got[1]) b.append(b.length() > 0 ? ", " : "").append(v).append('L');
-                        long[] want = off ? GOLDEN_STATE_PRE[k] : trafficOff ? GOLDEN_STATE_PRE_TRAFFIC[k] : varietyOff ? GOLDEN_STATE_PRE_VARIETY[k] : GOLDEN_STATE_PRE_BATTLE[k];
+                        long[] want = off ? GOLDEN_STATE_PRE[k] : trafficOff ? GOLDEN_STATE_PRE_TRAFFIC[k] : varietyOff ? GOLDEN_STATE_PRE_VARIETY[k]
+                                : battleOff ? GOLDEN_STATE_PRE_BATTLE[k] : GOLDEN_STATE_PRE_LIFELIKE[k];
                         if (!java.util.Arrays.equals(got[1], want)) bad.append("\n  scenario ").append(k).append(" state (rules off) now {").append(b).append('}');
                         continue;
                     }
@@ -1686,6 +1705,7 @@ public final class Tests {
                 if (trafficOff || off) for (String k : TRAFFIC_RULES) content.setRule(k, 1);
                 if (varietyOff || trafficOff || off) content.setRule("lifeVariety", 1);
                 if (varietyOff || trafficOff || off || battleOff) content.setRule("battleArc", 1);
+                if (lifeOff) content.setRule("lifelike", 1);
                 check(bad.length() == 0, "outcomes changed:" + bad);
             }
         });
@@ -4433,7 +4453,8 @@ public final class Tests {
                 w.ecology.strain[s] = 1;
                 int b = w.spawnZombie(p[0] + 20, p[1], walker);
                 w.step();
-                check(w.undead.speedMul(b) > 1.1f, "the runners' strain isn't faster");
+                // (each of the dead has its gait too, 1.8: the strain is what is left of its pace)
+                check(w.undead.speedMul(b) / Traits.gaitSpeed(w.e.uid[b]) > 1.1f, "the runners' strain isn't faster");
                 // alphas: some of the dead lead, and their roars are noises on the scent field
                 int leaders = 0;
                 Tools.paintZombies(w, p[0], p[1], 400, 300, walker.index);
@@ -4470,6 +4491,7 @@ public final class Tests {
         lifeTests();
         ServicesTests.define();
         VehicleTests.define();
+        LifeTests.define();
         BaseTests.define();
         OpsTests.define();
         UiTests.define();
