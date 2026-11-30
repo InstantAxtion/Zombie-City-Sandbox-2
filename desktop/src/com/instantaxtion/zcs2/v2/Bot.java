@@ -247,7 +247,7 @@ final class Bot {
         // supply trucks for squads running low
         for (int q = 0; q < s.squads; q++) {
             if (s.squadAlive[q] == 0 || s.squadRole[q] == Sim.ROLE_GUARD) continue;
-            if (s.squadAmmo[q] * 10 < s.squadAmmoMax[q] * 3 && s.budget >= Sim.RESUPPLY_COST + (level == EXCELLENT ? 0 : 400)
+            if (s.squadAmmo[q] * 10 < s.squadAmmoMax[q] * 3 && s.budget >= Sim.RESUPPLY_COST
                     && !truckFor(s, q)) s.command(Sim.C_RESUPPLY, q, 0, 0);
         }
         // new cases announced: the nearest squads go
@@ -256,12 +256,11 @@ final class Bot {
             if (e.type != Scenario.Event.OUTBREAK && e.type != Scenario.Event.BUS) continue;
             if (s.tick <= e.at / Sim.DT || s.tick > e.at / Sim.DT + 32) continue; // just after it, once
             int sent = 0;
-            for (int q : nearestSquads(s, e.x, e.y, level == EXCELLENT ? 3 : 1)) {
+            for (int q : nearestSquads(s, e.x, e.y, 3)) {
                 s.command(Sim.C_MOVE, q, e.x + (sent % 2) * 30 - 15, e.y + (sent / 2) * 30 - 15);
                 sent++;
             }
         }
-        if (level != EXCELLENT) return;
         // hunt: idle squads with rounds go after the nearest zombies
         hunt(s);
         // money to spend: reinforcements to the worst of it
