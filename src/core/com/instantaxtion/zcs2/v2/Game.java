@@ -519,20 +519,29 @@ public final class Game {
         // measure, then draw
         float h = 0;
         if (helpTab == 1) {
-            h += 40 * d;
-            for (String s : Texts.WHATS_NEW) h += ui.paraHeight(s, w - 18 * d, 15, false) + 10 * d;
+            for (String[] v : Texts.WHATS_NEW) {
+                h += 48 * d;
+                for (int k = 1; k < v.length; k++) h += ui.paraHeight(v[k], w - 18 * d, 15, false) + 10 * d;
+            }
         } else {
             String[][] list = helpTab == 0 ? Texts.HOW_TO_PLAY : Texts.CREDITS;
             for (String[] p : list) h += 30 * d + ui.paraHeight(p[1], w, 15, false) + 12 * d;
         }
         float y = scrollArea(g, y0, y1, h + 30 * d) + 8 * d;
         if (helpTab == 1) {
-            ui.text("Version " + Texts.VERSION, pad, y + 20 * d, 18, Ui.TEXT, Gfx.ALIGN_LEFT, true);
-            y += 40 * d;
-            for (String s : Texts.WHATS_NEW) {
-                g.color(Ui.ACCENT);
-                g.fillCircle(pad + 4 * d, y + 9 * d, 3 * d);
-                y += ui.para(s, pad + 18 * d, y + 14 * d, w - 18 * d, 15, 0xFFD7DEE7, false) + 10 * d;
+            for (int vi = 0; vi < Texts.WHATS_NEW.length; vi++) {
+                String[] v = Texts.WHATS_NEW[vi];
+                if (vi > 0) {
+                    g.color(Ui.LINE);
+                    g.fillRect(pad, y, w, 1);
+                }
+                ui.text("Version " + v[0], pad, y + 28 * d, 18, vi == 0 ? Ui.TEXT : Ui.MUTED, Gfx.ALIGN_LEFT, true);
+                y += 48 * d;
+                for (int k = 1; k < v.length; k++) {
+                    g.color(vi == 0 ? Ui.ACCENT : Ui.MUTED);
+                    g.fillCircle(pad + 4 * d, y + 9 * d, 3 * d);
+                    y += ui.para(v[k], pad + 18 * d, y + 14 * d, w - 18 * d, 15, vi == 0 ? 0xFFD7DEE7 : 0xFFAEB8C4, false) + 10 * d;
+                }
             }
         } else {
             String[][] list = helpTab == 0 ? Texts.HOW_TO_PLAY : Texts.CREDITS;

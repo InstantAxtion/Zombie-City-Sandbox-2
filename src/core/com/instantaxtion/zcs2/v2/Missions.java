@@ -78,15 +78,18 @@ public final class Missions {
         // 1. the basics: police and roadblocks, a small town
         Scenario s = generated("first-response", "First Response", 20261130L, 2048);
         s.brief = "A man bitten by a stray dog collapsed downtown this morning, then bit the paramedic who helped him. "
-                + "You have police and roadblocks. Box in downtown, and keep people moving out of town.";
+                + "You have police, roadblocks and checkpoints. Box in downtown, keep people moving out of town, and "
+                + "screen them at the exits nearest the trouble.";
         s.population = 1500;
         s.budget = 3000;
         s.seed = 101;
         s.pzCount = 2;
-        s.timeLimit = 1500;
-        s.stars = new float[]{0.5f, 0.75f, 0.9f};
-        s.breachesAllowed = 30;
-        s.allowed = allow("10100000");
+        s.timeLimit = 1800;
+        s.stars = new float[]{0.5f, 0.85f, 0.95f};
+        s.breachesAllowed = 15;
+        s.breaches3 = 15;
+        s.containStars = 0;
+        s.allowed = allow("10101000");
         ALL.add(new Mission(s.id, s.title, TownGen.nameFor(s.genSeed), "Learn the ropes in a small town", null, s));
 
         // 2. checkpoints: the answer to breaches
@@ -98,9 +101,9 @@ public final class Missions {
         s.budget = 5500;
         s.seed = 202;
         s.pzCount = 2;
-        s.timeLimit = 1500;
-        s.stars = new float[]{0.5f, 0.7f, 0.85f};
-        s.breachesAllowed = 12;
+        s.timeLimit = 1800;
+        s.stars = new float[]{0.5f, 0.75f, 0.80f};
+        s.breachesAllowed = 10;
         s.breaches3 = 3;
         s.allowed = allow("10111000");
         ALL.add(new Mission(s.id, s.title, TownGen.nameFor(s.genSeed), "Nobody sick leaves town", null, s));
@@ -117,8 +120,8 @@ public final class Missions {
         s.pzY = 1450;
         s.pzCount = 3;
         s.timeLimit = 1800;
-        s.stars = new float[]{0.45f, 0.7f, 0.85f};
-        s.breachesAllowed = 40;
+        s.stars = new float[]{0.5f, 0.84f, 0.95f};
+        s.breachesAllowed = 70;
         s.allowed = allow("11111101");
         ALL.add(new Mission(s.id, s.title, "Mystic, Connecticut", "Hold the river", "Mystic", s));
 
@@ -134,8 +137,10 @@ public final class Missions {
         s.seed = 404;
         s.pzCount = 2;
         s.timeLimit = 1800;
-        s.stars = new float[]{0.45f, 0.68f, 0.85f};
-        s.breachesAllowed = 30;
+        s.stars = new float[]{0.5f, 0.80f, 0.90f};
+        s.breachesAllowed = 150;
+        s.breaches3 = 30;
+        s.containStars = 0;
         s.allowed = allow("11111111");
         ev(s, Scenario.Event.BUS, 300, 1350, 1200, 45, 14, "The fair bus is a minute out: downtown, at Main Street",
                 "The fair bus has pulled in downtown. Some of its passengers are sick");
@@ -153,8 +158,10 @@ public final class Missions {
         s.pzY = 1350;
         s.pzCount = 2;
         s.timeLimit = 1800;
-        s.stars = new float[]{0.45f, 0.7f, 0.85f};
+        s.stars = new float[]{0.5f, 0.70f, 0.80f};
         s.breachesAllowed = 40;
+        s.breaches3 = 30;
+        s.containStars = 0;
         s.allowed = allow("11111111");
         ev(s, Scenario.Event.OUTBREAK, 540, 1500, 1050, 2, 0, "The harbor master says a trawler is coming in with a sick crew",
                 "A trawler has tied up with a sick crew: new cases on the east side");
@@ -172,8 +179,8 @@ public final class Missions {
         s.seed = 606;
         s.pzCount = 3;
         s.timeLimit = 1800;
-        s.stars = new float[]{0.45f, 0.7f, 0.85f};
-        s.breachesAllowed = 35;
+        s.stars = new float[]{0.5f, 0.84f, 0.90f};
+        s.breachesAllowed = 120;
         s.allowed = allow("11111111");
         ev(s, Scenario.Event.BRIDGE, 360, 1198, 1199, 14, 600, "The drawbridge goes up in a minute: get people across",
                 "The drawbridge is up. Nobody crosses downtown for ten minutes");
@@ -189,8 +196,10 @@ public final class Missions {
         s.seed = 707;
         s.pzCount = 2;
         s.timeLimit = 2100;
-        s.stars = new float[]{0.42f, 0.65f, 0.82f};
-        s.breachesAllowed = 40;
+        s.stars = new float[]{0.5f, 0.75f, 0.80f};
+        s.breachesAllowed = 70;
+        s.breaches3 = 25;
+        s.containStars = 0;
         s.allowed = allow("11111111");
         ev(s, Scenario.Event.FUNDS, 480, 0, 0, 2500, 0, "", "The governor has declared an emergency: $2,500 more to spend");
         ev(s, Scenario.Event.OUTBREAK, 600, 661, 1260, 3, 0, "The hospital in Fairview reports a patient turning violent",
@@ -209,8 +218,8 @@ public final class Missions {
         s.pzY = 1780;
         s.pzCount = 3;
         s.timeLimit = 2100;
-        s.stars = new float[]{0.4f, 0.65f, 0.85f};
-        s.breachesAllowed = 30;
+        s.stars = new float[]{0.5f, 0.78f, 0.84f};
+        s.breachesAllowed = 15;
         s.allowed = allow("11111111");
         ev(s, Scenario.Event.REINFORCE, 480, 1500, 1350, Plan.ARMY, 0, "", "An army squad has arrived from the north: free of charge");
         ALL.add(new Mission(s.id, s.title, "Lindau, Germany", "Keep it on the island", "Lindau", s));
@@ -221,14 +230,16 @@ public final class Missions {
         s.pzY = 1100;
         s.brief = "It's the lake festival in Lindau: four thousand people in Aeschach and Reutin, and a shuttle bus "
                 + "bringing more. The first case is in Aeschach. At 8:08 the federal police close the main road east to "
-                + "keep it in: the rest of the roads will have to do.";
+                + "keep it in: the rest of the roads will have to do. Stars here are for lives and breaches, not containment.";
         s.population = 4000;
         s.budget = 7000;
         s.seed = 909;
         s.pzCount = 3;
         s.timeLimit = 2100;
-        s.stars = new float[]{0.4f, 0.62f, 0.8f};
-        s.breachesAllowed = 40;
+        s.stars = new float[]{0.5f, 0.75f, 0.80f};
+        s.breachesAllowed = 80;
+        s.breaches3 = 50;
+        s.containStars = 0;
         s.allowed = allow("11111111");
         ev(s, Scenario.Event.BUS, 240, 1700, 1400, 40, 10, "The festival shuttle is due in Reutin in a minute",
                 "The festival shuttle has arrived in Reutin, with bitten passengers on board");
@@ -239,16 +250,15 @@ public final class Missions {
         // 10. everything at once
         s = generated("last-stand", "Last Stand", 31337L, 2560);
         s.brief = "Oak Lake is the last town before the state line, and the outbreak is already downtown. The National "
-                + "Guard will raise the Main Street bridge at 8:10 for good, and more cases are expected. Here the goal is "
-                + "to end it: two stars need the outbreak contained.";
+                + "Guard will raise the Main Street bridge at 8:10 for good, and more cases are expected. Three stars need "
+                + "it ended: every zombie gone before the clock runs out.";
         s.population = 3500;
         s.budget = 7000;
         s.seed = 1010;
         s.pzCount = 3;
         s.timeLimit = 2400;
-        s.stars = new float[]{0.4f, 0.6f, 0.78f};
-        s.breachesAllowed = 30;
-        s.containStars = 2;
+        s.stars = new float[]{0.5f, 0.75f, 0.80f};
+        s.breachesAllowed = 40;
         s.allowed = allow("11111111");
         ev(s, Scenario.Event.REINFORCE, 300, 1293, 900, Plan.ARMY, 0, "", "The National Guard has sent an army squad north of downtown");
         ev(s, Scenario.Event.BRIDGE, 600, 1293, 1423, 16, 0, "The Main Street bridge goes up in a minute, for good",

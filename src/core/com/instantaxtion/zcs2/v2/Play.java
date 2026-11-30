@@ -152,6 +152,10 @@ final class Play {
                             : "Checkpoint " + (a + 1) + " has stopped " + sim.cpStopped[a] + " infected");
                     break;
                 case Sim.E_BRIDGE_DOWN: game.toast("The bridge is down again"); break;
+                case Sim.E_MOP_UP:
+                    game.toast("Everyone is out. Hunt down the zombies left to contain the outbreak, or end the operation");
+                    game.buzz(30);
+                    break;
                 case Sim.E_WARN:
                     game.toast(sc.events.get(a).warn);
                     game.buzz(30);

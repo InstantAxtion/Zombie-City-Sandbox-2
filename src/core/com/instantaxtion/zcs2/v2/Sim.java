@@ -215,6 +215,8 @@ public final class Sim {
     public int outcome = RUNNING;
     /** The next mission event to happen, and the next to warn of. */
     public int evNext, evWarnNext;
+    /** Everyone has left town (or is sheltered) and squads are still standing: clearing up what's left. */
+    public boolean mopUp;
 
     // ------------------------------------------------------------------ fields
     static final short FAR = Short.MAX_VALUE;
@@ -279,7 +281,7 @@ public final class Sim {
     /** News for the screen: what happened (E_*), and to which zone, squad, roadblock, fence or mission event. */
     public static final int E_ZONE_FULL = 1, E_ZONE_BREACHED = 2, E_ROADBLOCK_DOWN = 3, E_SQUAD_LOST = 4, E_BREACH = 5,
             E_ZONE_REOPENED = 7, E_FENCE_DOWN = 8, E_LOW_AMMO = 9, E_CHECKPOINT_LOST = 10, E_MISSION = 11, E_ARRIVED = 12,
-            E_RESUPPLIED = 13, E_BRIDGE_DOWN = 14, E_STOPPED = 15, E_WARN = 16, E_GUARDS_LOST = 17, E_ZONE_ROOM = 18;
+            E_RESUPPLIED = 13, E_BRIDGE_DOWN = 14, E_STOPPED = 15, E_WARN = 16, E_GUARDS_LOST = 17, E_ZONE_ROOM = 18, E_MOP_UP = 19;
     public final int[] events = new int[128];
     public int eventsN;
 
@@ -984,7 +986,8 @@ public final class Sim {
         for (int i = 0; i < n; i++) {
             byte k = kind[i];
             // the scent of people where they stay put (not of those running past: that leads nowhere)
-            if (k == NONE || k == ZOMBIE || infect[i] != 0 || (k == CIV && state[i] == FLEE)) continue;
+            // (squads at their posts are quiet: zombies find them by sight or by their gunfire, not by scent)
+            if (k != CIV || infect[i] != 0 || state[i] == FLEE) continue;
             int f = town.cellAt(x[i], y[i]), s = slotOf[f];
             if (s < 0) continue;
             int c = coarseOf(f) * RS + s;
@@ -1492,7 +1495,12 @@ public final class Sim {
         tick++;
         if (zombies > peakZombies) peakZombies = zombies;
         if (zombies == 0 && infectedHumans == 0 && pendingCarriers() == 0 && !outbreaksAhead()) outcome = CONTAINED;
-        else if (civs == 0 && pendingCarriers() == 0) outcome = TOWN_EMPTY;
+        else if (civs == 0 && pendingCarriers() == 0 && units == 0) outcome = TOWN_EMPTY;
+        else if (civs == 0 && pendingCarriers() == 0 && !mopUp) {
+            // everyone is out (or sheltered) and squads are still standing: the outbreak can still be ended
+            mopUp = true;
+            event(E_MOP_UP, 0);
+        }
         else if (tick * DT >= scenario.timeLimit) outcome = TIME_UP;
     }
 
@@ -2697,7 +2705,7 @@ public final class Sim {
         o.writeInt(budget);
         o.writeBoolean(alarm);
         int[] counts = {population, evacuated, breaches, killed, unitsLost, everInfected, shelteredLost, peakZombies, civs,
-                zombies, units, infectedHumans, outcome, freeTop, detained, bused, evNext, evWarnNext};
+                zombies, units, infectedHumans, outcome, freeTop, detained, bused, evNext, evWarnNext, mopUp ? 1 : 0};
         for (int v : counts) o.writeInt(v);
         for (int i = 0; i < n; i++) {
             o.writeByte(kind[i]);
@@ -2872,6 +2880,7 @@ public final class Sim {
         s.bused = in.readInt();
         s.evNext = in.readInt();
         s.evWarnNext = in.readInt();
+        s.mopUp = in.readInt() != 0;
         for (int i = 0; i < s.n; i++) {
             s.kind[i] = in.readByte();
             if (s.kind[i] == NONE) continue;

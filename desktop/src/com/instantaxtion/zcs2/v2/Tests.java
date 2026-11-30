@@ -255,33 +255,21 @@ public final class Tests {
         });
         test("mission.win", new Test() {
             public void run() throws Exception {
-                // First Response, played the way the brief says: police round the outbreak (as close as the
-                // planner allows), roadblocks on the streets out of it, the alarm as soon as it can be sounded
+                // First Response, played the way the brief says (the balance bot's good plan): police round the
+                // outbreak as close as the planner allows, checkpoints on the nearest exits, roadblocks, the alarm
                 Scenario sc = Missions.byId("first-response").scenario();
                 Town t = sc.buildTown();
+                Plan p = new Bot(Bot.GOOD, sc, t).plan();
                 float[] pz = Sim.defaultPatientZero(t, sc.seed);
-                Plan p = new Plan();
-                for (int a = 0; a < 8 && p.spent() + Plan.COST[Plan.POLICE] <= sc.budget - 3 * Plan.COST[Plan.ROADBLOCK]; a++) {
-                    double ang = a * Math.PI / 4;
-                    float[] s = spot(t, p, Plan.POLICE, pz[0] + 175 * (float) Math.cos(ang), pz[1] + 175 * (float) Math.sin(ang), pz);
-                    if (s != null) p.items.add(new Plan.Item(Plan.POLICE, s[0], s[1]));
-                }
-                for (int a = 0; p.spent() + Plan.COST[Plan.ROADBLOCK] <= sc.budget && a < 12; a++) {
-                    double ang = a * 0.9;
-                    float[] s = spot(t, p, Plan.ROADBLOCK, pz[0] + 120 * (float) Math.cos(ang), pz[1] + 120 * (float) Math.sin(ang), pz);
-                    if (s != null) p.items.add(new Plan.Item(Plan.ROADBLOCK, s[0], s[1]));
-                }
-                for (Plan.Item it : p.items) check(Plan.d2(it.x, it.y, pz[0], pz[1]) >= 1, "placed by the rules");
-                Sim s = new Sim(t, sc, p);
-                while (s.outcome == Sim.RUNNING) {
-                    if (s.seconds() == Sim.ALARM_READY) s.command(Sim.C_ALARM, 0, 0, 0);
-                    s.step();
-                }
+                for (Plan.Item it : p.items)
+                    check(Plan.invalid(t, it.kind, it.x, it.y, null, null, 0, pz[0], pz[1]) == null || it.kind == Plan.CHECKPOINT, "placed by the rules");
+                check(p.count(Plan.CHECKPOINT) > 0 && p.count(Plan.POLICE) > 0, "squads and checkpoints");
+                Sim s = Bot.play(Bot.GOOD, sc, t);
                 System.out.println("    win: outcome " + s.outcome + ", saved " + s.saved() + "/" + s.population + " ("
-                        + Math.round(s.savedShare() * 100) + "%), breaches " + s.breaches + ", zombies destroyed " + s.killed
-                        + ", stars " + s.stars() + ", score " + s.score() + ", " + (int) s.seconds() + " s");
+                        + Math.round(s.savedShare() * 100) + "%), breaches " + s.breaches + ", stopped " + s.detained + ", zombies destroyed "
+                        + s.killed + ", stars " + s.stars() + ", score " + s.score() + ", " + (int) s.seconds() + " s");
                 check(s.alarm, "the alarm was sounded");
-                check(s.won(), "a sound plan wins First Response");
+                check(s.stars() >= 2, "a good plan earns two stars in First Response");
             }
         });
         test("mission.loss", new Test() {

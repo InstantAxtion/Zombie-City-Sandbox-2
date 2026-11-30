@@ -4,6 +4,7 @@
 #   ./test.sh save       only the tests whose names start with "save"
 #   ./test.sh none       compile only (for OsmImport and the other desktop tools)
 #   ./test.sh --shots    also play through every screen with taps and save screenshots to build/shots
+#   ./test.sh --balance [seeds] [mission]   the bot plays every mission and seed at four levels: the star table
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf build/test
@@ -14,6 +15,11 @@ run() { java -Djava.awt.headless=true -Xmx3g -cp build/test "$@" 2>&1 | grep --l
 if [ "${1:-}" = "--shots" ]; then
     run com.instantaxtion.zcs2.v2.Tests
     run com.instantaxtion.zcs2.v2.Shots build/shots
+    exit 0
+fi
+if [ "${1:-}" = "--balance" ]; then
+    shift
+    run com.instantaxtion.zcs2.v2.Balance "$@"
     exit 0
 fi
 run com.instantaxtion.zcs2.v2.Tests "$@"
