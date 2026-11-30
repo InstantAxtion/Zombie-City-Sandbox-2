@@ -5,6 +5,28 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
 (`Texts.WHATS_NEW`) says the same in a few lines.
 
+## 2.1 (2026-11-30)
+
+Phase 2: the tools to contain it.
+
+- Checkpoints at the exits screen everyone leaving: the infected are stopped, but lines form and the staff have to
+  hold. The main answer to breaches.
+- Sniper teams on rooftops: 90 m, slow fire, out of reach.
+- Quarantine fences: a line drawn with two taps closes a street to everyone; a crowd of zombies can break it.
+- Ammunition: every unit carries a few dozen rounds. Supply points refill units near them; a supply truck can be sent
+  to any squad.
+- Reinforcements: police, soldiers and snipers bought mid-game arrive at an exit after a delay.
+- Safe zones: three guards with their own rounds, the places left on the map, and a bus that takes people out of
+  town.
+- Ten missions on generated US towns, Mystic, Kinsale and Lindau, with varied goals and timed events: a bus of
+  infected, a drawbridge going up, a road closing, a second outbreak, money and free help.
+- Once everyone is out, squads still standing can hunt the last zombies down to contain the outbreak.
+- Balance: a bot plays every mission and seed at four levels; doing nothing loses, a basic plan earns one star, a
+  good one two, an excellent one three (`./test.sh --balance`).
+- Smoother: the slow route and scent rebuilds (up to 20 ms on a big town) are spread over several steps or done only
+  where something changed; no step stalls.
+- Saves from 2.0 can't be continued.
+
 ## 2.0 (2026-11-30)
 
 A brand new game, rebuilt from scratch: contain the outbreak, save the town.

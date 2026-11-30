@@ -1,11 +1,14 @@
-# Zombie City Sandbox 2, version 2.0: design
+# Zombie City Sandbox 2, version 2.1: design
 
 Version 2.0 is a new game written from scratch. It has one mode: **outbreak containment**. You get a real town
 (from OpenStreetMap) or a generated one, a budget and a few minutes' warning. You plan your defenses, then watch the
 outbreak spread in real time and react. You win by keeping people alive: getting them out of town or into safe
 zones, and stopping the infection before it gets out.
 
-This document is the spec. It names what Phase 1 (this release) does, and what later phases add.
+This document is the spec. Phase 1 was 2.0; **Phase 2 is 2.1** (this release): checkpoints, snipers, quarantine
+fences, ammunition and resupply, reinforcements, safe zones with guards and a bus, ten missions with goals and
+events, a balance pass with a bot, and the slow field rebuilds spread over several steps. Later phases are listed at
+the end.
 
 ## 1. Core loop
 
@@ -13,7 +16,7 @@ This document is the spec. It names what Phase 1 (this release) does, and what l
  pick a mission or quick game ─▶ PLAN (budget, place, pick patient zero) ─▶ START
         ▲                                                                       │
         │                                                                       ▼
-   DEBRIEF (lives saved, evacuated, infected, score, stars) ◀── LIVE (watch, move units, alarm, roadblocks)
+   DEBRIEF (lives saved, evacuated, infected, score, stars) ◀── LIVE (watch, order, call in help, alarm)
 ```
 
 One game is 5 to 15 minutes at 1x. Every game ends in a debrief with a score, so there's always a "one more try".
@@ -23,9 +26,10 @@ One game is 5 to 15 minutes at 1x. Every game ends in a debrief with a score, so
 * **Real places.** `.zcm` files (the compact vector format from 1.9, unchanged) made by `OsmImport` from
   OpenStreetMap: roads by class, buildings, water, rivers, parks, railways, bridges, place names. Bundled: Mystic
   (Connecticut, USA), Kinsale (Ireland), Lindau (Germany). Credit "© OpenStreetMap contributors" is shown on the town
-  picker, in the corner of the map while playing, and in Help. See `docs/MAP_DATA.md`.
+  picker, in the corner of the map while playing, and in Help. See `docs/MAP_DATA.md`. Only US, Irish and German
+  towns are bundled or generated; no British towns (a test checks).
 * **Generated towns.** `TownGen` writes the same vector format from a seed: a main street, a grid of blocks with
-  houses, a river with bridges, a park and a few landmarks. Names are US style ("Cedar Bend", "Harbor Point").
+  houses, a river with bridges, a park and a few landmarks. Names are US style ("Cedar Point", "Birch Landing").
 * **Play area.** A mission plays a square crop of the map (1.6 to 3.8 km). The crop is rasterized once into a
   **4 m grid** (`Town`): road, ground, park, building (solid), water (solid), bridge. Exits are found where roads
   cross the edge of the area.
@@ -33,25 +37,27 @@ One game is 5 to 15 minutes at 1x. Every game ends in a debrief with a score, so
 
 ## 3. Planning phase
 
-The clock is stopped. A bottom sheet lists what you can place, with its cost. Tap an item, then tap the map.
-Tap a placed item to remove it (full refund while planning).
+The clock is stopped. A bottom sheet lists the mission's tools (only those it allows) in a grid of four, each with
+its cost and a bar in its color, plus Patient zero and Undo. Tap a tool, then tap the map. Tap a placed item to see
+what it is and remove it (full refund while planning).
 
 | Asset | Cost | What it does |
 |---|---|---|
-| Police squad (4 officers) | $400 | Holds a post, shoots zombies within 25 m. Cheap, fragile. |
-| Army squad (6 soldiers) | $1,000 | Holds a post, shoots within 40 m, accurate and harder to bite. |
+| Police squad (4 officers) | $400 | Holds a post, shoots zombies within 25 m. Cheap, fragile. 40 rounds each. |
+| Army squad (6 soldiers) | $1,000 | Holds a post, shoots within 40 m, accurate and harder to bite. 90 rounds each. |
+| Sniper team (2 marksmen) | $700 | On a rooftop near a street. 90 m, sees over roofs, slow fire, quieter shots, can't be reached or moved. 30 rounds each. |
 | Roadblock | $150 | Barrier across a street: zombies can't pass until they break it (people can). |
-| Safe zone | $600 | A guarded shelter for up to 250 people. Civilians run to it like an exit. |
+| Quarantine fence | $50 per 10 m | A line drawn with two taps (up to 60 m): closed to everyone. Only a crowd of zombies wears it down. |
+| Checkpoint (3 officers) | $500 | At an exit: screens everyone leaving there, stops the infected. Slows the way out. |
+| Safe zone | $700 | A shelter for 250 people with 3 guards (and 1,500 rounds for them) and a bus out of town. |
+| Supply point | $400 | Units within 30 m refill their rounds from its stock (2,500). |
 | Patient zero | free | Where the outbreak starts: reported (missions), your pick, or unknown (quick game). |
 
-Squads and safe zones can't be planned within 150 m of a known patient zero (the first cases are already there), so
-the outbreak can't be smothered before it starts. Patient zero is a few zombies plus twice as many people already
-bitten nearby, who don't know it yet.
-
-Later phases add: sniper team ($700, 80 m, slow fire, on rooftops), mortar ($900, area fire with a delay and
-friendly-fire risk), checkpoint ($300, screens people at an exit: infected are stopped), quarantine fence ($50 per
-segment, blocks everyone), air support (a limited number of strikes, live only). Each mission chooses which assets
-are allowed.
+Squads, snipers, supply points and safe zones can't be planned within 150 m of a known patient zero, and fences can't
+end within 60 m of it (the first cases are already there), so the outbreak can't be smothered before it starts. A
+checkpoint snaps to the exit nearest the tap (within 70 m); a sniper team snaps to the middle of the roof cell; a
+fence can't come within 24 m of an exit (that's a checkpoint's place). Patient zero is a few zombies plus twice as
+many people already bitten nearby, who don't know it yet.
 
 ## 4. Live phase
 
@@ -61,89 +67,186 @@ real time at 1x). Speeds: 1x, 2x, 4x and pause.
 ### Spread model
 
 * **Contact infection.** A zombie within 1.2 m of a person attacks every 1.5 s. A bite lands with a chance by
-  target: civilian 70%, police 35%, soldier 15%. Zombies can tell who is already bitten and leave them be.
+  target: civilian 70%, police 35%, soldier and marksman 15%. Zombies can tell who is already bitten and leave them be.
 * **Incubation.** A bitten person turns after 40 to 90 s of game time. Until then they look and act like everyone
   else: they keep fleeing, and they carry the infection into crowds, safe zones and out of exits. This is what makes
   the outbreak spread and what makes containment hard.
 * **Zombies** wander slowly (0.8 m/s). They see people within 30 m (with a clear line) and chase them (3.1 m/s),
-  giving up when they stop gaining. Out of sight they follow the "scent" of people who are staying put (2 m/s): a
-  breadth-first field over regions (the connected open cells of each 16 m square, linked where they touch), rebuilt
-  every 2 s, stepping cell by cell inside a region. Gunfire draws zombies within 120 m to where it was heard.
+  giving up when they stop gaining. Out of sight they follow the "scent" of civilians who are staying put (2 m/s): a
+  breadth-first field over regions (the connected open cells of each 16 m square, linked where they touch),
+  stepping cell by cell inside a region. Squads at their posts give off no scent: zombies find them by sight or by
+  their gunfire. Gunfire draws zombies within 120 m (snipers' 50 m) to where it was heard.
 
 ### Civilians
 
 * **Calm**: wander near home.
 * **Alerted** (notices a zombie within 18 m, half the time per look unless it's within 6 m; sees panic within
-  12 m; hears gunfire within 80 m): **flee** to the nearest open exit or safe zone along a distance field on the 4 m
-  grid, steering away from the nearest zombie. Running (3.2 m/s) lasts a minute; tired people walk (1.8 m/s).
+  12 m; hears gunfire within 80 m, a sniper's within 30 m): **flee** to the nearest open exit or safe zone along a
+  distance field on the 4 m grid, steering away from the nearest zombie. Running (3.2 m/s) lasts a minute; tired
+  people walk (1.8 m/s).
 * **Town alarm** (live, free, once, from 3 minutes in when the outbreak is confirmed): everyone walks (1.5 m/s) to
   the nearest exit or safe zone. It empties the town, but carries the bitten out with everyone else.
-* **Evacuated** at an exit: counted as saved. An infected person who leaves is a **breach**.
-* **Sheltered** in a safe zone (up to its capacity). A full zone closes and the field is rebuilt. An infected
-  person who reaches a zone turns there later; zombies inside a zone bite sheltered people unless soldiers or police
-  are within the zone. A zone with nobody left is **overrun**.
+* **Evacuated** at an exit: counted as saved. An infected person who leaves is a **breach**, unless a checkpoint
+  stops them.
+* **Queuing** at a checkpoint: they wait in line (still able to be bitten, and still turning) until screened.
+* **Sheltered** in a safe zone (up to its capacity). A full zone closes. An infected person who reaches a zone turns
+  there later; zombies inside a zone bite the sheltered (one every 2 s) unless guards, soldiers or police are within
+  the zone. A zone with nobody left is **overrun**.
 
-### Police and army
+### Police, army and snipers
 
-Squads hold a post in formation, shoot the nearest zombie in range with line of sight (sampled on the 4 m grid),
-and can be bitten. Tap a squad to select it, tap the map to send it there (a distance field from the post). Fire is
-noisy: it alerts civilians and draws zombies, so a well placed squad is also bait.
+Squads hold a post in formation, shoot the nearest zombie in range with line of sight (sampled on the 4 m grid;
+snipers see over roofs), and can be bitten. Each shot uses a round; a unit with none can't shoot. Tap a squad to
+select it (its card shows who's left and its ammunition), tap the map to send it there (a distance field from the
+post, worked out over a few steps while the squad waits). Fire is noisy: it alerts civilians and draws zombies, so
+a well placed squad is also bait. A squad below a quarter of its rounds is reported and marked with an amber dot.
 
-### Roadblocks and quarantine
+### Ammunition and resupply
 
-A roadblock marks road cells within 6 m as a barrier with 300 hit points: solid to zombies, open to people. Zombies
-next to it batter it down. Zombies route around barriers when there's another way, so blocks shape the outbreak.
-Later: quarantine fences (solid to everyone), checkpoints at exits.
+* **Supply points** (planned) refill units within 30 m, 6 rounds a second each, from a stock of 2,500.
+* **Supply trucks** (live, $200, from a squad's, checkpoint's or zone's card): a truck drives from the nearest exit
+  along the exit field to the squad, hands out 800 rounds to every unit within 40 m, and drives back out.
+* **Safe zones** keep 1,500 rounds for their own guards.
 
-### Later live tools (phases 2 to 3)
+### Reinforcements
 
-Snipers (long range, rooftop posts), mortars (area fire after a 4 s delay, can hit people), air support (strafing
-run along a line, limited charges and a cooldown), reinforcements arriving from exits after a delay, ammunition.
+Police, army and sniper teams bought live are **reinforcements**: they arrive after a delay (police 45 s, army 90 s,
+snipers 60 s of game time). Squads come in at the exit at the end of the way out from where they were sent (or the
+nearest open exit) and walk there; snipers are flown onto the roof. A flag with a countdown marks each one on the
+way. Missions can also send help free (an event).
+
+### Checkpoints
+
+A checkpoint stands at an exit with 3 officers (a squad that holds and shoots, but can't be moved). Anyone reaching
+that exit joins the line. The staff screen one person every 15 ticks divided by the staff left (1.25 s of game time
+with all 3, about 48 a minute; slower as they fall); an infected person is stopped (95%) and taken away, the rest leave. Lines form when
+crowds arrive at once (after the alarm). If the staff are all lost the checkpoint is **overrun**: the line goes on
+its way and the exit is open, unscreened. A safe zone's bus is screened too if it leaves through a checkpoint.
+Checkpoints are the main answer to breaches.
+
+### Roadblocks, fences and raised bridges
+
+A roadblock marks road cells within 7 m as a barrier with 600 hit points: solid to zombies, open to people. Zombies
+next to it batter it down. A quarantine fence marks a 4-connected line of cells solid to everyone; zombies pushing on
+it add pressure each step, and only a crowd (3 or more at once) does damage (1,200 points). Zombies route around
+barriers when there's another way, so blocks shape the outbreak; fences also reroute people, squads and vehicles. A
+mission can raise a bridge: open cells within a radius become solid for a time or for good.
+
+### Safe zones
+
+A safe zone shelters 250 people. It has **3 guards** (a squad that holds at the zone and refills from the zone's own
+rounds) and a **bus** (60 seats, 12 m/s): when 60 are waiting, or at least 10 have waited half a minute, it fills up
+(carriers board at random), drives along the exit field to the nearest exit, unloads (screened if that exit has a
+checkpoint), and comes back. Room it makes reopens a full zone. The map shows each zone's count and a fill bar; its
+card shows the guards, the bus and how many it has taken out.
+
+### Mission events
+
+A mission can list events at set times. Each has news when it happens and (optionally) a warning a minute before;
+the next one shows as a chip under the top bar from two minutes before, and the brief lists them all.
+
+| Event | What happens |
+|---|---|
+| Bus | A bus pulls in at a stop: n passengers get off, m of them bitten (they turn in 25 to 75 s). |
+| Bridge | Open cells within a radius become solid (a raised span) for a time, or for good. |
+| Road closed | The nearest open exit closes (its checkpoint's line goes elsewhere). |
+| Money | The budget grows. |
+| Outbreak | New cases: n zombies and 2n bitten nearby. |
+| Help | A free squad (police or army) arrives at an exit and walks to a spot. |
+
+### Mop-up
+
+When nobody is left in town (everyone out or sheltered) but squads are still standing, the game goes on: the player
+can hunt the zombies left to contain the outbreak, or end the operation. With no squad left, it ends there.
 
 ## 5. Win, loss and scoring
 
-The game ends when: the outbreak is **contained** (no zombies and no infected), or **no one is left to save** (no
-free civilians and no infected), or the **mission clock** runs out, or you end the operation.
+The game ends when: the outbreak is **contained** (no zombies, no infected anywhere, none waiting in a zone or a bus,
+and no outbreak events still to come), or **no one is left to save and no one to fight** (no free civilians, no
+infected, no units), or the **mission clock** runs out, or you end the operation.
 
-* **Lives saved** = evacuated (healthy) + sheltered (in zones that held) + free civilians still in town if
-  contained.
+* **Lives saved** = evacuated (healthy, by foot or bus) + sheltered (in zones that held) + free civilians still in
+  town if contained. Infected stopped at checkpoints are not counted as saved.
 * **Score** = 10 per life saved + 2,000 if contained + 1 per $10 unspent − 100 per breach − 50 per unit lost.
-* **Stars**: each mission sets the share of the population saved for 1, 2 and 3 stars (3 stars also needs
-  containment). More breaches than the mission allows caps it at one star. One star or more is a win.
+* **Stars**: each mission sets the share of the population saved for 1, 2 and 3 stars, the breaches allowed (more
+  caps it at one star), which star also needs containment (`containStars`: 3, 2 or none) and, optionally, a breach
+  cap for 3 stars (`breaches3`). One star or more is a win. The brief and the debrief show the targets.
 
 ## 6. Missions
 
-A curated list (Phase 1 has 4), each: town and play area, population, budget, allowed assets, patient zero, clock,
-star targets, breaches allowed and a short brief.
+Ten curated missions, each: town and play area, population, budget, allowed tools, patient zero, clock, targets,
+breaches allowed, events and a short brief. Towns: five generated US towns, Mystic (twice, different crops), Kinsale
+and Lindau (twice).
 
-| Mission | Town | People | Budget | Clock | Stars (saved) | Breaches |
-|---|---|---|---|---|---|---|
-| 1. First Response | generated, 2 km (police and roadblocks only) | 1,500 | $3,000 | 25 min | 50 / 75 / 90% | 30 |
-| 2. River Crossing | Mystic, 3 km | 2,500 | $5,000 | 30 min | 45 / 70 / 85% | 50 |
-| 3. Harbor Lockdown | Kinsale, 2.6 km | 2,000 | $4,500 | 30 min | 45 / 70 / 85% | 40 |
-| 4. Island Town | Lindau, 2.8 km | 3,000 | $6,000 | 35 min | 40 / 65 / 85% | 30 |
+| Mission | Town | People | Budget | Clock | Tools | Events | Stars (saved, goal) | Breaches |
+|---|---|---|---|---|---|---|---|---|
+| 1. First Response | Cypress Junction (generated, 2 km) | 1,500 | $3,000 | 30 min | police, roadblocks, checkpoints | | 50 / 85 / 95%, ≤15 breaches | 15 |
+| 2. County Line | Cedar Point (generated, 14 exits) | 2,000 | $5,500 | 30 min | police, roadblocks, checkpoints, zones | | 50 / 75 / 80% + contained, ≤3 breaches | 10 |
+| 3. River Crossing | Mystic, 3 km | 2,500 | $6,000 | 30 min | all but fences | | 50 / 84 / 95% + contained | 70 |
+| 4. County Fair | Birch Landing (generated) | 2,500 | $6,000 | 30 min | all | bus of 45 (14 bitten) at 8:05 | 50 / 80 / 90%, ≤30 breaches | 150 |
+| 5. Harbor Lockdown | Kinsale, 2.6 km | 2,000 | $5,500 | 30 min | all | new cases at 8:09 | 50 / 70 / 80%, ≤30 breaches | 40 |
+| 6. Drawbridge | Mystic, 2.4 km round the bridge | 2,500 | $6,000 | 30 min | all | drawbridge up 8:06 to 8:16 | 50 / 84 / 90% + contained | 120 |
+| 7. Second Wave | Spruce Rapids (generated, 28 exits) | 3,000 | $6,500 | 35 min | all | $2,500 at 8:08, new cases at 8:10 | 50 / 75 / 80%, ≤25 breaches | 70 |
+| 8. Island Town | Lindau, 2.8 km | 3,000 | $6,000 | 35 min | all | free army squad at 8:08 | 50 / 78 / 84% + contained | 15 |
+| 9. Lake Festival | Lindau mainland, 2.4 km | 4,000 | $7,000 | 35 min | all | shuttle (40, 10 bitten) at 8:04, road east closed at 8:08 | 50 / 75 / 80%, ≤50 breaches | 80 |
+| 10. Last Stand | Oak Lake (generated) | 3,500 | $7,000 | 40 min | all | free army 8:05, bridge up for good 8:10, new cases 8:13, $3,000 at 8:15 | 50 / 75 / 80% + contained | 40 |
 
-Balance (measured with scripted plans on the desktop; `mission.win` and `mission.loss` in the tests keep two of them): doing nothing loses every mission (13-30% saved); sounding the
-alarm as soon as it's ready passes with one star (80-90% saved, but breaches over the limit); a ring of squads
-outside the 150 m line plus the alarm reaches two stars where it keeps breaches down. Three stars need containment.
-
-**Quick game**: any town (bundled, imported or generated with a seed), area size, population, budget, patient zero.
+**Quick game**: any town (bundled, imported or generated with a seed), area size, population, budget, patient zero;
+every tool, no events.
 
 Personal bests (score, stars) are kept per mission.
 
+### Balance
+
+Measured with a bot on the desktop (`Bot`, `Balance`; `./test.sh --balance [seeds]`), which plans and plays through
+the same commands as the screen, using only what a player can see:
+
+* **Nothing**: places nothing, does nothing.
+* **Basic**: two squads near the outbreak, the alarm as soon as it can be sounded.
+* **Good**: a sound plan left to play itself: a ring of squads just outside the 150 m line, roadblocks inside it,
+  checkpoints on the three exits nearest the outbreak, a squad waiting where the brief says trouble will come, the
+  alarm.
+* **Excellent**: a fuller plan (checkpoints on the exits the outbreak will reach, army squads, snipers, a supply point,
+  a safe zone if there's money) and active play: supply trucks for squads running low, squads sent after the zombies
+  (anywhere, once the town is empty) and to new outbreaks, reinforcements to the worst of it.
+
+The targets were set from 5 seeds per mission (200 games), then checked on 5 other seeds:
+
+| Bot | 0 stars | 1 star | 2 stars | 3 stars | On target, tuning seeds | On target, other seeds |
+|---|---|---|---|---|---|---|
+| Nothing | 50 | 0 | 0 | 0 | 50 of 50 | 50 of 50 |
+| Basic | 0 | 40 | 10 | 0 | 40 of 50 | 37 of 50 |
+| Good | 0 | 10 | 36 | 4 | 36 of 50 | 32 of 50 |
+| Excellent | 0 | 6 | 10 | 34 | 34 of 50 | 35 of 50 |
+
+(The star counts are from the tuning seeds.) Doing nothing loses every mission (10 to 45% saved). The alarm alone
+saves most people (80 to 98%) but lets the infected out, so breaches cap a basic plan at one star; checkpoints are
+what lift a good plan to two; three stars take containment or very few breaches, which takes active play. Weakest
+spots: Island Town (the island empties slowly, so basic and good plans score alike) and Second Wave, where a basic
+plan sometimes slips under the breach line.
+
 ## 7. Phone UI (portrait, one hand)
 
-* The map fills the screen. **Top bar** (thin): clock, budget, and the live counts (people, saved, zombies).
-* **Bottom sheet** (thumb zone): planning: asset buttons with costs and Start; live: speed buttons (pause, 1x, 2x,
-  4x), Alarm, Roadblock, and the selected squad's card. Everything a thumb needs is in the bottom third.
+* The map fills the screen. **Top bar** (thin): clock, budget, and the live counts (people, saved, zombies). Under
+  it, the next mission event as a chip from two minutes before.
+* **Bottom sheet** (thumb zone): planning: the tool grid (four across, the mission's tools only, labels shrunk to
+  fit) and Start; live: speed buttons (pause, 1x, 2x, 4x), Alarm, and either the live tools (three across, with
+  cost and delay) or the card of what's selected: a squad (members, ammunition meter, Resupply, Done), a checkpoint
+  (staff, line, screened, stopped, ammunition, Resupply), a safe zone (count, guards, bus, taken out, Done). A hint
+  pill above the sheet says what a live tool needs (a rooftop, an exit, two taps).
 * **Look**: flat and readable, no textures. Muted ground, white roads, light gray buildings, blue water. People are
-  dots: civilians cream, zombies red, police blue, army green, sheltered/evacuated as counts. Barriers orange.
-  Bold sans-serif text, high contrast, 48 dp touch targets, rounded cards.
+  dots: civilians dark, fleeing violet, queuing teal, zombies red, police blue, army green, snipers purple. Marks:
+  squads (numbered badges), sniper posts (crosshair, range ring when picked), checkpoints (a gate, gray and struck
+  through when overrun, with the line's length), fences (a line with posts and a strength bar), supply points (a
+  crate with its stock), zones (circle, count, fill bar), buses and trucks, reinforcement flags with countdowns, raised
+  bridges (red, with when they come down), closed exits (gray with a cross). Bold sans-serif text, high contrast,
+  48 dp touch targets, rounded cards.
 * Pan with one finger, pinch to zoom (double tap zooms in). The map is drawn from cached 512 px tiles at six
   power-of-two scales (0.25 to 8 px a meter), made a few a frame nearest the middle first; a coarser tile stands in
   until a finer one is ready.
-* Menus: Main (Play, Quick game, Settings, Help), Missions (list with stars and best scores), Quick game setup,
-  Settings (show FPS, vibration, reset progress), Help (how to play, What's new, credits and map attribution).
+* Menus: Main (Play, Quick game, Settings, Help), Missions (list with stars and best scores), the brief (facts, tools,
+  events, targets), Quick game setup, Settings (show FPS, vibration, reset progress), Help (how to play, What's new by
+  version, credits and map attribution). Every button drawn is handled (a test taps them all).
 
 ## 8. Time controls
 
@@ -152,17 +255,36 @@ Pause, 1x, 2x, 4x. The game pauses itself when the app goes to the background. P
 ## 9. Save and load
 
 * One save slot plus an autosave when the app is paused or the player leaves a game. Main menu shows Continue.
-* A save holds: format version, mission (or quick game settings), map id (FNV-1a hash of the .zcm, the map itself is
-  not copied) or generated town seed, the plan, the command log and pending commands, and the full simulation state
-  (agents as arrays, squads, barriers, zones, counters, random number generator, the zombies' scent field). Derived
-  data (the town grid, regions, exit and squad distance fields) is rebuilt on load, deterministically.
-* Format: a small binary stream with a magic, a version and a CRC, written to a temp file and renamed.
+* A save holds: format version (2), mission (or quick game settings, with events and goals), map id (FNV-1a hash of
+  the .zcm, the map itself is not copied) or generated town seed, the plan, the command log and pending commands, and
+  the full simulation state (agents as arrays with their rounds, squads, roadblocks, fences, raised bridges, zones,
+  checkpoints and their lines, supply points, vehicles and their paths, reinforcements on the way, counters, random
+  number generator, the zombies' scent, and the field jobs under way). Derived data (the town grid, regions, the exit,
+  zone and squad fields) is rebuilt on load, deterministically; a field whose job is under way is saved as it was
+  (the one in use), and the job is worked out again at once but takes effect at the step it would have.
+* Format: a small binary stream with a magic, a version and a CRC, written to a temp file and renamed. 2.0 saves are
+  refused with a message.
 
 ## 10. Performance targets
 
 * 5,000 agents at 60 fps on a mid phone at 1x; the simulation step at most 2 ms on desktop for 5,000 agents.
-* **No allocation per tick** in the simulation (structure of arrays; preallocated queues, buckets and fields; free
-  lists for spawned agents). Measured in tests with the JVM's per-thread allocation counter.
+* **No allocation per tick** in the simulation (structure of arrays; preallocated queues, buckets, fields, vehicle
+  paths and checkpoint lines; free lists for spawned agents). Measured in tests with the JVM's per-thread allocation
+  counter.
+* **No slow steps.** 2.0 rebuilt the people's way out in full whenever a zone filled or reopened (7.6 ms on a 3 km
+  town) and the zombies' scent regions in full whenever a roadblock fell (7 to 20 ms). In 2.1:
+  * The way out is two fields: steps to the nearest open exit (one field) and to the nearest open safe zone (each zone
+    has its own 600 m window; the town's zone field is the nearest open window, patched over one window when a zone
+    opens or closes, about 0.2 ms). People follow the smaller.
+  * Fields are worked out by **jobs**: one at a time, 24,000 cells a step, in the order asked (a squad's way goes
+    ahead of field jobs not yet begun, and stops a few steps past the last of its members). A job whose inputs change
+    (a fence falls, a bridge goes up, an exit closes, a squad is sent again) starts again. The old field is used until
+    the new one is done.
+  * Scent regions have fixed slots (up to 4 per 16 m cell) and links as bit masks, so a change rebuilds only the cells
+    it touched and their neighbors' links, and a rebuild from scratch on loading gives the same result.
+* Measured (desktop, `perf.5000` and `perf.hitch`): 5,000 people, 0.49 ms a step on average, worst 1.9 ms, 0 bytes
+  allocated in 1,600 steps; with zones filling, roadblocks falling, a fence broken, a bridge raised and a road closed,
+  0.43 ms on average, 99th percentile 1.3 ms, worst 2.9 ms, field work spread over 38 steps, 0 bytes allocated.
 * Spatial hash of 16 m buckets rebuilt each tick (head/next int arrays). Expensive queries are staggered: zombies
   look for targets every 4 ticks, people check for threats every 4 ticks, units every 2.
 * Rendering: the map comes from cached tiles (opaque 16-bit bitmaps on Android); people are batched dots, one
@@ -172,26 +294,30 @@ Pause, 1x, 2x, 4x. The game pauses itself when the app goes to the background. P
 
 * All randomness comes from one seeded generator inside the simulation; nothing reads the clock.
 * Agents are updated in index order; float math only uses + − × ÷ and sqrt (exact in IEEE), so a game runs the same
-  on any JVM or Android phone.
-* Player actions in the live phase are **commands** (move squad, place roadblock, alarm) stamped with their tick,
-  applied at the start of that tick and logged. Plan + seed + command log = the whole game: a replay runs it again.
+  on any JVM or Android phone. Field jobs run a fixed number of cells a step, so they finish on the same step
+  everywhere.
+* Player actions in the live phase are **commands** (move squad, place roadblock, fence or checkpoint, call in
+  police, army or snipers, resupply, alarm) stamped with their tick, applied at the start of that tick and logged
+  (tick, type, squad, two points). Plan + seed + command log = the whole game: a replay runs it again.
 * `Sim.hash()` over the whole state checks determinism in tests (same inputs, same hash; save, load, continue gives
-  the same hash as running straight through).
+  the same hash as running straight through, including a save taken while field jobs are under way).
 
 ## 12. Code layout
 
 * `src/core/com/instantaxtion/zcs2/v2/`: the game, plain Java with no Android code: `Sim` (simulation), `Town`
-  (grid), `ZcmMap` (map format), `TownGen`, `Missions`, `SaveIO`, `Game` (screens, input, loop), `Ui`, `Render`.
+  (grid), `ZcmMap` (map format), `TownGen`, `Missions`, `Scenario` (with events and goals), `Plan`, `SaveIO`, `Game`
+  (screens, input, loop), `Play` (the game screen), `MapView`, `Ui`, `Texts`.
 * `src/android/com/instantaxtion/zcs2/`: the Android shell (activity, Canvas view, platform).
-* `desktop/src/com/instantaxtion/zcs2/v2/`: desktop window, tests, benchmarks, the screenshot tool, `OsmImport`.
+* `desktop/src/com/instantaxtion/zcs2/v2/`: desktop window, tests, benchmarks, the screenshot tool, `OsmImport`, and
+  the balance bot (`Bot`, `Balance`).
 * The 1.x code is gone from the build and stays in git history.
 
 ## 13. Build plan
 
 | Phase | Content |
 |---|---|
-| **1 (2.0, this release)** | Towns (3 real, generated), flat renderer with pan and pinch, civilians (calm, flee, evacuate), contact infection with incubation, zombies (wander, chase, scent, noise), police and army squads that shoot and move, roadblocks, safe zones, planning with budget and patient zero, live phase with pause/1x/2x/4x and town alarm, debrief and score, 4 missions and quick game, save and resume, determinism, save/load, mission and 5,000-agent performance tests. |
-| 2 | Checkpoints at exits (stop the infected: the answer to breaches), snipers, quarantine fences, ammo and resupply, reinforcements arriving at exits. Balance pass with a bot over every mission and seed. More missions (8 to 10) with mission-specific events. |
+| 1 (2.0) | Towns (3 real, generated), flat renderer with pan and pinch, civilians (calm, flee, evacuate), contact infection with incubation, zombies (wander, chase, scent, noise), police and army squads that shoot and move, roadblocks, safe zones, planning with budget and patient zero, live phase with pause/1x/2x/4x and town alarm, debrief and score, 4 missions and quick game, save and resume, determinism, save/load, mission and 5,000-agent performance tests. |
+| **2 (2.1, this release)** | Checkpoints at exits (the answer to breaches), snipers, quarantine fences, ammunition with supply points and trucks, reinforcements arriving at exits, safe zones with guards, capacity and a bus, 10 missions with goals and events (bus, bridge, road closed, money, outbreak, help), mop-up after the town empties, a balance pass with a bot over every mission and seed, field rebuilds spread over steps. |
 | 3 | Air support and mortars with friendly fire, night and weather, sound (synth effects, sparse music), haptics. |
 | 4 | Replays (watch, scrub, share as a code), a challenge code for quick games, a daily outbreak. |
 | 5 | Map import on the phone (pick a .zcm), larger towns (up to 8 km) with a streamed grid, OpenGL renderer if Canvas is the limit. |

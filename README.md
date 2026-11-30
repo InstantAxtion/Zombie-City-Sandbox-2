@@ -1,27 +1,32 @@
 # Zombie City Sandbox 2
 
-An outbreak containment game for Android phones. Version 2.0 is a new game, written from scratch.
+An outbreak containment game for Android phones. Version 2.0 was a new game, written from scratch; 2.1 adds
+checkpoints, snipers, quarantine fences, ammunition, reinforcements, better safe zones and ten missions.
 
 You get a town (a real one from OpenStreetMap, or a made-up one), a budget and a few minutes' warning. Plan your
-defenses: police, soldiers, roadblocks and safe zones. Then start the outbreak, watch it spread in real time and
-react: move squads, block streets, sound the alarm. You're scored on lives saved, evacuated and sheltered, and on
+defenses: police, soldiers, snipers, roadblocks, fences, checkpoints at the exits, supply points and safe zones. Then
+start the outbreak, watch it spread in real time and react: move squads, block streets, call in reinforcements,
+resupply, sound the alarm. You're scored on lives saved, evacuated and sheltered, and on
 keeping the infection from getting out of town.
 
 The design, and the plan for later versions, is in [`docs/V2_DESIGN.md`](docs/V2_DESIGN.md). What changed in each
 version is in [`CHANGELOG.md`](CHANGELOG.md).
 
-## What's in it (2.0)
+## What's in it (2.1)
 
 * **Towns**: Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made from OpenStreetMap data
   (Map data © OpenStreetMap contributors, ODbL: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md)), and made-up towns from
   any seed.
-* **Planning**: a budget; police squads, army squads, roadblocks and safe zones; patient zero (reported, your pick,
-  or unknown); Start.
+* **Planning**: a budget; police squads, army squads, sniper teams on rooftops, roadblocks, quarantine fences,
+  checkpoints at the exits, supply points and safe zones; patient zero (reported, your pick, or unknown); Start.
 * **Live**: thousands of people living, fleeing and evacuating through the exits or into safe zones; infection by
   bite, with a hidden incubation; zombies that chase what they see and follow the scent of people; squads that hold,
-  shoot and move; roadblocks zombies have to break; the town alarm; pause, 1x, 2x and 4x.
+  shoot, run out of ammunition and move; checkpoints that stop the infected at the exits; fences only a crowd can
+  break; reinforcements and supply trucks that come in from the exits; safe zones with guards and a bus out; timed
+  mission events; the town alarm; pause, 1x, 2x and 4x.
 * **Debrief**: lives saved, evacuated, sheltered, infected, breaches, a score and up to three stars.
-* **Missions**: First Response, River Crossing, Harbor Lockdown, Island Town; and a quick game on any town.
+* **Missions**: First Response, County Line, River Crossing, County Fair, Harbor Lockdown, Drawbridge, Second Wave,
+  Island Town, Lake Festival, Last Stand; and a quick game on any town.
 * **Saving**: the game in progress is saved when the app is put away or you choose Save and quit; Continue picks it
   up exactly where it was.
 
@@ -40,15 +45,17 @@ Android shell is `src/android`; the desktop window, tests and tools are `desktop
 ./test.sh              # the test suite, on a desktop JVM (about a minute)
 ./test.sh mission      # only the tests whose names start with "mission"
 ./test.sh --shots      # the tests, then every screen played through with taps, as screenshots in build/shots
+./test.sh --balance 5  # the balance bot plays every mission on 5 seeds at 4 levels: the star table (about 90 s)
 ./build.sh             # the signed APK, into release/ZombieCitySandbox2.apk
 ./play.sh              # the game in a desktop window (mouse = finger, wheel = zoom, Esc = back)
 ```
 
 The tests cover determinism (same inputs, same game: hashes of the whole state), replay from the command log, save
 and load mid-game (saved, loaded and played on gives the same game as played straight through), damaged saves, every
-mission's setup, a mission won and lost, 5,000 people (the time a step takes, and that it allocates nothing), every
-button on every screen (each one does something), save and resume through the app, the planner's rules, and the
-OpenStreetMap converter.
+mission's setup and events, a mission won and lost, checkpoints, fences, ammunition and resupply, reinforcements,
+the safe zone bus, 5,000 people (the time a step takes, and that it allocates nothing), no slow steps when fields
+are rebuilt, a save taken mid-rebuild, every button on every screen (each one does something), save and resume
+through the app, the planner's rules, and the OpenStreetMap converter.
 
 `java -cp build/test com.instantaxtion.zcs2.v2.Shots dir 1080 2340 2.75` takes the screenshots at another size.
 Making a town from OpenStreetMap data: see [`docs/MAP_DATA.md`](docs/MAP_DATA.md).
@@ -61,7 +68,7 @@ builds the APK on every push (signed with the debug key).
 ## Building a release
 
 **The version** is kept in one place, `Texts.VERSION` in `src/core/com/instantaxtion/zcs2/v2/Texts.java`. `build.sh`
-reads it and writes `versionName` (2.0.0) and `versionCode` (major x 100 + minor x 10 + patch: 200) into the APK.
+reads it and writes `versionName` (2.1.0) and `versionCode` (major x 100 + minor x 10 + patch: 210) into the APK.
 For a new version: change `Texts.VERSION`, write its notes in `Texts.WHATS_NEW` and [`CHANGELOG.md`](CHANGELOG.md),
 and build.
 
@@ -104,7 +111,7 @@ src/core/com/instantaxtion/zcs2/v2/   the game (no Android code)
 src/android/com/instantaxtion/zcs2/   the Android shell (MainActivity, GameView, AndroidGfx, ...)
 desktop/src/com/instantaxtion/zcs2/v2/ tests, the desktop window, the screenshot tool, OsmImport
 assets/maps/                           the bundled towns (.zcm, from OpenStreetMap)
-docs/                                  the 2.0 design, map data and its license
+docs/                                  the design (2.1), map data and its license
 ```
 
 The 1.x game (a country-sized sandbox) is in the git history: 1.9 is commit 3eaa9ed.

@@ -1,16 +1,16 @@
 Zombie City Sandbox 2 is an outbreak containment game. An outbreak is about to start in a real town. You have a budget, a map and a few minutes. Save as many people as you can.
 
 PLAN YOUR DEFENSES
-Before the outbreak, the clock is stopped. Place police and army squads, roadblocks and safe zones on a budget. See where patient zero is, or pick it yourself in a quick game. Then start the outbreak.
+Before the outbreak, the clock is stopped. Place police and army squads, snipers on the rooftops, roadblocks, quarantine fences, checkpoints at the exits, supply points and safe zones on a budget. See where patient zero is, or pick it yourself in a quick game. Then start the outbreak.
 
 WATCH IT SPREAD, AND REACT
-Thousands of people live, flee and evacuate in real time. A bitten person turns a minute or so later, and until then keeps running: into crowds, into safe zones and out of town. Pause, or play at 1x, 2x or 4x. Send your squads where they're needed, block streets, and sound the alarm when the time is right.
+Thousands of people live, flee and evacuate in real time. A bitten person turns a minute or so later, and until then keeps running: into crowds, into safe zones and out of town. Pause, or play at 1x, 2x or 4x. Send your squads where they're needed, block streets, call in reinforcements, send supply trucks to squads running low on ammunition, and sound the alarm when the time is right. Checkpoints stop the infected from getting out of town, if their staff can hold the line.
 
 REAL TOWNS
 Play in Mystic (Connecticut, USA), Kinsale (Ireland) and Lindau (Germany), made from OpenStreetMap data, or in a made-up town from any seed.
 
 MISSIONS AND QUICK GAMES
-Four missions, each with its own town, budget and targets, and a quick game on any town with your own rules. Every game ends in a debrief: lives saved, evacuated and sheltered, breaches, a score and up to three stars.
+Ten missions, each with its own town, budget, goals and surprises (a bus of infected, a drawbridge going up, a road closing), and a quick game on any town with your own rules. Every game ends in a debrief: lives saved, evacuated and sheltered, breaches, a score and up to three stars.
 
 CLEAN AND FAST
 A flat, readable map you can drag and pinch, made for one hand in portrait. Smooth with thousands of people on screen on a mid-range phone. Your game is saved when you leave and picks up exactly where it was.
