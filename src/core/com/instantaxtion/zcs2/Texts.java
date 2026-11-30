@@ -59,12 +59,17 @@ final class Texts {
     };
 
     static final String[] NOTES = {
-            "1.8",
-            "- People react like people: some freeze at the first zombie, panic spreads to those nearby, the old are slower.",
-            "- Armed civilians hold off one or two zombies, then run when more come. Some stop to help the bitten.",
-            "- Zombies walk, limp, lope or drag. Idle ones mill about, turn to sounds and search where they lost you.",
-            "- The freshly turned twitch before they get up, then run fast for a while. Fed zombies slow down.",
-            "- Zombies beat on doors of buildings with people inside, and faces peek out of the windows.",
+            "1.8  Better to watch",
+            "- More detail close up: varied clothes, wounded lying in blood, soldiers kneeling, police in vests.",
+            "- Zombies look rotten, and each type looks different. Crawlers drag themselves along.",
+            "- Streets fill with litter and dropped bags as the outbreak spreads.",
+            "- Battles build up: police, then the National Guard, then the army.",
+            "- Troops dig in with sandbags, fall back under pressure and counter-attack.",
+            "- Big hordes surge at a line in waves.",
+            "- Buildings break up in stages: smashed windows, soot, then rubble. Barricades show planks.",
+            "- Abandoned cars with doors open, and people easier to see at night.",
+            "- People panic, freeze, help the bitten and fight back; the old are slower.",
+            "- Zombies shamble, mill, feed, bang on doors and search where they lost you.",
             "",
             "1.7  Biggest update yet",
             "- 12 scenarios with goals, a clock and 1 to 3 stars: Patient Zero, Last Ferry, Hold the Bridge and more.",

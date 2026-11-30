@@ -187,10 +187,36 @@ final class Commute {
     void save(DataOutputStream o) throws IOException {
         o.writeDouble(lastT);
         o.writeLong(moved);
+        // the weights as first worked out (from the buildings whose doors were known then: worked out again after a
+        // load, from more of them, they differed, and a loaded game drifted from the one saved)
+        // (national maps work theirs out from the districts, the same every time: not saved)
+        boolean keep = jobs != null && w.r.nation == null;
+        o.writeBoolean(keep);
+        if (keep) {
+            o.writeInt(jobs.length);
+            for (int s = 0; s < jobs.length; s++) {
+                o.writeFloat(jobs[s]);
+                o.writeFloat(busy[s]);
+                o.writeFloat(park[s]);
+            }
+        }
     }
 
     void load(DataInputStream in) throws IOException {
         lastT = in.readDouble();
         moved = in.readLong();
+        if (in.available() <= 0 || !in.readBoolean()) return; // (an older save: worked out afresh)
+        int n = in.readInt();
+        jobs = new float[n];
+        busy = new float[n];
+        park = new float[n];
+        for (int s = 0; s < n; s++) {
+            jobs[s] = in.readFloat();
+            busy[s] = in.readFloat();
+            park[s] = in.readFloat();
+        }
+        Sectors sec = w.sec;
+        jobsOf = new double[w.r.settlements.size()];
+        for (int s = 0; s < n && s < sec.n; s++) if (sec.settlement[s] >= 0) jobsOf[sec.settlement[s]] += jobs[s];
     }
 }

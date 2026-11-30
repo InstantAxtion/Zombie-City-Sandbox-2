@@ -23,7 +23,7 @@ public final class StreetBench {
         World w = Setup.newGame(c, 20480, RegionGen.COAST, 7, c.scenario("sandbox"), 2);
         System.out.printf("world in %.1f s%n", (System.currentTimeMillis() - t0) / 1000f);
         w.rules.v[Rules.WEATHER] = Weather.RAIN + 1;
-        w.rules.v[Rules.TIME] = 2; // 1 am
+        w.rules.v[Rules.TIME] = Integer.getInteger("zcs2.time", 2); // 2: 1 am (-Dzcs2.time= another of Rules.HOURS for a day shot)
         w.weather.state = Weather.RAIN;
         Region.Settlement cap = w.r.city();
         float ox = cap.cx * 16f, oy = cap.cy * 16f;
@@ -56,6 +56,19 @@ public final class StreetBench {
         for (int i = 0; i < 90; i++) {
             float x = ox + (rnd.nextFloat() - 0.5f) * 1400, y = oy + (rnd.nextFloat() - 0.5f) * 2000;
             Tools.placeVehicle(w, ids[i % ids.length], x, y);
+        }
+        if (Boolean.getBoolean("zcs2.ruin")) {
+            // -Dzcs2.ruin=true: a street further gone, for pictures: doors barricaded, a few buildings collapsed
+            java.util.HashSet<Integer> seen = new java.util.HashSet<Integer>();
+            int down = 0;
+            for (int k = 0; k < 4000 && seen.size() < 40; k++) {
+                float x = ox + (rnd.nextFloat() - 0.5f) * 700, y = oy + (rnd.nextFloat() - 0.5f) * 1000;
+                int b = w.r.building((int) (x / Tile.SIZE), (int) (y / Tile.SIZE));
+                if (b < 0 || !seen.add(b)) continue;
+                if (down < 4 && seen.size() % 6 == 0) { w.r.destroyBuilding(b); down++; continue; }
+                float dx = w.r.doorX(b), dy = w.r.doorY(b);
+                if (dx >= 0 && seen.size() % 2 == 0) Tools.build(w, Tools.B_BARRICADE, dx, dy);
+            }
         }
         for (int i = 0; i < 14; i++) w.fires.igniteNear(ox + (rnd.nextFloat() - 0.5f) * 900, oy + (rnd.nextFloat() - 0.5f) * 1400, 1);
         for (int k = 0; k < 150; k++) { w.weather.state = Weather.RAIN; w.step(); }
