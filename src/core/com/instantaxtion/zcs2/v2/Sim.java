@@ -31,8 +31,12 @@ public final class Sim {
     public static final byte S_CALM = 0, S_WARY = 1, S_PANIC = 2, S_SHELTER = 3, S_GUIDED = 4;
     public static final byte R_TROOPER = 0, R_POLICE = 1, R_MILITIA = 2;
     public static final byte F_MEDIC = 1, F_WAS_OFFICER = 2, F_ATTACK = 4, F_WINDED = 8;
-    /** Guides (what a calm person follows): lanes from 1, rally points from 100, loudspeakers from 200, gates 300. */
-    public static final int G_LANE = 1, G_RALLY = 100, G_SPEAKER = 200, G_GATE = 300;
+    /**
+     * Guides (what a calm person follows): lanes from 1, rally points from 2^20, loudspeakers from 2 x 2^20, gates
+     * 3 x 2^20 (room for any number of each: 3.0.1 and before had them 100 apart, with at most 8 lanes and 6 rally
+     * points).
+     */
+    public static final int G_LANE = 1, G_RALLY = 1 << 20, G_SPEAKER = 2 << 20, G_GATE = 3 << 20;
 
     final Town town;
     public final Scenario sc;
@@ -52,7 +56,9 @@ public final class Sim {
     public final int cap;
     public int n;
     public final float[] x, y, ox, oy, dmg, ax, ay;
-    public final byte[] kind, st, hv, fl;
+    public final byte[] kind, st, fl;
+    /** The haven a sheltered person is in (its index + 1), or 0: a short, as havens are as many as money buys. */
+    public final short[] hv;
     public final int[] tm, cd, gd, grp, tg;
     private final int[] free;
     private int freeN;
@@ -107,16 +113,21 @@ public final class Sim {
     final boolean[] spWorks;
 
     // ---- officer groups: stance (0 guard, 1 pursue), kind (0 precinct, 1 drop, 2 sortie, 3 muster, 4 armory)
-    public static final int GROUPS = 96;
-    public final int[] gStance = new int[GROUPS], gKind = new int[GROUPS], gKills = new int[GROUPS], gAlive = new int[GROUPS];
-    public final float[] gX = new float[GROUPS], gY = new float[GROUPS];
+    /**
+     * Room for every group the battle can make: one a precinct, one an ability charge (drops, musters, sorties), one
+     * an armory; sized at Ready (96 at least, as 3.0.1 had).
+     */
+    public final int GROUPS;
+    public final int[] gStance, gKind, gKills, gAlive;
+    public final float[] gX, gY;
     public int groupN;
 
     // ---- abilities
     public final int[] charges = new int[Rules.ABILITIES], abUsed = new int[Rules.ABILITIES], abKills = new int[Rules.ABILITIES];
     public int musterReady;
     /** Scheduled arrivals: ability, when, where, an argument, and what's left (drops land a few at a time). */
-    public static final int EVTS = 64;
+    /** Room for every charge the loadout can buy at once (10 abilities at level 5, Pinpoint 4 a level: 65). */
+    public static final int EVTS = 96;
     public final int[] evA = new int[EVTS], evAt = new int[EVTS], evArg = new int[EVTS], evLeft = new int[EVTS];
     public final float[] evX0 = new float[EVTS], evY0 = new float[EVTS], evX1 = new float[EVTS], evY1 = new float[EVTS];
     public int evN;
@@ -159,7 +170,8 @@ public final class Sim {
 
     // ---- fields
     final Field scent, diver, gate, hunt;
-    final Field[] laneF, rallyF, speakF;
+    /** Guides' fields, each kept only round where it is followed (so any number of lanes and rally points fit). */
+    final Field.Crop[] laneF, rallyF, speakF;
     final int[] seedCell, seedLvl, frontier, frontier2;
     int seedN;
     /** The field jobs waiting, in order (the first is running). */
@@ -190,6 +202,14 @@ public final class Sim {
     // ------------------------------------------------------------------ setting up
 
     public Sim(Town town, Scenario sc, Plan plan, int[] pop) {
+        this(town, sc, plan, pop, STATE_VERSION);
+    }
+
+    /**
+     * A battle at Ready. {@code version}: the save format it is set up for: for a 3.0.1 save (version 1), 3.0.1's
+     * limits on working precincts (16) and loudspeakers (8) and its 96 officer groups, so it reads back as it was.
+     */
+    private Sim(Town town, Scenario sc, Plan plan, int[] pop, int version) {
         this.town = town;
         this.sc = sc;
         this.plan = plan;
@@ -223,10 +243,31 @@ public final class Sim {
             bridgeHp[b] = Rules.BRIDGE_HP * bmul;
         }
         for (int c = 0; c < W * H; c++) passAt(c);
-        // agents
+        // precincts and loudspeakers: as many as work (no limit since 3.0.2)
+        int pc = 0, spk = 0, armories = 0;
+        for (int b = 0; b < town.bN; b++) {
+            if (town.bClass[b] == Rules.CL_ARMORY) armories++;
+            if (!lay.classWorks(b)) continue;
+            int c = lay.effClass(b);
+            if (c == Rules.CL_PRECINCT) pc++;
+            if (c == Rules.CL_SPEAKER) spk++;
+        }
+        boolean legacy = version < 2;
+        PC = legacy ? Math.min(pc, 16) : pc;
+        SPK = legacy ? Math.min(spk, 8) : spk;
+        int chargeN = 0;
+        for (int a = 0; a < Rules.ABILITIES; a++) chargeN += plan.abilities[a] * Rules.AB_PER_LEVEL[a];
+        GROUPS = legacy ? 96 : Math.max(96, PC + chargeN + armories + 8);
+        gStance = new int[GROUPS];
+        gKind = new int[GROUPS];
+        gKills = new int[GROUPS];
+        gAlive = new int[GROUPS];
+        gX = new float[GROUPS];
+        gY = new float[GROUPS];
+        // agents: the people, the outbreak, room for officers (every precinct's full strength) and troopers, waves
         int obMax = MAX_OUTBREAK * 3;
         int waves = sc.edgeWaves ? 3000 : 0;
-        cap = startPop + obMax + 3000 + waves;
+        cap = startPop + obMax + 3000 + waves + (legacy ? 0 : PC * Rules.PRECINCT_CAP);
         x = new float[cap];
         y = new float[cap];
         ox = new float[cap];
@@ -236,7 +277,7 @@ public final class Sim {
         ay = new float[cap];
         kind = new byte[cap];
         st = new byte[cap];
-        hv = new byte[cap];
+        hv = new short[cap];
         fl = new byte[cap];
         tm = new int[cap];
         cd = new int[cap];
@@ -300,20 +341,10 @@ public final class Sim {
         SRC_HZ = U + Rules.ABILITIES;
         SRC_GROUP = SRC_HZ + HZ;
         SRC_FUEL = SRC_GROUP + GROUPS;
-        // precincts and loudspeakers
-        int pc = 0, spk = 0;
-        for (int b = 0; b < town.bN; b++) {
-            if (!lay.classWorks(b)) continue;
-            int c = lay.effClass(b);
-            if (c == Rules.CL_PRECINCT) pc++;
-            if (c == Rules.CL_SPEAKER) spk++;
-        }
-        PC = Math.min(pc, 16);
         pcB = new int[PC];
         pcGroup = new int[PC];
         pcT = new int[PC];
         pcAlive = new int[PC];
-        SPK = Math.min(spk, 8);
         spB = new int[SPK];
         spWorks = new boolean[SPK];
         pc = spk = 0;
@@ -332,9 +363,9 @@ public final class Sim {
         diver = new Field(W, H, P_DIV);
         gate = new Field(W, H, P_HUM);
         hunt = new Field(W, H, P_HUM);
-        laneF = new Field[plan.lanes.size()];
-        rallyF = new Field[plan.rallies.size()];
-        speakF = new Field[SPK];
+        laneF = new Field.Crop[plan.lanes.size()];
+        rallyF = new Field.Crop[plan.rallies.size()];
+        speakF = new Field.Crop[SPK];
         setup(pop);
     }
 
@@ -393,7 +424,7 @@ public final class Sim {
                 tg[i] = -1;
                 if (inside) {
                     st[i] = S_SHELTER;
-                    hv[i] = (byte) (h + 1);
+                    hv[i] = (short) (h + 1);
                 }
             }
         }
@@ -402,17 +433,18 @@ public final class Sim {
             pcGroup[p] = newGroup(0, town.bCx[pcB[p]], town.bCy[pcB[p]]);
         }
         // static fields: lanes, rally points, loudspeakers (with the walls as built)
+        char[] scratch = Field.scratch(W, H);
         for (int k = 0; k < laneF.length; k++) {
             float[] l = plan.lanes.get(k);
-            laneF[k] = new Field(W, H, P_HUM);
             seedCircle(l[2], l[3], 10);
-            laneF[k].buildNow(pass, seedCell, seedLvl, seedN, frontier, frontier2);
+            int reach = (int) ((Layout.len(l) + l[4]) * 2 / Town.CELL) + 60;
+            laneF[k] = Field.crop(W, H, P_HUM, pass, seedCell, seedLvl, seedN, frontier, frontier2, scratch, reach);
         }
         for (int k = 0; k < rallyF.length; k++) {
             float[] r = plan.rallies.get(k);
-            rallyF[k] = new Field(W, H, P_HUM);
             seedCircle(r[0], r[1], Math.max(8, r[2] / 3));
-            rallyF[k].buildNow(pass, seedCell, seedLvl, seedN, frontier, frontier2);
+            int reach = (int) (r[2] * 2 / Town.CELL) + 60;
+            rallyF[k] = Field.crop(W, H, P_HUM, pass, seedCell, seedLvl, seedN, frontier, frontier2, scratch, reach);
         }
         for (int k = 0; k < SPK; k++) {
             int b = spB[k];
@@ -421,14 +453,14 @@ public final class Sim {
                 float dx = town.bCx[b] - town.bCx[spB[j]], dy = town.bCy[b] - town.bCy[spB[j]];
                 if (spWorks[j] && dx * dx + dy * dy < 4 * Rules.SPEAKER_RADIUS * Rules.SPEAKER_RADIUS) spWorks[k] = false;
             }
-            speakF[k] = new Field(W, H, P_HUM);
             seedN = 0;
             if (town.bDoor[b] >= 0) {
                 seedCell[0] = town.bDoor[b];
                 seedLvl[0] = 0;
                 seedN = 1;
             }
-            speakF[k].buildNow(pass, seedCell, seedLvl, seedN, frontier, frontier2);
+            int reach = (int) (Rules.SPEAKER_RADIUS * 2 / Town.CELL) + 60;
+            speakF[k] = Field.crop(W, H, P_HUM, pass, seedCell, seedLvl, seedN, frontier, frontier2, scratch, reach);
         }
         // the outbreak
         outbreak();
@@ -1321,6 +1353,27 @@ public final class Sim {
 
     static final int[] DX = {1, -1, 0, 0, 1, 1, -1, -1}, DY = {0, 0, 1, -1, 1, -1, 1, -1};
 
+    /** {@link #down} for a person on a guide's cropped field. */
+    private int downCrop(Field.Crop f, int c) {
+        int cx = c % W, cy = c / W;
+        int best = -1;
+        int bv = f.at(cx, cy);
+        for (int d = 0; d < 8; d++) {
+            int dx = DX[d], dy = DY[d];
+            int nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            int nc = ny * W + nx;
+            if ((pass[nc] & P_HUM) == 0) continue;
+            if (dx != 0 && dy != 0 && ((pass[cy * W + nx] & P_HUM) == 0 || (pass[ny * W + cx] & P_HUM) == 0)) continue;
+            int v = f.at(nx, ny);
+            if (v < bv) {
+                bv = v;
+                best = nc;
+            }
+        }
+        return best;
+    }
+
     // ------------------------------------------------------------------ moving
 
     /** Moves agent i by (dx, dy) normalized times speed, sliding along what it may not enter. */
@@ -1526,7 +1579,7 @@ public final class Sim {
             if (town.bClass[b] != Rules.CL_ARMORY || bDown[b]) continue;
             int f = lay.bFull[b];
             boolean inH = false;
-            for (int d = 0; f >= 0 && d < 16; d++) {
+            for (int d = 0; f >= 0 && d <= lay.hN; d++) {
                 if (f == h) inH = true;
                 f = lay.hParent[f];
             }
@@ -1540,7 +1593,7 @@ public final class Sim {
             int c = cellOf(x[i], y[i]);
             int still = shelterOf(c);
             if (still >= 0) {
-                hv[i] = (byte) (still + 1);
+                hv[i] = (short) (still + 1);
                 continue;
             }
             if (grpId >= 0 && rng.nextFloat() < Rules.ARMORY_SHARE) {
@@ -1672,9 +1725,9 @@ public final class Sim {
         if (gid >= G_SPEAKER) {
             int k = gid - G_SPEAKER;
             if (k >= SPK || !spWorks[k]) return false;
-            char[] f = gate.d[c] != Field.INF ? gate.d : speakF[k].d;
-            int nc = down(f, c, P_HUM, false);
-            if (nc < 0) return f == gate.d;
+            boolean byGate = gate.d[c] != Field.INF;
+            int nc = byGate ? down(gate.d, c, P_HUM, false) : downCrop(speakF[k], c);
+            if (nc < 0) return byGate;
             toward(i, nc, Rules.GUIDE_SPEED, P_HUM);
             return true;
         }
@@ -1700,7 +1753,7 @@ public final class Sim {
                 gd[i] = G_GATE;
                 return true;
             }
-            int nc = down(rallyF[k].d, c, P_HUM, false);
+            int nc = downCrop(rallyF[k], c);
             if (nc < 0) return false;
             toward(i, nc, Rules.GUIDE_SPEED * 0.8f, P_HUM);
             return true;
@@ -1721,7 +1774,7 @@ public final class Sim {
             }
             return false;
         }
-        int nc = down(laneF[k].d, c, P_HUM, false);
+        int nc = downCrop(laneF[k], c);
         if (nc < 0) return false;
         toward(i, nc, Rules.GUIDE_SPEED, P_HUM);
         return true;
@@ -1746,7 +1799,7 @@ public final class Sim {
         int h = shelterOf(c);
         if (h < 0) return;
         st[i] = S_SHELTER;
-        hv[i] = (byte) (h + 1);
+        hv[i] = (short) (h + 1);
         gd[i] = 0;
         ax[i] = rng.signed();
         ay[i] = rng.signed();
@@ -2651,7 +2704,7 @@ public final class Sim {
                             if (i >= 0) {
                                 kind[i] = K_CIV;
                                 st[i] = S_SHELTER;
-                                hv[i] = (byte) (h + 1);
+                                hv[i] = (short) (h + 1);
                                 place(i, c);
                                 grp[i] = 0;
                                 continue;
@@ -3054,7 +3107,8 @@ public final class Sim {
 
     // ------------------------------------------------------------------ saving
 
-    static final int STATE_VERSION = 1;
+    /** 2 since 3.0.2 (no count limits: a short for the haven, guides farther apart); 1 (3.0.x) still reads. */
+    static final int STATE_VERSION = 2;
 
     public void write(DataOutputStream o) throws IOException {
         o.writeInt(STATE_VERSION);
@@ -3074,7 +3128,7 @@ public final class Sim {
             o.writeFloat(ay[i]);
             o.writeByte(kind[i]);
             o.writeByte(st[i]);
-            o.writeByte(hv[i]);
+            o.writeShort(hv[i]);
             o.writeByte(fl[i]);
             o.writeInt(tm[i]);
             o.writeInt(cd[i]);
@@ -3282,13 +3336,14 @@ public final class Sim {
 
     /** A battle read back: set up from its town, scenario and plan as at Ready, then its state laid over. */
     public static Sim read(Town town, Scenario sc, Plan plan, DataInputStream in) throws IOException {
-        if (in.readInt() != STATE_VERSION) throw new IOException("This save is from another version of the game.");
-        Sim s = new Sim(town, sc, plan, Layout.spread(town, sc.people));
-        s.load(in);
+        int v = in.readInt();
+        if (v < 1 || v > STATE_VERSION) throw new IOException("This save is from another version of the game.");
+        Sim s = new Sim(town, sc, plan, Layout.spread(town, sc.people), v);
+        s.load(in, v);
         return s;
     }
 
-    private void load(DataInputStream in) throws IOException {
+    private void load(DataInputStream in, int version) throws IOException {
         tick = in.readInt();
         rng.state = in.readLong();
         outcome = in.readInt();
@@ -3307,7 +3362,7 @@ public final class Sim {
             ay[i] = in.readFloat();
             kind[i] = in.readByte();
             st[i] = in.readByte();
-            hv[i] = in.readByte();
+            hv[i] = version < 2 ? (short) (in.readByte() & 0xFF) : in.readShort();
             fl[i] = in.readByte();
             tm[i] = in.readInt();
             cd[i] = in.readInt();
@@ -3497,5 +3552,13 @@ public final class Sim {
         count();
         long want = in.readLong();
         if (want != hash()) throw new IOException("The save doesn't match this version of the game.");
+        if (version < 2)
+            // 3.0.x numbered the guides 100 apart
+            for (int i = 0; i < n; i++) {
+                int g0 = gd[i];
+                if (g0 >= 300) gd[i] = G_GATE + (g0 - 300);
+                else if (g0 >= 200) gd[i] = G_SPEAKER + (g0 - 200);
+                else if (g0 >= 100) gd[i] = G_RALLY + (g0 - 100);
+            }
     }
 }

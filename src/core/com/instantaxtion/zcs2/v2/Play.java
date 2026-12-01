@@ -259,8 +259,12 @@ final class Play {
         g.text(s, ui.w - 10 * d, y, 9 * d, Gfx.ALIGN_RIGHT, false);
     }
 
-    /** People where they live, faintly, while planning (so the player sees where the crowds are). */
-    private float[] previewPts;
+    /**
+     * People where they live while planning (so the player sees where the crowds are): drawn as in battle, white in a
+     * dark outline, and green with a dark green outline once a haven holds their home.
+     */
+    private float[] previewPts, screenPts2 = new float[64];
+    private int[] previewB;
     private int previewN = -1;
 
     private void drawPeoplePreview(Gfx g, float d) {
@@ -268,11 +272,13 @@ final class Play {
             int total = 0;
             for (int b = 0; b < town.bN; b++) total += Math.min(pop[b], 6);
             previewPts = new float[total * 2];
+            previewB = new int[total];
             int k = 0;
             for (int b = 0; b < town.bN; b++) {
                 int c = town.bDoor[b];
                 if (c < 0) continue;
                 for (int j = 0; j < Math.min(pop[b], 6); j++) {
+                    previewB[k / 2] = b;
                     previewPts[k++] = (c % town.W + 0.5f) * Town.CELL + ((j * 37) % 7 - 3) * 1.2f;
                     previewPts[k++] = (c / town.W + 0.5f) * Town.CELL + ((j * 53) % 7 - 3) * 1.2f;
                 }
@@ -280,67 +286,157 @@ final class Play {
             previewN = k / 2;
         }
         if (screenPts.length < previewN * 2) screenPts = new float[previewN * 2 + 16];
-        int m = 0;
+        if (screenPts2.length < previewN * 2) screenPts2 = new float[previewN * 2 + 16];
+        int m = 0, m2 = 0;
+        float e = 8 * d;
         for (int k = 0; k < previewN; k++) {
             float x = view.sx(previewPts[k * 2]), y = view.sy(previewPts[k * 2 + 1]);
-            if (x < -4 || y < -4 || x > view.vw + 4 || y > view.vh + 4) continue;
-            screenPts[m++] = x;
-            screenPts[m++] = y;
+            if (x < -e || y < -e || x > view.vw + e || y > view.vh + e) continue;
+            if (lay.bSupply[previewB[k]] >= 0) {
+                screenPts2[m2++] = x;
+                screenPts2[m2++] = y;
+            } else {
+                screenPts[m++] = x;
+                screenPts[m++] = y;
+            }
         }
-        float dot = Math.max(1.8f * d, Math.min(2.2f * view.zoom, 8 * d));
-        g.color(0x993A4352);
-        g.dots(screenPts, m / 2, dot + 1 * d);
-        g.color(0xCCF7F5EE);
+        float dot = view.dotSize(d);
+        int[] c = view.pal;
+        g.color(c[MapView.P_CIV_RIM]);
+        g.dots(screenPts, m / 2, dot + 2.6f * d);
+        g.color(c[MapView.P_CIV]);
         g.dots(screenPts, m / 2, dot);
+        g.color(c[MapView.P_SHELTER_RIM]);
+        g.dots(screenPts2, m2 / 2, dot + 2.6f * d);
+        g.color(c[MapView.P_SHELTER]);
+        g.dots(screenPts2, m2 / 2, dot);
     }
 
     private float[] screenPts = new float[64];
     private final float[] quad = new float[8];
 
+    /**
+     * Each barricade plot's piece of its haven's outline (or its barrier's line), meters: x0, y0, x1, y1. The walls
+     * are drawn along the outline the player drew, not as plot squares; worked out again only when the layout is a
+     * new one (the plan changed), so drawing allocates nothing.
+     */
+    private float[] wSeg = new float[0];
+    private Layout artLay;
+
+    private void wallArt(Layout l) {
+        if (artLay == l) return;
+        artLay = l;
+        if (wSeg.length < l.wN * 4) wSeg = new float[l.wN * 4 + 64];
+        float P = Rules.PLOT;
+        for (int w = 0; w < l.wN; w++) {
+            float ax, ay, bx, by;
+            int k = l.wSide[w];
+            if (l.wHaven[w] >= 0) {
+                int[] p = l.plan.havens.get(l.wHaven[w]);
+                int n = p.length / 2, k2 = (k + 1) % n;
+                ax = (p[k * 2] + 0.5f) * P;
+                ay = (p[k * 2 + 1] + 0.5f) * P;
+                bx = (p[k2 * 2] + 0.5f) * P;
+                by = (p[k2 * 2 + 1] + 0.5f) * P;
+            } else {
+                int[] b = l.plan.barriers.get(k);
+                ax = (Math.max(0, Math.min(l.PW - 1, b[0])) + 0.5f) * P;
+                ay = (Math.max(0, Math.min(l.PH - 1, b[1])) + 0.5f) * P;
+                bx = (Math.max(0, Math.min(l.PW - 1, b[2])) + 0.5f) * P;
+                by = (Math.max(0, Math.min(l.PH - 1, b[3])) + 0.5f) * P;
+            }
+            int q = l.wPlot[w];
+            float px = (q % l.PW + 0.5f) * P, py = (q / l.PW + 0.5f) * P;
+            float dx = bx - ax, dy = by - ay, len = (float) Math.sqrt(dx * dx + dy * dy);
+            if (len < 0.5f) {
+                wSeg[w * 4] = wSeg[w * 4 + 2] = px;
+                wSeg[w * 4 + 1] = wSeg[w * 4 + 3] = py;
+                continue;
+            }
+            float ux = dx / len, uy = dy / len;
+            float t = (px - ax) * ux + (py - ay) * uy, half = P / 2 * (Math.abs(ux) + Math.abs(uy));
+            float t0 = t - half, t1 = t + half;
+            // the end plots reach the corners, so the line runs on round them
+            if (t0 < P * 0.75f) t0 = 0;
+            if (t1 > len - P * 0.75f) t1 = len;
+            t0 = Math.max(0, Math.min(len, t0));
+            t1 = Math.max(0, Math.min(len, t1));
+            wSeg[w * 4] = ax + ux * t0;
+            wSeg[w * 4 + 1] = ay + uy * t0;
+            wSeg[w * 4 + 2] = ax + ux * t1;
+            wSeg[w * 4 + 3] = ay + uy * t1;
+        }
+    }
+
+    /** Walls by level, 1 to 5: darker and thicker as they get stronger. */
+    static final int[] WALL_COLOR = {0xFF4A9B6C, 0xFF2F7D52, 0xFF21633F, 0xFF174D30, 0xFF0F3822};
+    static final int BARRIER_COLOR = 0xFF56606E, GATE_COLOR = 0xFF0E9F8F, HAVEN_TINT = 0xFF2FA36B, DAMAGED = 0xFFE09A1E,
+            CRITICAL = 0xFFE5483B;
+
     /** Havens, barricades, gates, lanes, rally points, fallen bridges: under the people. */
     private void drawWorld(Gfx g, float d) {
         Layout l = sim != null ? sim.lay : lay;
-        // havens: a tint over the outline
+        wallArt(l);
+        float vw = view.vw, vh = view.vh;
+        // havens: a light, even tint inside the outline (stronger for one inside another, red once breached)
         for (int h = 0; h < l.hN; h++) {
-            int[] p = plan.havens.get(h);
-            int n = p.length / 2;
-            if (screenPts.length < n * 2) screenPts = new float[n * 2 + 16];
-            for (int k = 0; k < n; k++) {
-                screenPts[k * 2] = view.sx((p[k * 2] + 0.5f) * Rules.PLOT);
-                screenPts[k * 2 + 1] = view.sy((p[k * 2 + 1] + 0.5f) * Rules.PLOT);
-            }
+            int n = havenScreen(l, h);
             boolean br = sim != null && sim.breached[h];
-            g.color(br ? 0x26E5483B : h == selHaven ? 0x402FA36B : 0x262FA36B);
+            float a = h == selHaven ? 0.22f : 0.10f + 0.05f * Math.min(3, l.hDepth[h]);
+            g.color(Ui.alpha(br ? CRITICAL : HAVEN_TINT, br ? 0.14f : a));
             g.fillPoly(screenPts, n);
         }
-        // barricades: plots colored by their strength, gates as open gaps
-        float ps = Rules.PLOT * view.zoom;
-        for (int w = 0; w < l.wN; w++) {
-            int q = l.wPlot[w];
-            float wx = (q % l.PW) * Rules.PLOT, wy = (q / l.PW) * Rules.PLOT;
-            float x = view.sx(wx), y = view.sy(wy);
-            if (x < -ps || y < -ps || x > view.vw || y > view.vh) continue;
-            float hp = sim != null ? sim.wallHp[w] / Math.max(1, sim.wallMax[w]) : 1;
-            if (sim != null && sim.wallHp[w] <= 0) {
-                g.color(0xCCE5483B);
-                g.strokeRect(x + ps * 0.2f, y + ps * 0.2f, ps * 0.6f, ps * 0.6f, Math.max(1, d));
-                continue;
+        // walls: a crisp line along the outline, its thickness and shade by level, on a light halo
+        float z = view.zoom;
+        float base = Math.max(2.4f * d, Math.min(5.5f * d, Rules.PLOT * z * 0.42f));
+        float m = 40 * d;
+        for (int pass = 0; pass < 2; pass++)
+            for (int w = 0; w < l.wN; w++) {
+                float x0 = view.sx(wSeg[w * 4]), y0 = view.sy(wSeg[w * 4 + 1]), x1 = view.sx(wSeg[w * 4 + 2]), y1 = view.sy(wSeg[w * 4 + 3]);
+                if (Math.max(x0, x1) < -m || Math.max(y0, y1) < -m || Math.min(x0, x1) > vw + m || Math.min(y0, y1) > vh + m) continue;
+                boolean down = sim != null && sim.wallHp[w] <= 0;
+                if (l.wGate[w] || down) {
+                    if (pass == 1) {
+                        if (down) drawBreach(g, d, x0, y0, x1, y1, base);
+                        else drawGate(g, d, x0, y0, x1, y1, base, w == selWall);
+                    }
+                    continue;
+                }
+                int lv = l.wLevel[w];
+                float lw = base * (0.8f + 0.2f * lv);
+                if (l.wUnder[w]) lw *= 0.55f;
+                if (pass == 0) {
+                    g.color(w == selWall ? 0xFFFFE08A : l.wUnder[w] ? 0x66FFFFFF : 0xD9FFFFFF);
+                    g.line(x0, y0, x1, y1, lw + (w == selWall ? 5f : 2.4f) * d);
+                    continue;
+                }
+                float hp = sim != null ? sim.wallHp[w] / Math.max(1, sim.wallMax[w]) : 1;
+                int c = l.wHaven[w] < 0 ? BARRIER_COLOR : WALL_COLOR[Math.max(0, Math.min(4, lv - 1))];
+                if (hp <= 0.33f) c = CRITICAL;
+                else if (hp <= 0.66f) c = DAMAGED;
+                if (l.wUnder[w]) c = Ui.alpha(c, 0.5f);
+                g.color(c);
+                g.line(x0, y0, x1, y1, lw);
+                float len = (float) Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+                if (hp <= 0.66f && len > 3 * d) drawCracks(g, d, x0, y0, x1, y1, lw, hp);
+                else if (len > 9 * d && (l.wPlot[w] * 7 + w) % 3 == 0 && !l.wUnder[w]) {
+                    // posts along the wall, when it's close enough to see them
+                    g.color(0x59FFFFFF);
+                    g.fillCircle((x0 + x1) / 2, (y0 + y1) / 2, lw * 0.28f);
+                }
             }
-            int lv = l.wLevel[w];
-            if (l.wGate[w]) {
-                g.color(0xFF0E9F8F);
-                g.fillRect(x, y, ps * 0.28f, ps);
-                g.fillRect(x + ps * 0.72f, y, ps * 0.28f, ps);
-                continue;
-            }
-            int base = l.wHaven[w] < 0 ? 0xFF5B6472 : lv >= 3 ? 0xFF1F5135 : lv == 2 ? 0xFF2A6B45 : 0xFF3D8B5C;
-            int c = hp > 0.66f ? base : hp > 0.33f ? 0xFFE0A030 : 0xFFE5483B;
-            if (l.wUnder[w]) c = Ui.alpha(c, 0.45f);
-            g.color(c);
-            g.fillRect(x, y, ps + 0.5f, ps + 0.5f);
-            if (w == selWall) {
-                g.color(0xFFFFFFFF);
-                g.strokeRect(x, y, ps, ps, Math.max(1, 1.5f * d));
+        // the selected haven: its outline lit, a handle on each corner
+        if (selHaven >= 0 && selHaven < l.hN) {
+            int n = havenScreen(l, selHaven);
+            screenPts[n * 2] = screenPts[0];
+            screenPts[n * 2 + 1] = screenPts[1];
+            g.color(0xCCFFE08A);
+            g.polyline(screenPts, n + 1, Math.max(1.5f, 1.6f * d));
+            for (int k = 0; k < n; k++) {
+                g.color(0xFF1C2330);
+                g.fillCircle(screenPts[k * 2], screenPts[k * 2 + 1], 5.5f * d);
+                g.color(0xFFFFE08A);
+                g.fillCircle(screenPts[k * 2], screenPts[k * 2 + 1], 4f * d);
             }
         }
         // fallen bridges: water now
@@ -360,6 +456,109 @@ final class Play {
             g.color(0xCC0891B2);
             g.strokeCircle(x, y, r[2] * view.zoom, Math.max(1, 1.4f * d));
             g.strokeCircle(x, y, r[2] / 3 * view.zoom, Math.max(1, 1.2f * d));
+        }
+    }
+
+    /** A haven's outline on screen, into screenPts (room for one more point); its corner count. */
+    private int havenScreen(Layout l, int h) {
+        int[] p = l.plan.havens.get(h);
+        int n = p.length / 2;
+        if (screenPts.length < n * 2 + 2) screenPts = new float[n * 2 + 16];
+        for (int k = 0; k < n; k++) {
+            screenPts[k * 2] = view.sx((p[k * 2] + 0.5f) * Rules.PLOT);
+            screenPts[k * 2 + 1] = view.sy((p[k * 2 + 1] + 0.5f) * Rules.PLOT);
+        }
+        return n;
+    }
+
+    /** A gate: a gap in the wall between two posts, a dashed sill across it and, close up, the gate sign. */
+    private void drawGate(Gfx g, float d, float x0, float y0, float x1, float y1, float base, boolean sel) {
+        float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
+        float r = Math.max(1.8f * d, base * 0.45f);
+        if (len < 1) {
+            g.color(0xFFFFFFFF);
+            g.fillCircle(x0, y0, r + 1.2f * d);
+            g.color(GATE_COLOR);
+            g.fillCircle(x0, y0, r);
+            return;
+        }
+        float ux = dx / len, uy = dy / len;
+        float ax = x0 + ux * r, ay = y0 + uy * r, bx = x1 - ux * r, by = y1 - uy * r;
+        g.color(0x99FFFFFF);
+        dashed(g, ax, ay, bx, by, Math.max(1, 1.4f * d), 3 * d);
+        g.color(Ui.alpha(GATE_COLOR, 0.9f));
+        dashed(g, ax, ay, bx, by, Math.max(1, 0.9f * d), 3 * d);
+        for (int e = 0; e < 2; e++) {
+            float px = e == 0 ? ax : bx, py = e == 0 ? ay : by;
+            g.color(sel ? 0xFFFFE08A : 0xFFFFFFFF);
+            g.fillCircle(px, py, r + 1.3f * d);
+            g.color(GATE_COLOR);
+            g.fillCircle(px, py, r);
+        }
+        // the gate's sign in the gap: a white disc with the gate glyph, big enough to find at any zoom
+        float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, s = Math.max(5.5f * d, Math.min(11 * d, len * 0.5f));
+        g.color(GATE_COLOR);
+        g.fillCircle(cx, cy, s + 1.2f * d);
+        g.color(0xFFFFFFFF);
+        g.fillCircle(cx, cy, s);
+        if (s > 6.5f * d) Icons.draw(g, Icons.GATE, cx, cy, s * 1.4f, GATE_COLOR, d);
+    }
+
+    /** A wall that is down: a gap, a dashed red edge where it stood and, close up, a warning sign. */
+    private void drawBreach(Gfx g, float d, float x0, float y0, float x1, float y1, float base) {
+        g.color(0xB3FFFFFF);
+        dashed(g, x0, y0, x1, y1, Math.max(1.2f, 2.2f * d), 4 * d);
+        g.color(CRITICAL);
+        dashed(g, x0, y0, x1, y1, Math.max(1, 1.3f * d), 4 * d);
+        float len = (float) Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+        if (len > 14 * d) {
+            float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, s = Math.max(6 * d, Math.min(10 * d, base * 1.6f));
+            quad[0] = cx;
+            quad[1] = cy - s;
+            quad[2] = cx + s * 0.95f;
+            quad[3] = cy + s * 0.7f;
+            quad[4] = cx - s * 0.95f;
+            quad[5] = cy + s * 0.7f;
+            g.color(0xFFFFFFFF);
+            g.fillCircle(cx, cy + s * 0.1f, s * 1.05f);
+            g.color(CRITICAL);
+            g.fillPoly(quad, 3);
+            g.color(0xFFFFFFFF);
+            g.line(cx, cy - s * 0.45f, cx, cy + s * 0.15f, Math.max(1, 1.5f * d));
+            g.fillCircle(cx, cy + s * 0.42f, Math.max(0.8f, 0.9f * d));
+        }
+    }
+
+    /** Cracks across a hurt wall's piece: one zig-zag when worn, two when nearly through. */
+    private void drawCracks(Gfx g, float d, float x0, float y0, float x1, float y1, float lw, float hp) {
+        float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
+        float ux = dx / len, uy = dy / len, nx = -uy * lw * 0.5f, ny = ux * lw * 0.5f;
+        int cracks = hp <= 0.33f ? 2 : 1;
+        g.color(0xCC1C2330);
+        float t = Math.max(0.6f, 0.45f * d);
+        for (int k = 1; k <= cracks; k++) {
+            float f = k / (cracks + 1f), cx = x0 + dx * f, cy = y0 + dy * f, j = lw * 0.25f;
+            quad[0] = cx + nx;
+            quad[1] = cy + ny;
+            quad[2] = cx + ux * j + nx * 0.2f;
+            quad[3] = cy + uy * j + ny * 0.2f;
+            quad[4] = cx - ux * j - nx * 0.2f;
+            quad[5] = cy - uy * j - ny * 0.2f;
+            quad[6] = cx - nx;
+            quad[7] = cy - ny;
+            g.polyline(quad, 4, t);
+        }
+    }
+
+    /** A dashed line, dashes this long with gaps as long. */
+    private static void dashed(Gfx g, float x0, float y0, float x1, float y1, float lw, float dash) {
+        float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 0.5f) return;
+        int n = Math.max(1, Math.min(200, (int) (len / (dash * 2))));
+        float step = len / n, ux = dx / len, uy = dy / len, on = step * 0.55f;
+        for (int k = 0; k < n; k++) {
+            float a = k * step + (step - on) / 2;
+            g.line(x0 + ux * a, y0 + uy * a, x0 + ux * (a + on), y0 + uy * (a + on), lw);
         }
     }
 
@@ -589,7 +788,7 @@ final class Play {
             if (a == Rules.AB_BOMB) {
                 g.line(view.sx(sim.evX0[k]), view.sy(sim.evY0[k]), view.sx(sim.evX1[k]), view.sy(sim.evY1[k]), Math.max(1, 1.5f * d));
             }
-            ui.text(cached(1 + Math.min(k, 30), (left + 9) / 10, "", " s"), x, y - 16 * d, 12, 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
+            ui.text(cached(100 + Math.min(k, Sim.EVTS - 1), (left + 9) / 10, "", " s"), x, y - 16 * d, 12, 0xFFFFFFFF, Gfx.ALIGN_CENTER, true);
         }
         // officers' groups: a flag where Guard holds
         if (selGroup >= 0 && selGroup < sim.groupN) {
@@ -619,17 +818,44 @@ final class Play {
     private void drawDrag(Gfx g, float d) {
         float lw = Math.max(2, 2.5f * d);
         if (tool == T_HAVEN && lassoN > 1) {
+            // the finger's trace, faint, under the clean outline it makes
+            if (screenPts.length < lassoN * 2 + 2) screenPts = new float[lassoN * 2 + 64];
             for (int k = 0; k < lassoN; k++) {
-                if (screenPts.length < lassoN * 2 + 2) screenPts = new float[lassoN * 2 + 64];
                 screenPts[k * 2] = view.sx(lasso[k * 2]);
                 screenPts[k * 2 + 1] = view.sy(lasso[k * 2 + 1]);
             }
-            screenPts[lassoN * 2] = screenPts[0];
-            screenPts[lassoN * 2 + 1] = screenPts[1];
-            g.color(0x332FA36B);
-            g.fillPoly(screenPts, lassoN);
-            g.color(0xFF2FA36B);
-            g.polyline(screenPts, lassoN + 1, lw);
+            g.color(0x661C2330);
+            g.polyline(screenPts, lassoN, Math.max(1, 1.2f * d));
+            float fx = screenPts[lassoN * 2 - 2], fy = screenPts[lassoN * 2 - 1];
+            int[] p = lassoPoly;
+            if (p != null) {
+                int n = p.length / 2;
+                if (screenPts.length < n * 2 + 2) screenPts = new float[n * 2 + 64];
+                for (int k = 0; k < n; k++) {
+                    screenPts[k * 2] = view.sx((p[k * 2] + 0.5f) * Rules.PLOT);
+                    screenPts[k * 2 + 1] = view.sy((p[k * 2 + 1] + 0.5f) * Rules.PLOT);
+                }
+                screenPts[n * 2] = screenPts[0];
+                screenPts[n * 2 + 1] = screenPts[1];
+                boolean ok = lassoWhy == null;
+                int col = ok ? WALL_COLOR[0] : CRITICAL;
+                g.color(Ui.alpha(ok ? HAVEN_TINT : CRITICAL, 0.16f));
+                g.fillPoly(screenPts, n);
+                float ww = Math.max(2.4f * d, Math.min(5.5f * d, Rules.PLOT * view.zoom * 0.42f));
+                g.color(0xD9FFFFFF);
+                g.polyline(screenPts, n + 1, ww + 2.4f * d);
+                g.color(col);
+                g.polyline(screenPts, n + 1, ww);
+            }
+            String label = p == null ? null : lassoWhy != null ? lassoWhy : lassoCostText;
+            if (label != null) {
+                float size = 13 * d, tw = g.textWidth(label, size, true);
+                float lx = Math.max(tw / 2 + 12 * d, Math.min(view.vw - tw / 2 - 12 * d, fx)), ly = Math.max(view.padTop + 40 * d, fy - 34 * d);
+                g.color(0xE61C2330);
+                g.fillRoundRect(lx - tw / 2 - 8 * d, ly - size - 2 * d, tw + 16 * d, size + 10 * d, 8 * d);
+                g.color(lassoWhy != null ? 0xFFFFB4AA : 0xFFFFFFFF);
+                g.text(label, lx, ly, size, Gfx.ALIGN_CENTER, true);
+            }
             return;
         }
         float x0 = view.sx(dragX0), y0 = view.sy(dragY0), x1 = view.sx(dragX1), y1 = view.sy(dragY1);
@@ -656,8 +882,8 @@ final class Play {
 
     // ------------------------------------------------------------------ the bars
 
-    private final String[] lblStr = new String[96];
-    private final long[] lblVal = new long[96];
+    private final String[] lblStr = new String[100 + Sim.EVTS];
+    private final long[] lblVal = new long[100 + Sim.EVTS];
 
     /** A label kept until its value changes (no allocation while it doesn't). */
     String cached(int slot, long value, String prefix, String suffix) {
@@ -836,7 +1062,7 @@ final class Play {
 
     String toolPrice(int t) {
         switch (t) {
-            case T_HAVEN: return lay.hN == 0 ? "$2 / plot" : "+$100";
+            case T_HAVEN: return lay.hN == 0 || plan.edge == Rules.EDGE_HAVENS ? "$2 / plot" : "+$" + Rules.HAVEN_EXTRA_COST;
             case T_GATE: return Ui.money(Rules.GATE_COST);
             case T_BARRIER: return "$2 / plot";
             case T_LEVEL: return "from $2";
@@ -1516,6 +1742,8 @@ final class Play {
         dragX0 = dragX1 = wx;
         dragY0 = dragY1 = wy;
         lassoN = 0;
+        lassoAt = 0;
+        lassoPoly = null;
         addLasso(wx, wy);
         if (tool == T_HAZ && sim == null) caltrop(wx, wy, true);
     }
@@ -1565,10 +1793,45 @@ final class Play {
         lasso[lassoN * 2] = wx;
         lasso[lassoN * 2 + 1] = wy;
         lassoN++;
+        if (tool == T_HAVEN && sim == null && lassoN >= lassoAt + 3) previewLasso();
+    }
+
+    /** The haven the lasso drawn so far would make: its clean outline, what it costs, why not (null if it can). */
+    int[] lassoPoly;
+    String lassoWhy, lassoCostText;
+    private int lassoAt;
+
+    private void previewLasso() {
+        lassoAt = lassoN;
+        lassoPoly = snapLassoNow();
+        lassoCostText = null;
+        if (lassoPoly == null) {
+            lassoWhy = "Draw a bigger haven";
+            return;
+        }
+        lassoWhy = lay.canAddHaven(lassoPoly);
+        int cost = Layout.raster(lassoPoly, lay.PW, lay.PH).walls.length * Rules.WALL_COST
+                + Rules.havensCost(lay.hN + 1, plan.edge) - Rules.havensCost(lay.hN, plan.edge);
+        lassoCostText = Ui.money(cost) + (cost > moneyLeft() ? ": not enough money" : "");
+    }
+
+    /** The lasso as a clean outline, its sides turned to the streets round it. */
+    private int[] snapLassoNow() {
+        float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+        for (int k = 0; k < lassoN; k++) {
+            x0 = Math.min(x0, lasso[k * 2]);
+            x1 = Math.max(x1, lasso[k * 2]);
+            y0 = Math.min(y0, lasso[k * 2 + 1]);
+            y1 = Math.max(y1, lasso[k * 2 + 1]);
+        }
+        float street = Layout.streetAngle(town, x0 - 60, y0 - 60, x1 + 60, y1 + 60);
+        return Layout.snapLasso(lasso, lassoN, lay.PW, lay.PH, street);
     }
 
     private void finishLasso() {
-        int[] poly = Layout.snapLasso(lasso, lassoN, lay.PW, lay.PH);
+        int[] poly = snapLassoNow();
+        lassoPoly = null;
+        lassoAt = 0;
         String why = lay.canAddHaven(poly);
         if (why != null) {
             game.toast(why);
@@ -1604,20 +1867,12 @@ final class Play {
             game.toast("Drag a longer lane (40 m at least)");
             return;
         }
-        if (plan.lanes.size() >= Rules.LANES) {
-            game.toast("No more lanes: " + Rules.LANES + " at most");
-            return;
-        }
         byte[] before = plan.toBytes();
         plan.lanes.add(new float[]{dragX0, dragY0, dragX1, dragY1, laneWidth});
         commit(before, "Lane: " + Math.round(len) + " m, " + Ui.money(Rules.laneCost(len, laneWidth)));
     }
 
     private void addRally() {
-        if (plan.rallies.size() >= Rules.RALLIES) {
-            game.toast("No more rally points: " + Rules.RALLIES + " at most");
-            return;
-        }
         float r = rallyRadius();
         byte[] before = plan.toBytes();
         plan.rallies.add(new float[]{dragX0, dragY0, r});

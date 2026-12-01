@@ -104,4 +104,85 @@ final class Field {
         begin();
         while (started) work(1 << 30, pass, seedCell, seedLvl, seedN, cur, next);
     }
+
+    // ------------------------------------------------------------------ guides' fields, cropped
+
+    /**
+     * A guide's field (a lane, a rally point, a loudspeaker) built once at Ready and kept only in the box round the
+     * cells it reached within its reach: a lane, a rally point or a loudspeaker is only followed near it, and a whole
+     * town's field each would not fit in a phone once the player places dozens. Outside the box it reads INF.
+     */
+    static final class Crop {
+        final int ox, oy, cw, ch;
+        final char[] d;
+
+        Crop(int ox, int oy, int cw, int ch, char[] d) {
+            this.ox = ox;
+            this.oy = oy;
+            this.cw = cw;
+            this.ch = ch;
+            this.d = d;
+        }
+
+        char at(int x, int y) {
+            x -= ox;
+            y -= oy;
+            return x < 0 || y < 0 || x >= cw || y >= ch ? INF : d[y * cw + x];
+        }
+    }
+
+    /** A whole-grid buffer for {@link #crop}, all INF (it is left all INF after each crop). */
+    static char[] scratch(int W, int H) {
+        char[] s = new char[W * H];
+        java.util.Arrays.fill(s, INF);
+        return s;
+    }
+
+    /**
+     * The field from these seeds, as {@link #buildNow} makes it, out to maxLevel steps, cropped to the cells reached.
+     * Every value up to maxLevel is the whole field's.
+     */
+    static Crop crop(int W, int H, int mask, byte[] pass, int[] seedCell, int[] seedLvl, int seedN, int[] cur, int[] next,
+                     char[] s, int maxLevel) {
+        int x0 = W, y0 = H, x1 = -1, y1 = -1;
+        int level = 0, curN = 0, seedK = 0;
+        while (true) {
+            if (curN == 0 && seedK < seedN && seedLvl[seedK] > level) level = seedLvl[seedK];
+            if (level > maxLevel) break;
+            while (seedK < seedN && seedLvl[seedK] <= level) {
+                int c = seedCell[seedK++];
+                if (s[c] > level) {
+                    s[c] = (char) Math.min(level, INF - 1);
+                    cur[curN++] = c;
+                }
+            }
+            if (curN == 0) break;
+            int nextN = 0;
+            char nv = (char) Math.min(level + 1, INF - 1);
+            for (int k = 0; k < curN; k++) {
+                int c = cur[k];
+                if (s[c] != level) continue;
+                int x = c % W, y = c / W;
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+                if (level == maxLevel) continue;
+                if (x > 0 && s[c - 1] > nv && (pass[c - 1] & mask) != 0) { s[c - 1] = nv; next[nextN++] = c - 1; }
+                if (x < W - 1 && s[c + 1] > nv && (pass[c + 1] & mask) != 0) { s[c + 1] = nv; next[nextN++] = c + 1; }
+                if (y > 0 && s[c - W] > nv && (pass[c - W] & mask) != 0) { s[c - W] = nv; next[nextN++] = c - W; }
+                if (y < H - 1 && s[c + W] > nv && (pass[c + W] & mask) != 0) { s[c + W] = nv; next[nextN++] = c + W; }
+            }
+            System.arraycopy(next, 0, cur, 0, nextN);
+            curN = nextN;
+            level++;
+        }
+        if (x1 < 0) return new Crop(0, 0, 0, 0, new char[0]);
+        // every cell set was reached at maxLevel or before, so lies in the box: clearing it leaves the buffer all INF
+        int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+        char[] d = new char[cw * ch];
+        for (int y = y0; y <= y1; y++) System.arraycopy(s, y * W + x0, d, (y - y0) * cw, cw);
+        for (int y = y0; y <= y1; y++) java.util.Arrays.fill(s, y * W + x0, y * W + x1 + 1, INF);
+        return new Crop(x0, y0, cw, ch, d);
+    }
 }

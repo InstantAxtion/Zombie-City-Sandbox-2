@@ -149,9 +149,10 @@ public final class Plan {
         int v = in.readInt();
         if (v != VERSION) throw new IOException("This plan is from another version of the game.");
         Plan p = new Plan();
-        int n = count(in, 64);
+        // no count is limited in play (money is): these bounds only catch a damaged file
+        int n = count(in, 1 << 20);
         for (int k = 0; k < n; k++) p.havens.add(readInts(in));
-        n = count(in, 4096);
+        n = count(in, 1 << 20);
         for (int k = 0; k < n; k++) p.barriers.add(readInts(in));
         p.gates.read(in);
         p.levels.read(in);
@@ -162,9 +163,9 @@ public final class Plan {
         p.uMode.read(in);
         p.hKind.read(in);
         p.hCell.read(in);
-        n = count(in, 4096);
+        n = count(in, 1 << 20);
         for (int k = 0; k < n; k++) p.lanes.add(new float[]{in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat()});
-        n = count(in, 4096);
+        n = count(in, 1 << 20);
         for (int k = 0; k < n; k++) p.rallies.add(new float[]{in.readFloat(), in.readFloat(), in.readFloat()});
         p.speakerHalls.read(in);
         n = count(in, 64);

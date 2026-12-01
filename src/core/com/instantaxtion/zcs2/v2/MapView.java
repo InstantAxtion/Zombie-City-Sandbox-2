@@ -310,17 +310,19 @@ public final class MapView {
     // ------------------------------------------------------------------ people
 
     /**
-     * The people's colors (ours): civilians pale with a dark rim, the panicked lilac, the sheltered pale teal,
-     * zombies crimson, bloaters orange, plated with a gold ring, divers cyan, officers blue, militia indigo, the
-     * turning dark red. A color-blind set (Okabe and Ito) tells them apart by lightness and rings too.
+     * The people's colors (ours): every dot a solid fill inside a dark outline, so it reads on any ground (streets,
+     * roofs, water, a haven's tint, a wall). Calm civilians white, the panicked amber, the sheltered (in a haven, or
+     * flown out) bright green, zombies a saturated red and bigger, bloaters orange, plated gold, divers cyan, the
+     * turning pink, officers blue in a white ring, militia violet in a white ring. The color-blind set (Okabe and
+     * Ito) keeps the same lightness steps and the same rings and sizes, so shape tells them apart as well as hue.
      */
     public static final int P_CIV = 0, P_PANIC = 1, P_SHELTER = 2, P_ZOMBIE = 3, P_RIM = 4, P_OFFICER = 5, P_MILITIA = 6,
-            P_BLOATER = 7, P_PLATED = 8, P_DIVER = 9, P_TURNING = 10, P_CIV_RIM = 11;
-    static final int[] PALETTE = {0xFFF7F5EE, 0xFFB9A2F0, 0xFFFFFFFF, 0xFFD7263D, 0xFF5E0B14, 0xFF2F6FED, 0xFF4B3FA8,
-            0xFFF08A24, 0xFFE3B341, 0xFF19B5C9, 0xFF8E1B2A, 0xFF3A4352};
-    static final int[] PALETTE_CB = {0xFFF2F2F2, 0xFF56B4E9, 0xFFCCEBD9, 0xFFE69F00, 0xFF111111, 0xFF0072B2, 0xFF332288,
-            0xFFD55E00, 0xFFF0E442, 0xFF009E73, 0xFF882255, 0xFF222222};
-    public static final int C_ZOMBIE = 0xFFD7263D, C_OFFICER = 0xFF2F6FED;
+            P_BLOATER = 7, P_PLATED = 8, P_DIVER = 9, P_TURNING = 10, P_CIV_RIM = 11, P_SHELTER_RIM = 12;
+    static final int[] PALETTE = {0xFFFFFFFF, 0xFFFFB627, 0xFF3EE07F, 0xFFFF1E3C, 0xFF240008, 0xFF2F6FED, 0xFF7B4DFF,
+            0xFFFF7A00, 0xFFFFD23F, 0xFF12D6E8, 0xFFFF8FA6, 0xFF1C2330, 0xFF06381C};
+    static final int[] PALETTE_CB = {0xFFFFFFFF, 0xFFF0E442, 0xFF56B4E9, 0xFFD55E00, 0xFF000000, 0xFF0072B2, 0xFF332288,
+            0xFFE69F00, 0xFFF0E442, 0xFFCC79A7, 0xFFCC79A7, 0xFF111111, 0xFF0B2A44};
+    public static final int C_ZOMBIE = 0xFFFF1E3C, C_OFFICER = 0xFF2F6FED;
     /** The palette in use. */
     public int[] pal = PALETTE;
 
@@ -336,12 +338,20 @@ public final class MapView {
     private float[][] dots = new float[GROUPS_N][0];
     private final int[] dn = new int[GROUPS_N];
 
-    /** Draws everyone at their place between the last step and this one (alpha 0..1). */
+    /**
+     * A person's dot on screen (diameter, pixels): about 3.6 m across, never under 5 dp (a 2.5 dp radius, so a crowd
+     * far out still shows, as clusters with one outline), never over 13 dp.
+     */
+    public float dotSize(float d) {
+        return Math.max(5f * d, Math.min(3.6f * zoom, 13 * d));
+    }
+
+    /** Draws everyone at their place between the last step and this one (alpha 0..1), above the havens and walls. */
     public void drawAgents(Gfx g, Sim s, float alpha, float d) {
         int n = s.n;
         if (dots[0].length < n * 2) for (int k = 0; k < GROUPS_N; k++) dots[k] = new float[n * 2 + 256];
         for (int k = 0; k < GROUPS_N; k++) dn[k] = 0;
-        float half = vw / 2f, halfH = vh / 2f, m = 8;
+        float half = vw / 2f, halfH = vh / 2f, m = 16 * d;
         for (int i = 0; i < n; i++) {
             byte k = s.kind[i];
             int grp;
@@ -363,37 +373,48 @@ public final class MapView {
             a[dn[grp]++] = px;
             a[dn[grp]++] = py;
         }
-        float dot = Math.max(2.4f * d, Math.min(2.6f * zoom, 11 * d));
+        float dot = dotSize(d);
         int[] c = pal;
-        boolean cb = pal == PALETTE_CB;
-        // civilians: a dark rim under a pale fill
+        // civilians: the outline of the whole group first, then the fills, so a crowd reads as one outlined cluster
         for (int grp = P_CIV; grp <= P_SHELTER; grp++) {
             if (dn[grp] == 0) continue;
-            g.color(grp == P_SHELTER ? 0xFF1E6B45 : c[P_CIV_RIM]);
-            g.dots(dots[grp], dn[grp] / 2, dot + 1.2f * d);
+            g.color(grp == P_SHELTER ? c[P_SHELTER_RIM] : c[P_CIV_RIM]);
+            g.dots(dots[grp], dn[grp] / 2, dot + 2.6f * d);
             g.color(c[grp]);
             g.dots(dots[grp], dn[grp] / 2, dot);
         }
-        float unit = dot * 1.3f;
-        for (int grp = P_OFFICER; grp <= P_MILITIA; grp++) {
-            if (dn[grp] == 0) continue;
-            g.color(0xFFFFFFFF);
-            g.dots(dots[grp], dn[grp] / 2, unit + 2.2f * d);
-            g.color(c[grp]);
-            g.dots(dots[grp], dn[grp] / 2, unit);
-        }
         if (dn[P_TURNING] > 0) {
+            g.color(c[P_RIM]);
+            g.dots(dots[P_TURNING], dn[P_TURNING] / 2, dot + 2.6f * d);
             g.color(c[P_TURNING]);
             g.dots(dots[P_TURNING], dn[P_TURNING] / 2, dot);
         }
-        // zombies: a dark ring, then the fill; mutants bigger
-        int[] zg = {P_ZOMBIE, P_BLOATER, P_DIVER, P_PLATED};
-        for (int grp : zg) {
+        // officers and militia: a dark edge, a white ring, the color
+        float unit = dot * 1.15f;
+        for (int grp = P_OFFICER; grp <= P_MILITIA; grp++) {
             if (dn[grp] == 0) continue;
-            float sz = grp == P_ZOMBIE ? dot * 1.25f : dot * 1.55f;
-            g.color(grp == P_PLATED ? c[P_PLATED] : c[P_RIM]);
-            g.dots(dots[grp], dn[grp] / 2, sz + (grp == P_PLATED ? 3.2f : cb ? 2.6f : 1.4f) * d);
-            g.color(grp == P_PLATED ? c[P_RIM] : c[grp]);
+            g.color(0xFF1C2330);
+            g.dots(dots[grp], dn[grp] / 2, unit + 4.6f * d);
+            g.color(0xFFFFFFFF);
+            g.dots(dots[grp], dn[grp] / 2, unit + 2.4f * d);
+            g.color(c[grp]);
+            g.dots(dots[grp], dn[grp] / 2, unit);
+        }
+        // zombies: bigger, a heavy dark ring, then the fill; mutants bigger still; plated with a gold band
+        for (int zi = 0; zi < 4; zi++) {
+            int grp = zi == 0 ? P_ZOMBIE : zi == 1 ? P_BLOATER : zi == 2 ? P_DIVER : P_PLATED;
+            if (dn[grp] == 0) continue;
+            float sz = grp == P_ZOMBIE ? dot * 1.2f : dot * 1.5f;
+            g.color(c[P_RIM]);
+            g.dots(dots[grp], dn[grp] / 2, sz + 3.2f * d);
+            if (grp == P_PLATED) {
+                g.color(c[P_PLATED]);
+                g.dots(dots[grp], dn[grp] / 2, sz);
+                g.color(c[P_RIM]);
+                g.dots(dots[grp], dn[grp] / 2, sz * 0.55f);
+                continue;
+            }
+            g.color(c[grp]);
             g.dots(dots[grp], dn[grp] / 2, sz);
         }
     }

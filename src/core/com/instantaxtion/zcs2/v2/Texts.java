@@ -6,13 +6,20 @@ public final class Texts {
     }
 
     /** The one place the version lives: build.sh makes versionName from it and versionCode = major*100+minor*10+patch. */
-    public static final String VERSION = "3.0.1";
+    public static final String VERSION = "3.0.2";
 
     public static final String NAME = "Zombie City Sandbox 2";
     public static final String TAGLINE = "Wall in, hold out, save the town";
 
     /** What's new (Help, What's new), newest version first: the version, then its lines. */
     public static final String[][] WHATS_NEW = {
+            {"3.0.2",
+                    "No limit on what you place: as many havens, lanes, rally points, units, hazards and gates as your money buys, and every precinct and loudspeaker you wall in works.",
+                    "Havens look like walled safe zones: the loop you draw becomes a clean shape that follows the streets, with a light tint inside and a solid wall line round it, thicker as it gets stronger. Gates show as gaps with a sign; hurt walls crack and turn amber, then red; a fallen stretch shows a warning.",
+                    "While you draw a haven you see the shape it makes and what it costs before you lift your finger.",
+                    "People and zombies are easy to see at every zoom: bigger, solid dots in a dark outline, zombies a bright red and bigger, the panicked amber, the safe green.",
+                    "The Extra havens edge is now Free havens: havens after the first cost no extra $100.",
+            },
             {"3.0.1",
                     "Battles end on their own, mostly in 8 to 20 minutes: a broken horde collapses, and when every haven has fallen the stage is decided at once.",
                     "The outbreak spreads faster: zombies fan out to people who haven't seen them yet, and people who ran tire for a few seconds.",
@@ -53,8 +60,10 @@ public final class Texts {
             {"Planning", "The clock is stopped while you plan. Money comes with the town: more people, more money. Pick a "
                     + "tool at the bottom and use it on the map. Undo takes back the last change; Remove takes anything "
                     + "back for its full price."},
-            {"Havens", "Pick Haven and drag a loop round an area with your finger: walls go up on the plot grid, $2 a "
-                    + "plot. People living inside start safe. Add gates (tap a wall) or nobody outside can get in. Zombies "
+            {"Havens", "Pick Haven and drag a loop round an area with your finger: it becomes a clean shape that follows "
+                    + "the streets, and you see it and its price before you let go. Walls cost $2 a plot. Build as many "
+                    + "havens as you can pay for: each after the first costs $100 more. People living inside start safe. "
+                    + "Add gates (tap a wall) or nobody outside can get in. Zombies "
                     + "attack walls, the weakest first: if any part falls, the whole haven is breached and its people "
                     + "scatter. Level up the sides they'll hit. A haven inside another is a last line."},
             {"Units", "Riflemen, marksmen and autoguns go on buildings. Bigger buildings reach farther; taller ones help "
@@ -65,9 +74,10 @@ public final class Texts {
                     + "haven closes all the way round it: precincts send out officers, loudspeakers call people to your "
                     + "gates, relay masts extend reach, markets and surplus houses make units cheaper, workshops mend "
                     + "walls, airlifts fly people out, armories arm people if their haven falls."},
-            {"People", "Calm people mill about; seeing a zombie or gunfire makes them wary, then panicked: they run, and "
-                    + "head for a gate if one is near. Lanes and rally points lead calm people along the streets to "
-                    + "where you want them."},
+            {"People", "Calm people (white) mill about; seeing a zombie or gunfire makes them wary, then panicked (amber): "
+                    + "they run, and head for a gate if one is near. The safe are green; zombies are the bigger red dots. "
+                    + "Lanes and rally points lead calm people along the streets to where you want them. There's no limit "
+                    + "on how many you place, or on anything else: only money."},
             {"Skill points", "Open Loadout to buy ability levels: they're the only thing you can call on in battle. "
                     + "Points left unspent are lost."},
             {"The battle", "Press Ready. Pause and ½× to 4× are at the bottom. Tap an ability, then the map. Tap a unit "

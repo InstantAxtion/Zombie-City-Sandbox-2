@@ -95,9 +95,15 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
 
 ## 5. Havens (safe zones), barricades and gates
 
-* A **haven** is a closed outline drawn with a finger (a lasso), snapped to the plot grid. The plots it crosses are
-  its **barricades** ($2 a plot); the plots inside are its **interior** [R]. At most **2 havens** (5 with the Extra havens edge)
-  [D]; each haven after the first costs **$100** more [R?].
+* A **haven** is a closed outline drawn with a finger (a lasso). The lasso is made a clean outline [O, 3.0.2]: simplified
+  (Douglas-Peucker, tolerance 7% of the square root of its area, 1 to 3.5 plots, so wobbles and one-plot bumps go),
+  each side within 14° of the streets' direction (the road lines round it, modulo 90°) or of a 45° step from it (or
+  from north) turned to it, sides that end up in line merged, corners put where the turned sides meet, spurs and
+  in-line corners dropped, and always one closed loop that doesn't cross itself (else the plain simplified loop, else
+  its convex hull). Its corners sit on plot centers; the plots its sides cross are its **barricades** ($2 a plot);
+  the plots inside are its **interior** [R]. **Any number of havens**: money is the only limit [O, 3.0.2: 3.0 had at
+  most 2, 5 with the Extra havens edge]; each haven after the first costs **$100** more [R?] (nothing with the Free
+  havens edge). Havens may nest to any depth.
 * **Gates**: tap a barricade plot to make it a gate ($15) [R?]. Civilians and officers pass gates; zombies don't. A
   haven **with no gate is closed**: nobody outside can get in [R]. The game warns when a haven has no gate [R tutorial].
 * **Barricade HP**: level 1 has 500 HP a plot; each level doubles it, up to level 5 (8,000 HP) [O: the reference
@@ -152,6 +158,14 @@ Price modifiers [R]: outside a haven ×1.2; within a **Market**'s reach (250 m) 
 * **Rally point**: a circle (60 to 300 m); $20 + $0.80 a meter of radius [R?]. Calm civilians in it slowly walk along
   the streets to its middle third, and through gates on the way [R]. A lane crossing it takes only the people standing
   in the lane [R].
+* **No count limits** [O, 3.0.2]: lanes, rally points, havens, gates, barriers, units, hazards and wall levels are
+  limited by money only (3.0.x had at most 8 lanes and 6 rally points, and in battle only 16 precincts and 8
+  loudspeakers worked). What stays refused is geometry and legality: havens that overlap, a lasso too small, a unit
+  on a building that has one or off a building, a hazard off a street or on something, a gate off a haven's wall or
+  inside a building, and anything you can't pay for. The mortar crew's, long gun's and rocket rack's prices still
+  rise with each one placed (a price, not a limit). A precinct still fields at most 30 officers at a time (a spawn
+  limit of each building, `Rules.PRECINCT_CAP`), and an ability's level is still 5 at most, a unit's own top tier
+  its last level.
 
 ### Building classes [R]
 
@@ -310,7 +324,9 @@ nearest zombie (along a field from the zombies) and back off when one is within 
   | 9 | Long gun, Orbit gunship |
   | 12 | Demolish |
 
-  **Edges** (perks, one per game, picked in the loadout) open by clearing a campaign [R]: Extra havens (+3 havens),
+  **Edges** (perks, one per game, picked in the loadout) open by clearing a campaign [R]: Free havens (no $100 for
+  each haven after the first; it was Extra havens, +3 havens, until 3.0.2 took the limit away, and keeps its number,
+  so plans and progress naming it load as they were [O]),
   Brittle bridges (bridges at 28% HP), Quick deploy (abilities arrive in half the time), Volatile officers (an officer
   who is bitten bursts: 40 dmg in 12 m, self-aimed) [R].
 * **Free play rule changes** [R]: money ×0.5–3, SP +0–10, zombie hp growth, hp cap, zombie speed ×0.7–1.5, outbreak
@@ -353,9 +369,19 @@ nearest zombie (along a field from the zombies) and back off when one is within 
 Top-down data map from the cached tile renderer: real building footprints, streets, water, parks, in our own palette
 (warm paper ground, slate buildings, cool water). Overlays: **Height** (buildings shaded light to deep teal by
 height) and **Classes** (class buildings in their group color with a small glyph). People are dots: civilians
-off-white with a dark rim, panicked lilac, zombies crimson, bloaters orange, plated gold-ringed, divers cyan,
-officers and troopers blue, militia indigo. Havens: a filled tint with a barricade line colored by HP, gates as
-gaps with posts. Range rings and the marksman's cone when selected. Sound and vibration: the 2.3 synthesizer and
+white, panicked amber, sheltered bright green, zombies a saturated red and a size bigger, bloaters orange, plated
+gold with a dark core, divers cyan, the turning pink, officers and troopers blue and militia violet in a white ring.
+Every dot is a solid fill in a dark outline (the outline of a whole group is drawn first, so a crowd far out reads
+as one outlined cluster), 3.6 m across on the map but never under 5 dp (a 2.5 dp radius) nor over 13 dp, drawn above
+the havens and walls; the color-blind set (Okabe and Ito) keeps the same lightness steps, rings and sizes [O, 3.0.2].
+Havens [O, 3.0.2]: the outline as drawn, filled with a light even tint (stronger for a haven inside another, red when
+breached), its walls a continuous line along the outline with round joins on a light halo, thicker and darker by
+level, a few posts along it close up; barriers the same on their straight line; a hurt stretch amber (two thirds)
+then red (a third) with one or two cracks across it; a fallen stretch a dashed red gap with a warning sign; a gate a
+gap between two posts with a dashed sill and the gate sign in a white disc; the selected haven's outline lit with a
+handle on each corner. The pieces are worked out from the layout once when the plan changes, so a frame allocates
+nothing. While a lasso is drawn, the clean outline it would make and its price (or why not) show under the finger.
+Range rings and the marksman's cone when selected. Sound and vibration: the 2.3 synthesizer and
 mixer (shots by weapon, blasts, groans, screams, breach buzzer, aircraft), patterns for breach, loss and win.
 
 ## 14. Engineering
@@ -368,9 +394,16 @@ mixer (shots by weapon, blasts, groans, screams, breach buzzer, aircraft), patte
 * **Fields** (distance maps on the 4 m grid, worked in jobs of a fixed number of cells a step, the old one used until
   the new one is ready): the **scent** field (zombies; streets cheaper), the **diver** field (water passable), the
   **gate** field (civilians to intact havens' interiors through gates), the **hunt** field (officers to zombies),
-  and one per lane, rally point and loudspeaker (made at Ready).
+  and one per lane, rally point and loudspeaker (made at Ready). Those three are kept only in the box of cells within
+  their reach (a lane twice its length and width plus 240 m, a rally point twice its radius plus 240 m, a loudspeaker
+  1,040 m, all walked along the streets): built through one shared buffer, so any number fit on a phone (a
+  whole-town field each was 2 MB on stage 5).
+  Guides are numbered 2^20 apart (lanes from 1, rally points, loudspeakers, gates), a sheltered person's haven is a
+  short, and officer groups are sized at Ready (precincts + ability charges + armories, 96 at least), so no count of
+  anything overflows.
 * **Saves** [kept]: magic, version 4, CRC-32, written to a temp file and renamed; 2.x saves are refused with a
-  message. **Progress**: "ZCSP" version 2 (stage results, assist levels, settings of free play), CRC, backup copy;
+  message. The battle state inside is version 2 from 3.0.2 (no count limits); version 1 (3.0 and 3.0.1) still reads,
+  set up with 3.0.1's limits so it plays on exactly as it would have (a 3.0.1 save is a test fixture). **Progress**: "ZCSP" version 2 (stage results, assist levels, settings of free play), CRC, backup copy;
   2.x progress doesn't carry over (the game it measured is gone).
 * **Performance target**: 5,000+ agents at 60 fps; measured in `perf.*` tests (sim step and frame cost) and reported in
   the changelog.
@@ -388,7 +421,10 @@ over the campaign. From 3.0.1 the `balance.*` tests hold the pacing rules (every
 a wall, winded people, knots by the crowd, the crowd behind the money) and a fast subset of the balance run: on two
 made-up towns, doing nothing loses stage 2 within 25 minutes, the basic bot wins stages 1 and 2, the good bot stage 3
 with Honor or better, the excellent bot stage 3 with Laurel or better and more saved than the good one, and no game
-runs past 45 minutes.
+runs past 45 minutes. From 3.0.2 the `nocap.*` tests place past every old limit (20 havens, 20 nested havens, 12
+lanes and 9 rally points through the screen, 24 precincts and 12 loudspeakers), load a 3.0.1 save and play it on to
+3.0.1's own numbers, time 20 havens with 300 units, hundreds of hazards, 20 lanes and 20 rally points on stage 5
+(step, Ready, layout, frames, nothing allocated a step), and check the lasso makes clean outlines.
 
 ## 16. Balance and pacing (3.0.1)
 
@@ -441,3 +477,27 @@ Battle length (all 200 games): 3.0 median 42 minutes, 31% at the cap; 3.0.1 medi
 longest 48. Every stage is won by the excellent bot at least once (Stone Cove 5 and Island Gate 5 one of two); the
 good bot wins stage 5 of Prairie Watch, Island Gate and Twin Rivers once each, with Steel or Honor.
 
+
+## 17. No count limits (3.0.2)
+
+Money (and skill points) is the only limit on what the player places [O]: the haven limit (2, 5 with Extra havens),
+8 lanes, 6 rally points, 16 working precincts, 8 working loudspeakers, 96 officer groups, 64 scheduled arrivals and
+16 levels of nesting are gone (sections 5, 6, 10, 13 and 14 say what replaced them). The Extra havens edge became
+Free havens (no $100 for havens after the first): of similar worth to a plan of several havens, and useless to none.
+
+Balance: the quick run (`./test.sh balance`) is the same game for game before and after (the bots plan one haven,
+and the excellent bot's rally points stop at its budget before the old limit of 6), so no price changed:
+
+| Game | 3.0.1 | 3.0.2 |
+|---|---|---|
+| Prairie Watch 2, nothing | lost, 13.9 min | lost, 13.9 min |
+| Prairie Watch 1 / 2, basic | won 35.7% Valor / 40.6% Laurel | the same |
+| Prairie Watch 3, good / excellent | won 34.3% Valor / 55.0% Laurel | the same |
+| Twin Rivers 2, nothing | lost, 11.4 min | lost, 11.4 min |
+| Twin Rivers 1 / 2, basic | won 53.8% Laurel / 40.6% Laurel | the same |
+| Twin Rivers 3, good / excellent | won 37.9% Valor / 60.1% Legend | the same |
+
+The bots don't try many havens, so the run can't say what a player with many does. The reasoning [O]: each haven
+costs its walls, gates and $100, and a haven's people are only as safe as its weakest plot, so money spread over many
+small havens buys fewer guns and lower walls for each; if many-haven plans turn out too strong, the $100 is the price
+to raise, not a limit to bring back.

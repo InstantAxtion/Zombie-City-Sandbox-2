@@ -163,11 +163,11 @@ final class RuleTests {
                 int[] across = {c + 20, c - 5, c + 45, c - 5, c + 45, c + 5, c + 20, c + 5};
                 check(l.canAddHaven(across) != null, "overlapping walls are refused");
                 int[] apart = {2, 2, 8, 2, 8, 8, 2, 8};
-                check(l.canAddHaven(apart) != null, "at most two havens");
+                check(l.canAddHaven(apart) == null, "a third haven: no limit on how many (3.0.2)");
+                check(l.costHavens == Rules.HAVEN_EXTRA_COST, "$100 for each haven after the first");
                 p.edge = Rules.EDGE_HAVENS;
                 l = new Layout(t, p, pop);
-                check(l.canAddHaven(apart) == null, "the Extra havens edge allows more");
-                check(l.costHavens == Rules.HAVEN_EXTRA_COST, "$100 for each haven after the first");
+                check(l.costHavens == 0, "the Free havens edge (once Extra havens): no $100");
             }
         });
         Tests.test("layout.buildings", new Tests.Test() {

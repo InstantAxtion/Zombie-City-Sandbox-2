@@ -57,7 +57,16 @@ public final class Rules {
 
     // ------------------------------------------------------------------ havens and barricades
 
-    public static final int HAVENS = 2, HAVENS_EDGE = 3, HAVEN_EXTRA_COST = 100;
+    /**
+     * No count of havens (or of anything else the player places) is limited: money is. Every haven after the first
+     * costs this much on top of its walls (nothing with the Free havens edge).
+     */
+    public static final int HAVEN_EXTRA_COST = 100;
+
+    /** What the havens beyond the first cost: $100 each, or nothing with the Free havens edge. */
+    public static int havensCost(int havens, int edge) {
+        return edge == EDGE_HAVENS ? 0 : Math.max(0, havens - 1) * HAVEN_EXTRA_COST;
+    }
     /** A wall costs $1 a 4 m cell of the grid: $2 a plot. */
     public static final int GATE_COST = 15, WALL_COST = 2;
     public static final int WALL_HP = 500, WALL_LEVELS = 5;
@@ -205,7 +214,6 @@ public final class Rules {
     // ------------------------------------------------------------------ lanes and rally points
 
     public static final float LANE_WIDTH = 40, LANE_MIN_W = 20, LANE_MAX_W = 80;
-    public static final int LANES = 8, RALLIES = 6;
 
     public static int laneCost(float length, float width) {
         return 30 + Math.round(0.0025f * length * width);
@@ -291,9 +299,14 @@ public final class Rules {
 
     // ------------------------------------------------------------------ edges (perks)
 
+    /**
+     * Edge 1 was "Extra havens" (three more havens than the two allowed) until 3.0.2 took away every count limit; it
+     * is "Free havens" now (no $100 for each haven after the first) and keeps its number, so plans and progress that
+     * name it load as they were.
+     */
     public static final int EDGE_NONE = 0, EDGE_HAVENS = 1, EDGE_BRIDGES = 2, EDGE_QUICK = 3, EDGE_VOLATILE = 4, EDGES = 5;
-    public static final String[] EDGE_NAME = {"None", "Extra havens", "Brittle bridges", "Quick deploy", "Volatile officers"};
-    public static final String[] EDGE_TEXT = {"", "Three more havens", "Bridges start at 28% HP",
+    public static final String[] EDGE_NAME = {"None", "Free havens", "Brittle bridges", "Quick deploy", "Volatile officers"};
+    public static final String[] EDGE_TEXT = {"", "Havens after the first cost no extra $100", "Bridges start at 28% HP",
             "Abilities arrive in half the time", "A bitten officer bursts, hurting zombies"};
     public static final float BRITTLE = 0.28f;
 

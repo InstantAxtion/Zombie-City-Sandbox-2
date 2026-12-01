@@ -5,6 +5,49 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
 (`Texts.WHATS_NEW`) says the same in a few lines. 2.3 was never released: its polish is part of 3.0.
 
+## 3.0.2 (2026-12-01)
+
+No limit on what you place, havens that look like walled safe zones, and people you can see.
+
+- **No count limits.** Money (and skill points for abilities) is the only limit on what the player places, in
+  planning and in battle. Gone: the haven limit (2, or 5 with the Extra havens edge, and its "No more havens"
+  refusal), 8 lanes and 6 rally points (and their "No more ..." refusals), only 16 precincts and 8 loudspeakers
+  working in a battle, 96 officer groups (more spilled into the last one), 64 scheduled ability arrivals (a full
+  loadout has 65 charges), nesting deeper than 16 havens, and the plan file's own bounds (64 havens, 4,096 barriers,
+  lanes or rally points). Still refused: overlapping havens, a lasso too small, a unit on an occupied building or off
+  a building, hazards off the street or on something, gates off a wall or under a building, anything unaffordable,
+  levelling past a unit's top tier or an ability past level 5. Kept as they were: a precinct's 30 officers at a time
+  (a spawn limit, `Rules.PRECINCT_CAP`) and the mortar, long gun and rocket rack prices rising with each one placed.
+- **Free havens** replaces the Extra havens edge (same number, so plans and progress naming it load as before): no
+  $100 for each haven after the first. A five-haven plan saves $400, about what three extra havens were worth to a
+  plan that used them.
+- **Nothing breaks with large counts.** Lanes', rally points' and loudspeakers' fields are kept only in the box they
+  are followed in, built through one shared buffer (a whole-town field each was 2 MB on stage 5); guides are numbered
+  far apart (lanes from 99 on read as rally points before); a sheltered person's haven is a short (a byte overflowed
+  at 128 havens); officer groups and agent slots are sized from the plan at Ready. Still nothing allocated a step. The
+  battle state in a save is version 2; 3.0 and 3.0.1 saves still load and play on exactly as they would have.
+  Stage 5 with 20 havens, 300 units, hundreds of hazards, 20 lanes and 20 rally points: a step 1.2 ms on average
+  (worst 6 ms), Ready 0.16 s, a layout 7 ms, a frame's own work under 1 ms, a 917 KB save.
+- **Havens look like walled safe zones.** The lasso becomes a clean outline: simplified, sides turned to the streets'
+  direction (or 45 degree steps) when near it, corners where the straightened sides meet, no spurs or one-plot bumps,
+  always one loop that doesn't cross itself. It's drawn as that outline, not as plot squares: a light even tint
+  inside, a continuous wall line with round joins on a light halo, thicker and darker by level, posts along it close
+  up; barriers as clean straight lines; gates as gaps between posts with the gate sign; hurt walls amber then red
+  with cracks; a fallen stretch a dashed red gap with a warning sign; the selected haven lit with corner handles;
+  havens inside havens a deeper tint. While you draw, the clean shape and its price (or why it can't go there) show
+  under your finger.
+- **People and zombies are easy to see.** Solid dots in a dark outline at every zoom: at least 5 dp across (2.5 dp
+  radius) far out, where crowds read as outlined clusters, up to 13 dp close in. Calm white, panicked amber, safe
+  green, zombies a saturated red and a size bigger, bloaters orange, plated gold, divers cyan, the turning pink,
+  officers blue and militia violet in a white ring; the color-blind set matches by lightness, rings and size. The
+  planning view shows each home's people the same way, green once a haven holds them.
+- **Balance**: the bots plan one haven and never reached the old rally limit, so the quick balance run is unchanged
+  (basic wins stages 1 and 2 with Valor or Laurel, good wins stage 3 with Valor, excellent with Laurel and Legend);
+  no prices changed.
+- **Tests**: `nocap.*` places past every old limit (20 havens, 20 nested, 12 lanes and 9 rally points through the
+  screen, 24 precincts and 12 loudspeakers), loads a 3.0.1 save (`desktop/testdata/save-3.0.1.zcs`) and plays it on
+  to 3.0.1's own numbers, times the big stage 5 plan above, and checks the lasso's outlines.
+
 ## 3.0.1 (2026-11-30)
 
 Balance and pacing. The 3.0 balance run (`./test.sh --balance 2`) had the bots lose from stage 3 or 4 of every

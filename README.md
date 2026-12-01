@@ -16,7 +16,8 @@ each version is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## What's in it (3.0)
 
-* **Planning** (paused): havens drawn as loops on an 8 m plot grid ($2 a plot), gates, barriers, walls levelled up
+* **Planning** (paused): havens drawn as loops that become clean, street-aligned outlines on an 8 m plot grid ($2 a
+  plot; as many as money buys: there is no count limit on anything placed since 3.0.2), gates, barriers, walls levelled up
   side by side; units on buildings (riflemen, marksmen with an aimed cone, autoguns, mortar crews, rocket racks, long
   guns), their reach from the building's footprint or height; caltrops, mines, oil slicks, charges; lanes and rally
   points; a loadout of ten abilities bought with skill points, and an edge. Height and class overlays.
@@ -56,7 +57,7 @@ Android shell is `src/android`; the desktop window, tests and tools are `desktop
 ```
 
 The tests cover every rule: the money and skill point formulas, badges, zombie hp, prices and modifiers, reach by
-footprint and height; havens (closed outlines, nesting, overlap refused, the haven limit), building shares for free
+footprint and height; havens (closed outlines, nesting, overlap refused, no count limit, clean lasso outlines), building shares for free
 reloads and class buildings; infection and turning, water and bridges (blasts and mines bring them down, everyone on
 them drowns, brittle bridges), the landlocked win, the straggler countdown (and a kill resetting it), clearing, the
 minimum, the score; gates (no gate: nobody gets in), breaches (people scatter, units lose free reloads, a flag),
@@ -93,7 +94,7 @@ builds the APK on every push (signed with the debug key).
 ## Building a release
 
 **The version** is kept in one place, `Texts.VERSION` in `src/core/com/instantaxtion/zcs2/v2/Texts.java`. `build.sh`
-reads it and writes `versionName` (3.0.1) and `versionCode` (major x 100 + minor x 10 + patch: 301) into the APK.
+reads it and writes `versionName` (3.0.2) and `versionCode` (major x 100 + minor x 10 + patch: 302) into the APK.
 For a new version: change `Texts.VERSION`, write its notes in `Texts.WHATS_NEW` and [`CHANGELOG.md`](CHANGELOG.md),
 and build.
 

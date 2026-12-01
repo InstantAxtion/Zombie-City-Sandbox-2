@@ -533,7 +533,7 @@ final class Bot {
             }
         });
         for (int k : gOrder) {
-            if (p.rallies.size() >= Rules.RALLIES || gateValue[k] < EX_RALLY_MIN_PEOPLE) break;
+            if (gateValue[k] < EX_RALLY_MIN_PEOPLE) break;
             int cost = Rules.rallyCost(rr);
             if (spentR + cost > rallyBudget) break;
             // not over another rally's middle

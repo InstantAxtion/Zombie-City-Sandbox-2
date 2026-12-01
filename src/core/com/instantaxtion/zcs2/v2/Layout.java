@@ -41,7 +41,6 @@ public final class Layout {
     // ---- costs
     public int costWalls, costGates, costLevels, costHavens, costUnits, costHazards, costLanes, costRallies, total;
     public int[] unitPrice;
-    public int maxHavens;
 
     public Layout(Town t, Plan p, int[] pop) {
         town = t;
@@ -59,7 +58,6 @@ public final class Layout {
         hDepth = new int[hN];
         hCx = new float[hN];
         hCy = new float[hN];
-        maxHavens = Rules.HAVENS + (p.edge == Rules.EDGE_HAVENS ? Rules.HAVENS_EDGE : 0);
         Arrays.fill(hParent, -1);
         // rasterize each haven: walls and interior
         int[][] walls = new int[hN][], sides = new int[hN][], inner = new int[hN][];
@@ -90,7 +88,7 @@ public final class Layout {
         }
         for (int h = 0; h < hN; h++) {
             int d = 0;
-            for (int q = hParent[h]; q >= 0 && d < 16; q = hParent[q]) d++;
+            for (int q = hParent[h]; q >= 0 && d <= hN; q = hParent[q]) d++;
             hDepth[h] = d;
         }
         // interiors, outermost first, so inner ones overwrite
@@ -163,7 +161,7 @@ public final class Layout {
                 int h = havenOfCell(c);
                 if (h < 0) continue;
                 if (counts[b] == null) counts[b] = new int[hN];
-                for (int q = h, d = 0; q >= 0 && d < 16; q = hParent[q], d++) counts[b][q]++;
+                for (int q = h, d = 0; q >= 0 && d <= hN; q = hParent[q], d++) counts[b][q]++;
             }
             for (int b = 0; b < bn; b++) {
                 if (counts[b] == null || cellsOf[b] == 0) continue;
@@ -241,7 +239,7 @@ public final class Layout {
             if (wGate[w]) costGates += Rules.GATE_COST;
             for (int l = 1; l < wLevel[w]; l++) costLevels += Rules.wallLevelCost(l);
         }
-        costHavens = Math.max(0, hN - 1) * Rules.HAVEN_EXTRA_COST;
+        costHavens = Rules.havensCost(hN, p.edge);
         unitPrice = new int[p.uBld.n];
         int[] seen = new int[Rules.UNIT_KINDS];
         for (int k = 0; k < p.uBld.n; k++) {
@@ -363,62 +361,124 @@ public final class Layout {
     }
 
     /**
-     * A finger's lasso (n points, meters) as a haven outline on the plot grid: snapped, simplified, at least three
-     * corners and some room inside; null if it's too small.
+     * A finger's lasso (n points, meters) as a haven outline on the plot grid, with no street direction to follow
+     * (sides snap to 45 degree steps).
      */
     public static int[] snapLasso(float[] xy, int n, int PW, int PH) {
+        return snapLasso(xy, n, PW, PH, Float.NaN);
+    }
+
+    /**
+     * A finger's lasso (n points, meters) as a clean haven outline on the plot grid (vertices at plot centers):
+     * simplified (Douglas-Peucker, the tolerance growing with the loop's size, so wobbles and single-plot bumps
+     * go), each side turned to the town's street direction or a 45 degree step from it when it is near one, corners
+     * where the straightened sides meet, spurs and in-line corners dropped, and always one closed loop that doesn't
+     * cross itself (if straightening would make it cross, the plain simplified loop, else its convex hull). Null if
+     * it's too small. {@code streetAngle}: the streets' direction (radians, from {@link #streetAngle}), or NaN.
+     */
+    public static int[] snapLasso(float[] xy, int n, int PW, int PH, float streetAngle) {
         if (n < 3) return null;
-        int[] p = new int[n * 2];
+        // plot units, vertices at plot centers (u = x / 8 - 0.5); points closer than half a plot merged
+        double[] p = new double[n * 2];
         int m = 0;
         for (int k = 0; k < n; k++) {
-            int px = Math.max(0, Math.min(PW - 1, (int) Math.floor(xy[k * 2] / Rules.PLOT)));
-            int py = Math.max(0, Math.min(PH - 1, (int) Math.floor(xy[k * 2 + 1] / Rules.PLOT)));
-            if (m > 0 && p[m * 2 - 2] == px && p[m * 2 - 1] == py) continue;
-            p[m * 2] = px;
-            p[m * 2 + 1] = py;
+            double u = Math.max(0, Math.min(PW - 1, xy[k * 2] / Rules.PLOT - 0.5));
+            double v = Math.max(0, Math.min(PH - 1, xy[k * 2 + 1] / Rules.PLOT - 0.5));
+            if (m > 0 && Math.hypot(p[m * 2 - 2] - u, p[m * 2 - 1] - v) < 0.5) continue;
+            p[m * 2] = u;
+            p[m * 2 + 1] = v;
             m++;
         }
-        while (m > 1 && p[0] == p[m * 2 - 2] && p[1] == p[m * 2 - 1]) m--;
+        while (m > 3 && Math.hypot(p[0] - p[m * 2 - 2], p[1] - p[m * 2 - 1]) < 0.5) m--;
         if (m < 3) return null;
-        boolean[] keep = new boolean[m + 1];
-        int[] closed = Arrays.copyOf(p, (m + 1) * 2);
+        double area = Math.abs(area2(p, m)) / 2;
+        if (area < 4) return null;
+        double tol = Math.max(1.0, Math.min(3.5, 0.07 * Math.sqrt(area)));
+        double[] s = simplify(p, m, tol);
+        int sm = s.length / 2;
+        if (sm < 3) return null;
+        int[] out = clean(straighten(s, sm, tol, streetAngle), PW, PH);
+        if (out == null || !simple(out)) out = clean(s, PW, PH);
+        if (out == null || !simple(out)) out = clean(hull(s, sm), PW, PH);
+        if (out == null || !simple(out)) return null;
+        if (Math.abs(area2i(out)) < 8) return null;
+        if (raster(out, PW, PH).interior.length < 1) return null;
+        return out;
+    }
+
+    /** The streets' direction near a box (meters), from the town's road lines, modulo 90 degrees; NaN if none rules. */
+    public static float streetAngle(Town t, float x0, float y0, float x1, float y1) {
+        double c = 0, s = 0, w = 0;
+        for (Town.Shape sh : t.lines) {
+            if (sh.kind > ZcmMap.L_SERVICE || sh.xy == null) continue;
+            if (sh.x1 < x0 || sh.x0 > x1 || sh.y1 < y0 || sh.y0 > y1) continue;
+            float[] a = sh.xy;
+            for (int k = 0; k + 3 < a.length; k += 2) {
+                float mx = (a[k] + a[k + 2]) / 2, my = (a[k + 1] + a[k + 3]) / 2;
+                if (mx < x0 || mx > x1 || my < y0 || my > y1) continue;
+                double dx = a[k + 2] - a[k], dy = a[k + 3] - a[k + 1], len = Math.hypot(dx, dy);
+                if (len < 1) continue;
+                double th = 4 * Math.atan2(dy, dx);
+                c += len * Math.cos(th);
+                s += len * Math.sin(th);
+                w += len;
+            }
+        }
+        if (w < 50 || Math.hypot(c, s) < 0.3 * w) return Float.NaN;
+        return (float) (Math.atan2(s, c) / 4);
+    }
+
+    private static double area2(double[] p, int m) {
+        double a = 0;
+        for (int k = 0; k < m; k++) {
+            int k2 = (k + 1) % m;
+            a += p[k * 2] * p[k2 * 2 + 1] - p[k2 * 2] * p[k * 2 + 1];
+        }
+        return a;
+    }
+
+    private static long area2i(int[] p) {
+        int c = p.length / 2;
+        long a = 0;
+        for (int k = 0; k < c; k++) {
+            int k2 = (k + 1) % c;
+            a += (long) p[k * 2] * p[k2 * 2 + 1] - (long) p[k2 * 2] * p[k * 2 + 1];
+        }
+        return a;
+    }
+
+    /** Douglas-Peucker on a ring, split at the point farthest from the first so both halves simplify well. */
+    private static double[] simplify(double[] p, int m, double tol) {
+        double[] closed = java.util.Arrays.copyOf(p, (m + 1) * 2);
         closed[m * 2] = p[0];
         closed[m * 2 + 1] = p[1];
+        boolean[] keep = new boolean[m + 1];
         keep[0] = keep[m] = true;
-        // the point farthest from the first splits the ring, so both halves simplify well
         int far = 0;
-        long fd = -1;
+        double fd = -1;
         for (int k = 1; k < m; k++) {
-            long dx = p[k * 2] - p[0], dy = p[k * 2 + 1] - p[1];
-            if (dx * dx + dy * dy > fd) {
-                fd = dx * dx + dy * dy;
+            double d = Math.hypot(p[k * 2] - p[0], p[k * 2 + 1] - p[1]);
+            if (d > fd) {
+                fd = d;
                 far = k;
             }
         }
         keep[far] = true;
-        dp(closed, 0, far, 1.2, keep);
-        dp(closed, far, m, 1.2, keep);
+        dp(closed, 0, far, tol, keep);
+        dp(closed, far, m, tol, keep);
         int c = 0;
         for (int k = 0; k < m; k++) if (keep[k]) c++;
-        if (c < 3) return null;
-        int[] out = new int[c * 2];
+        double[] out = new double[c * 2];
         int o = 0;
         for (int k = 0; k < m; k++)
             if (keep[k]) {
                 out[o++] = p[k * 2];
                 out[o++] = p[k * 2 + 1];
             }
-        long area2 = 0;
-        for (int k = 0; k < c; k++) {
-            int k2 = (k + 1) % c;
-            area2 += (long) out[k * 2] * out[k2 * 2 + 1] - (long) out[k2 * 2] * out[k * 2 + 1];
-        }
-        if (Math.abs(area2) < 8) return null;
-        if (raster(out, PW, PH).interior.length < 1) return null;
         return out;
     }
 
-    private static void dp(int[] p, int a, int b, double tol, boolean[] keep) {
+    private static void dp(double[] p, int a, int b, double tol, boolean[] keep) {
         if (b <= a + 1) return;
         double ax = p[a * 2], ay = p[a * 2 + 1], bx = p[b * 2], by = p[b * 2 + 1];
         double dx = bx - ax, dy = by - ay, len = Math.sqrt(dx * dx + dy * dy);
@@ -439,13 +499,207 @@ public final class Layout {
         }
     }
 
+    /** Sides within this of a street direction (or a 45 degree step from it) take it. */
+    static final double SNAP = Math.toRadians(14);
+
+    /**
+     * Each side turned to the nearest street (or 45 degree) direction if it is within {@link #SNAP}, runs of sides
+     * that end up going the same way made one, and the corners put where the turned sides meet (or left where they
+     * were, when two sides are nearly parallel or the meeting point is far off). Null if fewer than three sides stay.
+     */
+    private static double[] straighten(double[] s, int m, double tol, float street) {
+        double[] dir = new double[m], mx = new double[m], my = new double[m], wt = new double[m];
+        for (int k = 0; k < m; k++) {
+            int k2 = (k + 1) % m;
+            double dx = s[k2 * 2] - s[k * 2], dy = s[k2 * 2 + 1] - s[k * 2 + 1];
+            dir[k] = snapAngle(Math.atan2(dy, dx), street);
+            mx[k] = (s[k * 2] + s[k2 * 2]) / 2;
+            my[k] = (s[k * 2 + 1] + s[k2 * 2 + 1]) / 2;
+            wt[k] = Math.hypot(dx, dy);
+        }
+        int start = -1;
+        for (int k = 0; k < m; k++)
+            if (!same(dir[(k + m - 1) % m], dir[k])) {
+                start = k;
+                break;
+            }
+        if (start < 0) return null;
+        double[] ld = new double[m], lx = new double[m], ly = new double[m], lw = new double[m];
+        int[] v0 = new int[m];
+        int ln = 0;
+        for (int j = 0; j < m; j++) {
+            int k = (start + j) % m;
+            if (ln > 0 && same(ld[ln - 1], dir[k])) {
+                lx[ln - 1] += mx[k] * wt[k];
+                ly[ln - 1] += my[k] * wt[k];
+                lw[ln - 1] += wt[k];
+                continue;
+            }
+            ld[ln] = dir[k];
+            lx[ln] = mx[k] * wt[k];
+            ly[ln] = my[k] * wt[k];
+            lw[ln] = wt[k];
+            v0[ln] = k;
+            ln++;
+        }
+        if (ln < 3) return null;
+        for (int i = 0; i < ln; i++) {
+            lx[i] /= Math.max(1e-9, lw[i]);
+            ly[i] /= Math.max(1e-9, lw[i]);
+        }
+        double[] out = new double[ln * 2];
+        double minSin = Math.sin(Math.toRadians(15));
+        for (int i = 0; i < ln; i++) {
+            int a = (i + ln - 1) % ln;
+            double ox = s[v0[i] * 2], oy = s[v0[i] * 2 + 1];
+            double ax = Math.cos(ld[a]), ay = Math.sin(ld[a]), bx = Math.cos(ld[i]), by = Math.sin(ld[i]);
+            double den = ax * by - ay * bx;
+            double rx = ox, ry = oy;
+            if (Math.abs(den) >= minSin) {
+                double qx = lx[i] - lx[a], qy = ly[i] - ly[a];
+                double t = (qx * by - qy * bx) / den;
+                double ix = lx[a] + ax * t, iy = ly[a] + ay * t;
+                if (Math.hypot(ix - ox, iy - oy) <= 3 * tol) {
+                    rx = ix;
+                    ry = iy;
+                }
+            }
+            out[i * 2] = rx;
+            out[i * 2 + 1] = ry;
+        }
+        return out;
+    }
+
+    /** Rounded to plot centers, kept on the grid, with repeated, in-line and spur corners dropped; null if under 3. */
+    private static int[] clean(double[] pts, int PW, int PH) {
+        if (pts == null) return null;
+        int m = pts.length / 2;
+        int[] p = new int[m * 2];
+        for (int k = 0; k < m; k++) {
+            p[k * 2] = (int) Math.max(0, Math.min(PW - 1, Math.round(pts[k * 2])));
+            p[k * 2 + 1] = (int) Math.max(0, Math.min(PH - 1, Math.round(pts[k * 2 + 1])));
+        }
+        boolean changed = true;
+        while (changed && m >= 3) {
+            changed = false;
+            for (int k = 0; k < m && m >= 3; k++) {
+                int a = (k + m - 1) % m, b = (k + 1) % m;
+                long ux = p[k * 2] - p[a * 2], uy = p[k * 2 + 1] - p[a * 2 + 1];
+                long vx = p[b * 2] - p[k * 2], vy = p[b * 2 + 1] - p[k * 2 + 1];
+                if ((ux == 0 && uy == 0) || ux * vy - uy * vx == 0) {
+                    System.arraycopy(p, (k + 1) * 2, p, k * 2, (m - k - 1) * 2);
+                    m--;
+                    changed = true;
+                    k--;
+                }
+            }
+        }
+        if (m < 3) return null;
+        return Arrays.copyOf(p, m * 2);
+    }
+
+    /** Does this closed outline keep clear of itself (no two sides that aren't neighbours touch)? */
+    static boolean simple(int[] p) {
+        int m = p.length / 2;
+        for (int i = 0; i < m; i++) {
+            int i2 = (i + 1) % m;
+            for (int j = i + 1; j < m; j++) {
+                int j2 = (j + 1) % m;
+                if (j == i2 || j2 == i) {
+                    // neighbours: they share a corner and must not fold back over each other
+                    continue;
+                }
+                if (touch(p[i * 2], p[i * 2 + 1], p[i2 * 2], p[i2 * 2 + 1], p[j * 2], p[j * 2 + 1], p[j2 * 2], p[j2 * 2 + 1])) return false;
+            }
+        }
+        return true;
+    }
+
+    private static long orient(long ax, long ay, long bx, long by, long cx, long cy) {
+        long v = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        return v > 0 ? 1 : v < 0 ? -1 : 0;
+    }
+
+    private static boolean onSeg(long ax, long ay, long bx, long by, long cx, long cy) {
+        return Math.min(ax, bx) <= cx && cx <= Math.max(ax, bx) && Math.min(ay, by) <= cy && cy <= Math.max(ay, by);
+    }
+
+    private static boolean touch(long ax, long ay, long bx, long by, long cx, long cy, long dx, long dy) {
+        long o1 = orient(ax, ay, bx, by, cx, cy), o2 = orient(ax, ay, bx, by, dx, dy);
+        long o3 = orient(cx, cy, dx, dy, ax, ay), o4 = orient(cx, cy, dx, dy, bx, by);
+        if (o1 != o2 && o3 != o4) return true;
+        if (o1 == 0 && onSeg(ax, ay, bx, by, cx, cy)) return true;
+        if (o2 == 0 && onSeg(ax, ay, bx, by, dx, dy)) return true;
+        if (o3 == 0 && onSeg(cx, cy, dx, dy, ax, ay)) return true;
+        return o4 == 0 && onSeg(cx, cy, dx, dy, bx, by);
+    }
+
+    /** The convex hull of the points (monotone chain), as a ring. */
+    private static double[] hull(double[] s, int m) {
+        Integer[] idx = new Integer[m];
+        for (int k = 0; k < m; k++) idx[k] = k;
+        final double[] q = s;
+        Arrays.sort(idx, new java.util.Comparator<Integer>() {
+            public int compare(Integer a, Integer b) {
+                int c = Double.compare(q[a * 2], q[b * 2]);
+                return c != 0 ? c : Double.compare(q[a * 2 + 1], q[b * 2 + 1]);
+            }
+        });
+        int[] h = new int[2 * m];
+        int k = 0;
+        for (int i = 0; i < m; i++) {
+            while (k >= 2 && cross(s, h[k - 2], h[k - 1], idx[i]) <= 0) k--;
+            h[k++] = idx[i];
+        }
+        for (int i = m - 2, t = k + 1; i >= 0; i--) {
+            while (k >= t && cross(s, h[k - 2], h[k - 1], idx[i]) <= 0) k--;
+            h[k++] = idx[i];
+        }
+        int c = Math.max(0, k - 1);
+        double[] out = new double[c * 2];
+        for (int i = 0; i < c; i++) {
+            out[i * 2] = s[h[i] * 2];
+            out[i * 2 + 1] = s[h[i] * 2 + 1];
+        }
+        return out;
+    }
+
+    private static double cross(double[] s, int o, int a, int b) {
+        return (s[a * 2] - s[o * 2]) * (s[b * 2 + 1] - s[o * 2 + 1]) - (s[a * 2 + 1] - s[o * 2 + 1]) * (s[b * 2] - s[o * 2]);
+    }
+
+    private static boolean same(double a, double b) {
+        double d = Math.abs(a - b) % Math.PI;
+        return Math.min(d, Math.PI - d) < Math.toRadians(1) && Math.cos(a - b) > 0;
+    }
+
+    /**
+     * An angle turned to the nearest of the street directions and 45 degree steps from them, or of plain 45 degree
+     * steps, if one is within SNAP (the streets' win a near tie).
+     */
+    static double snapAngle(double a, float street) {
+        double best = a, bd = SNAP;
+        for (int set = 0; set < 2; set++) {
+            if (set == 0 && Float.isNaN(street)) continue;
+            double base = set == 0 ? street : 0, bias = set == 0 ? Math.toRadians(3) : 0;
+            for (int k = -8; k <= 8; k++) {
+                double c = base + k * Math.PI / 4;
+                double dd = Math.abs(Math.atan2(Math.sin(a - c), Math.cos(a - c))) - bias;
+                if (dd < bd) {
+                    bd = dd;
+                    best = c;
+                }
+            }
+        }
+        return best;
+    }
+
     /**
      * Can this outline be added as a haven? Null if so, else why not. It must be clear of other havens, or wholly
-     * inside one's interior, or hold others wholly inside its own interior.
+     * inside one's interior, or hold others wholly inside its own interior. There is no limit on how many: money is.
      */
     public String canAddHaven(int[] poly) {
         if (poly == null) return "Draw a bigger haven";
-        if (hN >= maxHavens) return "No more havens: " + maxHavens + " at most";
         Raster r = raster(poly, PW, PH);
         if (r.interior.length < 1) return "Draw a bigger haven";
         boolean[] mine = new boolean[PW * PH], myIn = new boolean[PW * PH];
