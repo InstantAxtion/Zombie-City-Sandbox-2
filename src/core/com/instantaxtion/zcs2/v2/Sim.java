@@ -750,7 +750,7 @@ public final class Sim {
     /** The intact haven sheltering a cell (walking up from the innermost haven whose interior it is in), or -1. */
     public int shelterOf(int c) {
         int h = lay.havenAt[lay.plotOfCell(c)] - 1;
-        for (int d = 0; h >= 0 && d < 16; d++) {
+        for (int d = 0; h >= 0 && d <= lay.hN; d++) {
             if (!breached[h]) return h;
             h = lay.hParent[h];
         }
@@ -760,7 +760,7 @@ public final class Sim {
     /** Free reloads: half the building inside a haven that's intact (or an intact one around it). */
     boolean supplied(int b) {
         int h = lay.bSupply[b];
-        for (int d = 0; h >= 0 && d < 16; d++) {
+        for (int d = 0; h >= 0 && d <= lay.hN; d++) {
             if (!breached[h]) return true;
             h = lay.hParent[h];
         }
@@ -771,7 +771,7 @@ public final class Sim {
     public boolean works(int b) {
         if (bDown[b] || town.bClass[b] == 0) return false;
         int h = lay.bFull[b];
-        for (int d = 0; h >= 0 && d < 16; d++) {
+        for (int d = 0; h >= 0 && d <= lay.hN; d++) {
             if (!breached[h]) return true;
             h = lay.hParent[h];
         }
@@ -1400,7 +1400,7 @@ public final class Sim {
             if (lay.wallAt[q] != 0) return false;
             int in = lay.havenAt[q] - 1;
             boolean within = false;
-            for (int d = 0; in >= 0 && d < 16; d++) {
+            for (int d = 0; in >= 0 && d <= lay.hN; d++) {
                 if (in == h) within = true;
                 in = lay.hParent[in];
             }

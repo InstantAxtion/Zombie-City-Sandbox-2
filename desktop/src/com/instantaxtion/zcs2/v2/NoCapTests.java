@@ -80,6 +80,12 @@ final class NoCapTests {
                 int[] across = {c + 55, c - 10, c + 70, c - 10, c + 70, c + 10, c + 55, c + 10};
                 check(ln.canAddHaven(across) != null, "overlapping walls are still refused");
                 Sim s = new Sim(t, sc, nest, pop);
+                // with the 19 inner ones breached, the outermost still shelters the middle (3.0.1 looked 16 deep)
+                int mid = (c * 2 + 1) * t.W + c * 2 + 1;
+                check(s.shelterOf(mid) == 19, "the innermost shelters the middle: " + s.shelterOf(mid));
+                for (int h = 1; h < 20; h++) s.breached[h] = true;
+                check(s.shelterOf(mid) == 0, "past 16 breached levels, the outermost: " + s.shelterOf(mid));
+                for (int h = 1; h < 20; h++) s.breached[h] = false;
                 Tests.run(s, 300);
                 check(s.outcome == Sim.RUNNING || s.outcome == Sim.WON || s.outcome == Sim.LOST, "the battle runs");
                 // a plan with any number of havens saves and reads back

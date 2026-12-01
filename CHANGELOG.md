@@ -13,7 +13,7 @@ No limit on what you place, havens that look like walled safe zones, and people 
   planning and in battle. Gone: the haven limit (2, or 5 with the Extra havens edge, and its "No more havens"
   refusal), 8 lanes and 6 rally points (and their "No more ..." refusals), only 16 precincts and 8 loudspeakers
   working in a battle, 96 officer groups (more spilled into the last one), 64 scheduled ability arrivals (a full
-  loadout has 65 charges), nesting deeper than 16 havens, and the plan file's own bounds (64 havens, 4,096 barriers,
+  loadout has 65 charges), havens nested deeper than 16 (shelter, free reloads and class buildings looked no further), and the plan file's own bounds (64 havens, 4,096 barriers,
   lanes or rally points). Still refused: overlapping havens, a lasso too small, a unit on an occupied building or off
   a building, hazards off the street or on something, gates off a wall or under a building, anything unaffordable,
   levelling past a unit's top tier or an ability past level 5. Kept as they were: a precinct's 30 officers at a time
