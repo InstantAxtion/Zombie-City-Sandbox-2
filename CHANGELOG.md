@@ -5,6 +5,72 @@ Every release of Zombie City Sandbox 2, newest first. The version lives in one p
 `versionCode` as major × 100 + minor × 10 + patch (2.0.0 is 200). The in-game "What's new" screen
 (`Texts.WHATS_NEW`) says the same in a few lines. 2.3 was never released: its polish is part of 3.0.
 
+## 3.1.0 (in progress)
+
+### Fixes
+
+Each has a regression test in `desktop/.../FixTests.java` (`./test.sh fix`); docs/V3_DESIGN.md says each new rule
+where it belongs, tagged [O, 3.1].
+
+- **A haven round the whole map won at once.** The lasso was clamped to the map, so a haven could wall in every
+  home and every road out; the outbreak found nowhere to start and the battle ended on its first step with Legend.
+  Havens now keep 2 plots off the map's edge (the lasso is clamped there, `Layout.canAddHaven` refuses an outline on
+  the edge plots), and the outbreak always has at least one point: anywhere open outside every haven, else (a plan
+  from before) the least-covered home. (`fix.haven-whole-map`)
+- **Zombies never attacked barriers.** Their scent field treated barriers as nothing to reach, so a ring of barriers
+  made a haven untouchable. The zombies' fields now cross a standing barrier at a price by its level (3 to 22 cells a
+  cell), so zombies go round a barrier when that's shorter and batter through it when not; bloaters burst on
+  barriers too. (`fix.barriers-attacked`)
+- **Gates on 45° and slanted sides led nowhere.** A slanted side's wall plots step like stairs and touch the inside
+  and outside only corner to corner, so a one-plot gate there connected nothing (none of a diamond haven's gates
+  worked, and 3.0.2's lasso snaps to 45°). A gate now opens the wall plot beside it when it needs to (one gate, one
+  $15), worked out on the 4 m cells as the battle moves people; a plot where no way through can be made is refused
+  with a message, and tapping either plot of a two-plot gate removes it. Tested on a diamond, a square, real lassos
+  (45° and 30° streets) and a free shape: every accepted gate leads people in and out and zombies can reach it.
+  (`fix.gates-every-side`)
+- **Lift choppers saved people with no haven.** With no intact haven they flew people out of town as saved. Now they
+  take nobody while no haven is intact, make for another intact haven if theirs falls on the way, and keep people
+  aboard if none is left. (`fix.lift-chopper`)
+- **Guns shot zombies already killed that step** (the step's spatial hash still listed them, and their slots could be
+  reused): units, marksmen, officers, the gun chopper, mines and oil, and zombies choosing whom to chase (the bitten)
+  now skip whoever isn't what they look for. (`fix.no-shooting-the-dead`)
+- **Gunfire was lost in a save.** What people had heard in the last second wasn't saved or hashed, so a battle read
+  back could play on differently. It is now (battle state version 3; versions 1 and 2 still read, their hashes
+  unchanged). (`fix.gunfire-saved`)
+- **Airlift buildings took the sheltered first.** They now take people outside havens only. (`fix.airlift-outside-only`)
+- **The adaptive assist stuck high, and plans over budget started.** Losses counted to 9 but the assist only to 3, so
+  a win after five losses didn't lower it; they now count to 3 (and free play's assist is read from the record its
+  results go to, which it wasn't). Retry kept the plan with less money: READY is refused while the plan costs more
+  than the stage's money or the loadout more than its skill points (a message, and the figure over turns red and
+  flashes), and a saved battle whose plan doesn't fit its stage isn't loaded. (`fix.adaptive-and-budget`,
+  `fix.ready-over-budget`)
+- **People aboard a lift chopper counted as neither alive nor saved.** They count as alive, and as saved if the
+  battle ends while they're aboard. (`fix.lift-chopper`)
+- **A zombie turned on a gate stood there for ever** (zombies can't stand on a gate) and kept the straggler countdown
+  from starting. It now steps off the way its scent leads. (`fix.gate-zombie-steps-off`)
+- **Smaller** (`fix.small`): wary people standing in a lane follow it, as the design says (calm and wary); on Brutal
+  the gun chopper's bursts hit people within 3 m of its target (the design's "everything but the gunship hits people
+  on Brutal"; the ability table now says so); the harm blasts do to people adds up as fire's did (a 10-damage mortar
+  shell or rocket never hurt anyone before, even on Brutal); precinct officers reach 120 m (the reference's ~120 m;
+  troopers and militia stay at 70 m). Documented, not changed: the mortar's 40 m dead zone, edge waves coming on top
+  of the outbreak rather than instead of it, and the precinct cap of 30 (with why).
+- **Divers followed a stale field.** The divers' field was made at Ready and read lower than the dry way, so the
+  first divers headed for where people had been at the start until it was rebuilt; it now waits for the first divers.
+  (Found by `sim.stragglers`, which also now moves the turning with the zombies it sets aside.)
+
+Balance (`./test.sh balance`, the quick run): every game has the same result as in 3.0.2; the shares saved move by
+under a point and the battle lengths shift (the bites and chases now go to people actually there, and one dead
+zombie's slot is no longer shot at):
+
+| Game | 3.0.2 | 3.1.0 |
+|---|---|---|
+| Prairie Watch 2, nothing | lost, 13.9 min | lost, 11.8 min |
+| Prairie Watch 1 / 2, basic | won 35.7% Valor, 2.5 min / 40.6% Laurel, 2.1 min | won 36.2% Valor, 4.9 min / 41.6% Laurel, 15.9 min |
+| Prairie Watch 3, good / excellent | won 34.3% Valor, 22.8 min / 55.0% Laurel, 17.3 min | won 34.3% Valor, 19.3 min / 55.1% Laurel, 18.4 min |
+| Twin Rivers 2, nothing | lost, 11.4 min | lost, 10.7 min |
+| Twin Rivers 1 / 2, basic | won 53.8% Laurel, 2.9 min / 40.6% Laurel, 10.4 min | won 54.6% Laurel, 6.1 min / 40.7% Laurel, 14.3 min |
+| Twin Rivers 3, good / excellent | won 37.9% Valor, 19.8 min / 60.1% Legend, 20.1 min | won 38.0% Valor, 23.2 min / 60.2% Legend, 21.0 min |
+
 ## 3.0.2 (2026-12-01)
 
 No limit on what you place, havens that look like walled safe zones, and people you can see.

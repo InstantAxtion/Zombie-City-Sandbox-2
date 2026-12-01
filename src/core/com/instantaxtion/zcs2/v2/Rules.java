@@ -290,7 +290,8 @@ public final class Rules {
     public static final float FIRE_RADIUS = 50, FIRE_SECONDS = 30, FIRE_DPS = 10;
     public static final float DEMOLISH_BRIDGE = 1500, DEMOLISH_REACH = 20;
     public static final int GUNCOPTER_ROUNDS = 200;
-    public static final float GUNCOPTER_RANGE = 60, GUNCOPTER_SPEED = 30, GUNCOPTER_AWAY = 30;
+    /** The gun chopper's reach, speed and time away; on Brutal its bursts hit people within GUNCOPTER_SPLASH of its target. */
+    public static final float GUNCOPTER_RANGE = 60, GUNCOPTER_SPEED = 30, GUNCOPTER_AWAY = 30, GUNCOPTER_SPLASH = 3;
     public static final int LIFT_SEATS = 60;
     public static final float LIFT_SPEED = 25;
     public static final float GUNSHIP_RADIUS = 150, GUNSHIP_ON = 60, GUNSHIP_OFF = 30, GUNSHIP_BARRAGE_EVERY = 6,
@@ -373,6 +374,8 @@ public final class Rules {
             GATE_WALK_IN = 60, PANIC_GATE = 150;
     public static final float OFFICER_RANGE = 70, OFFICER_DMG = 5, OFFICER_EVERY = 1, OFFICER_SPEED = 1.6f,
             GUARD_LEASH = 30, KITE = 12;
+    /** A precinct's officers see and shoot this far (the reference's police reach ~120 m [R]; troopers and militia 70). */
+    public static final float POLICE_RANGE = 120;
     public static final float HUMAN_HP = 20;
 
     // ------------------------------------------------------------------ winning

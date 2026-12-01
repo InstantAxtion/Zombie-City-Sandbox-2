@@ -6,7 +6,7 @@ public final class Texts {
     }
 
     /** The one place the version lives: build.sh makes versionName from it and versionCode = major*100+minor*10+patch. */
-    public static final String VERSION = "3.0.2";
+    public static final String VERSION = "3.1.0";
 
     public static final String NAME = "Zombie City Sandbox 2";
     public static final String TAGLINE = "Wall in, hold out, save the town";

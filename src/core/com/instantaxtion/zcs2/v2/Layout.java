@@ -23,6 +23,11 @@ public final class Layout {
     public int wN;
     public int[] wPlot, wHaven, wSide, wLevel;
     public boolean[] wGate, wUnder;
+    /**
+     * For a gate plot, the plot of the gate the player placed that opened it (itself, or the gate next to it when a
+     * gate on a corner or a 45 degree staircase needs a second plot to let anyone through), else -1.
+     */
+    public int[] wGateOf;
 
     // ---- havens
     public final int hN;
@@ -115,6 +120,7 @@ public final class Layout {
         wLevel = new int[cap];
         wGate = new boolean[cap];
         wUnder = new boolean[cap];
+        wGateOf = new int[cap];
         for (int h : order)
             for (int k = 0; k < walls[h].length; k++) {
                 int q = walls[h][k];
@@ -127,10 +133,21 @@ public final class Layout {
         for (int w = 0; w < wN; w++) {
             wLevel[w] = Math.max(1, Math.min(Rules.WALL_LEVELS, p.levelOf(wPlot[w])));
             wUnder[w] = openCells(wPlot[w]) == 0;
-            wGate[w] = wHaven[w] >= 0 && !wUnder[w] && p.isGate(wPlot[w]);
-            if (wHaven[w] >= 0) {
-                hWalls[wHaven[w]]++;
-                if (wGate[w]) hGates[wHaven[w]]++;
+            wGateOf[w] = -1;
+            if (wHaven[w] >= 0) hWalls[wHaven[w]]++;
+        }
+        // gates: each placed gate opens the plots it needs to lead from inside to outside (one on a straight side,
+        // two on a corner or a 45 degree staircase); one that can lead nowhere isn't a gate [O, 3.1]
+        for (int k = 0; k < p.gates.n; k++) {
+            int q = p.gates.a[k];
+            int[] open = gateOpening(q);
+            if (open == null) continue;
+            hGates[wHaven[wallAt[q] - 1]]++;
+            for (int o : open) {
+                int w = wallAt[o] - 1;
+                if (wGate[w] && wGateOf[w] == wPlot[w]) continue; // a placed gate of its own
+                wGate[w] = true;
+                wGateOf[w] = q;
             }
         }
         for (int h = 0; h < hN; h++) {
@@ -230,13 +247,123 @@ public final class Layout {
         return town.bClass[b] != 0 && bFull[b] >= 0;
     }
 
+    // ------------------------------------------------------------------ gates
+
+    /**
+     * The wall plots a gate placed on plot q opens so people can walk through it from the haven's inside to its
+     * outside: q alone when that does it (a straight side), else q and the wall plot beside it that makes the way
+     * (a corner, or a side at 45 degrees, whose plots touch the inside and the outside only corner to corner); null
+     * when no way through can be made there (not a haven's wall, under a building, or water or buildings on a side).
+     * Worked out on the 4 m cells, as the battle's fields step (4-connected).
+     */
+    public int[] gateOpening(int q) {
+        if (q < 0 || q >= PW * PH) return null;
+        int w = wallAt[q] - 1;
+        if (w < 0 || wHaven[w] < 0 || wUnder[w]) return null;
+        int h = wHaven[w];
+        if (leadsThrough(h, q, -1)) return new int[]{q};
+        int qx = q % PW, qy = q / PW;
+        for (int d = 0; d < 4; d++) {
+            int nx = qx + DQX[d], ny = qy + DQY[d];
+            if (nx < 0 || ny < 0 || nx >= PW || ny >= PH) continue;
+            int o = ny * PW + nx, w2 = wallAt[o] - 1;
+            if (w2 < 0 || wHaven[w2] != h || wUnder[w2]) continue;
+            if (leadsThrough(h, q, o)) return new int[]{q, o};
+        }
+        return null;
+    }
+
+    private static final int[] DQX = {1, -1, 0, 0}, DQY = {0, 0, 1, -1};
+
+    /** Why a gate can't go on plot q (null if it can). */
+    public String gateProblem(int q) {
+        int w = q >= 0 && q < PW * PH ? wallAt[q] - 1 : -1;
+        if (w < 0) return "Tap on a haven's wall";
+        if (wHaven[w] < 0) return "Gates go in havens' walls, not barriers";
+        if (wUnder[w]) return "That wall runs through a building: no way through there";
+        if (gateOpening(q) == null) return "A gate there would lead nowhere (buildings or water in the way): try another plot";
+        return null;
+    }
+
+    /** Is plot q inside haven h (its interior, or a haven nested in it), not on a wall? */
+    boolean insideHaven(int q, int h) {
+        if (wallAt[q] != 0) return false;
+        int k = havenAt[q] - 1;
+        for (int d = 0; k >= 0 && d <= hN; d++) {
+            if (k == h) return true;
+            k = hParent[k];
+        }
+        return false;
+    }
+
+    /**
+     * With wall plots a and b (b may be -1) of haven h open, does a run of their open cells touch an open cell inside
+     * the haven and one outside it (4-connected)?
+     */
+    private boolean leadsThrough(int h, int a, int b) {
+        int W = town.W, H = town.H;
+        int[] cells = new int[8];
+        int n = 0;
+        for (int k = 0; k < 2; k++) {
+            int q = k == 0 ? a : b;
+            if (q < 0) continue;
+            int px = q % PW, py = q / PW;
+            for (int dy = 0; dy < 2; dy++)
+                for (int dx = 0; dx < 2; dx++) {
+                    int cx = px * 2 + dx, cy = py * 2 + dy;
+                    if (cx < W && cy < H && !town.solid(cy * W + cx)) cells[n++] = cy * W + cx;
+                }
+        }
+        // the runs of open gate cells (at most 8 of them: a tiny flood fill)
+        int[] run = new int[n];
+        Arrays.fill(run, -1);
+        int runs = 0;
+        for (int s = 0; s < n; s++) {
+            if (run[s] >= 0) continue;
+            run[s] = runs;
+            for (boolean grew = true; grew; ) {
+                grew = false;
+                for (int i = 0; i < n; i++) {
+                    if (run[i] != runs) continue;
+                    for (int j = 0; j < n; j++) {
+                        int ddx = Math.abs(cells[i] % W - cells[j] % W), ddy = Math.abs(cells[i] / W - cells[j] / W);
+                        if (run[j] < 0 && ddx + ddy == 1) {
+                            run[j] = runs;
+                            grew = true;
+                        }
+                    }
+                }
+            }
+            runs++;
+        }
+        for (int r = 0; r < runs; r++) {
+            boolean in = false, out = false;
+            for (int i = 0; i < n; i++) {
+                if (run[i] != r) continue;
+                int cx = cells[i] % W, cy = cells[i] / W;
+                for (int d = 0; d < 4; d++) {
+                    int nx = cx + DQX[d], ny = cy + DQY[d];
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                    int c = ny * W + nx;
+                    if (town.solid(c)) continue;
+                    int q = plotOfCell(c);
+                    if (wallAt[q] != 0) continue;
+                    if (insideHaven(q, h)) in = true;
+                    else out = true;
+                }
+            }
+            if (in && out) return true;
+        }
+        return false;
+    }
+
     // ------------------------------------------------------------------ costs
 
     private void costs() {
         Plan p = plan;
         costWalls = wN * Rules.WALL_COST;
         for (int w = 0; w < wN; w++) {
-            if (wGate[w]) costGates += Rules.GATE_COST;
+            if (wGate[w] && wGateOf[w] == wPlot[w]) costGates += Rules.GATE_COST;
             for (int l = 1; l < wLevel[w]; l++) costLevels += Rules.wallLevelCost(l);
         }
         costHavens = Rules.havensCost(hN, p.edge);
@@ -381,9 +508,11 @@ public final class Layout {
         // plot units, vertices at plot centers (u = x / 8 - 0.5); points closer than half a plot merged
         double[] p = new double[n * 2];
         int m = 0;
+        // kept off the map's edge (a haven's walls may not use the plots there: the outbreak must have somewhere to be)
+        int e = EDGE_MARGIN;
         for (int k = 0; k < n; k++) {
-            double u = Math.max(0, Math.min(PW - 1, xy[k * 2] / Rules.PLOT - 0.5));
-            double v = Math.max(0, Math.min(PH - 1, xy[k * 2 + 1] / Rules.PLOT - 0.5));
+            double u = Math.max(e, Math.min(PW - 1 - e, xy[k * 2] / Rules.PLOT - 0.5));
+            double v = Math.max(e, Math.min(PH - 1 - e, xy[k * 2 + 1] / Rules.PLOT - 0.5));
             if (m > 0 && Math.hypot(p[m * 2 - 2] - u, p[m * 2 - 1] - v) < 0.5) continue;
             p[m * 2] = u;
             p[m * 2 + 1] = v;
@@ -576,8 +705,8 @@ public final class Layout {
         int m = pts.length / 2;
         int[] p = new int[m * 2];
         for (int k = 0; k < m; k++) {
-            p[k * 2] = (int) Math.max(0, Math.min(PW - 1, Math.round(pts[k * 2])));
-            p[k * 2 + 1] = (int) Math.max(0, Math.min(PH - 1, Math.round(pts[k * 2 + 1])));
+            p[k * 2] = (int) Math.max(EDGE_MARGIN, Math.min(PW - 1 - EDGE_MARGIN, Math.round(pts[k * 2])));
+            p[k * 2 + 1] = (int) Math.max(EDGE_MARGIN, Math.min(PH - 1 - EDGE_MARGIN, Math.round(pts[k * 2 + 1])));
         }
         boolean changed = true;
         while (changed && m >= 3) {
@@ -695,11 +824,26 @@ public final class Layout {
     }
 
     /**
+     * Plots from the map's edge a haven's walls must keep (so the map's edge plots are never all walled in: there is
+     * always ground outside every haven for the outbreak) [O, 3.1].
+     */
+    public static final int EDGE_MARGIN = 2;
+
+    /** Are all an outline's corners (so all its walls) at least {@link #EDGE_MARGIN} plots from the map's edge? */
+    public static boolean offEdge(int[] poly, int PW, int PH) {
+        for (int k = 0; k + 1 < poly.length; k += 2)
+            if (poly[k] < EDGE_MARGIN || poly[k + 1] < EDGE_MARGIN || poly[k] > PW - 1 - EDGE_MARGIN || poly[k + 1] > PH - 1 - EDGE_MARGIN)
+                return false;
+        return true;
+    }
+
+    /**
      * Can this outline be added as a haven? Null if so, else why not. It must be clear of other havens, or wholly
      * inside one's interior, or hold others wholly inside its own interior. There is no limit on how many: money is.
      */
     public String canAddHaven(int[] poly) {
         if (poly == null) return "Draw a bigger haven";
+        if (!offEdge(poly, PW, PH)) return "Keep the haven off the map's edge: the outbreak must have somewhere to start";
         Raster r = raster(poly, PW, PH);
         if (r.interior.length < 1) return "Draw a bigger haven";
         boolean[] mine = new boolean[PW * PH], myIn = new boolean[PW * PH];

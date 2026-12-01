@@ -192,6 +192,8 @@ final class NoCapTests {
         Tests.test("nocap.perf-20-havens-300-units", new Tests.Test() {
             public void run() throws Exception {
                 Scenario sc = Tests.scenario("Lindau", 21, 5);
+                sc.moneyMul = 6; // a rule change: money enough for all of it (a battle over budget isn't loaded, 3.1)
+                sc.spBonus = 10;
                 Town t = sc.buildTown();
                 int[] pop = Layout.spread(t, sc.people);
                 long l0 = System.nanoTime();

@@ -940,10 +940,18 @@ final class Play {
             lab[3] = "zombie hp";
         }
         int[] colors = sim == null ? STAT_PLAN : STAT_LIVE;
+        // over the money or the skill points (a retry with less of them): the figure in red, flashing after a refused Ready
+        boolean flash = overBudgetAt != 0 && System.nanoTime() - overBudgetAt < 2_000_000_000L
+                && (System.nanoTime() - overBudgetAt) / 250_000_000L % 2 == 0;
         for (int k = 0; k < cols; k++) {
             float cx = x0 + cw * k + cw / 2;
             ui.box(x0 + cw * k, x0 + cw * (k + 1));
-            ui.textFit(v[k], cx, t0 + 30 * d, cw - 6 * d, 17, colors[k], Gfx.ALIGN_CENTER, true);
+            boolean over = sim == null && (k == 0 ? moneyLeft() < 0 : k == 1 && spLeft() < 0);
+            if (over && flash) {
+                g.color(0x33D7263D);
+                g.fillRect(x0 + cw * k + 2 * d, t0 + 12 * d, cw - 4 * d, 40 * d);
+            }
+            ui.textFit(v[k], cx, t0 + 30 * d, cw - 6 * d, 17, over ? 0xFFD7263D : colors[k], Gfx.ALIGN_CENTER, true);
             ui.textFit(lab[k], cx, t0 + 47 * d, cw - 6 * d, Ui.T_TINY, Ui.PANEL_MUTED, Gfx.ALIGN_CENTER, false);
             ui.unbox();
         }
@@ -951,6 +959,8 @@ final class Play {
     }
 
     private final String[] statValues = new String[4], statLabels = new String[4];
+    /** When Ready was last refused for a plan over the money or skill points (System.nanoTime), or 0. */
+    long overBudgetAt;
     private static final int[] STAT_PLAN = {0xFF1C2330, 0xFF7C3AED, 0xFF2FA36B, 0xFF1C2330},
             STAT_LIVE = {0xFF1C2330, 0xFF2FA36B, 0xFFD7263D, 0xFF8E1B2A};
 
@@ -1653,6 +1663,16 @@ final class Play {
 
     /** Ready: warnings first (a haven with no gate, few protected), then the battle. */
     void ready(boolean anyway) {
+        // a plan the stage can't pay for (a retry with less money keeps the old plan) doesn't start
+        String over = Sim.budgetProblem(sc, lay);
+        if (over != null) {
+            readyWarn = false;
+            overBudgetAt = System.nanoTime();
+            game.toast(over);
+            game.audio.ui(Sfx.LOST, 0.5f, 1.3f);
+            game.haptic(Game.H_WARN);
+            return;
+        }
         if (!anyway) {
             StringBuilder w = new StringBuilder();
             for (int h = 0; h < lay.hN; h++)
@@ -1988,13 +2008,21 @@ final class Play {
         }
         byte[] before = plan.toBytes();
         int q = lay.wPlot[w], k = plan.gates.indexOf(q);
+        // the second plot of a gate on a corner or a 45 degree side belongs to the gate placed beside it
+        if (k < 0 && lay.wGate[w] && lay.wGateOf[w] >= 0) k = plan.gates.indexOf(lay.wGateOf[w]);
         if (k >= 0) {
             plan.gates.removeAt(k);
             commit(before, "Gate removed");
-        } else {
-            plan.gates.add(q);
-            commit(before, "Gate added to haven " + (lay.wHaven[w] + 1));
+            return;
         }
+        String why = lay.gateProblem(q);
+        if (why != null) {
+            game.toast(why);
+            return;
+        }
+        plan.gates.add(q);
+        commit(before, lay.gateOpening(q).length > 1 ? "Gate added to haven " + (lay.wHaven[w] + 1) + " (two plots wide on this side)"
+                : "Gate added to haven " + (lay.wHaven[w] + 1));
     }
 
     private void tapLevel(float wx, float wy) {
@@ -2104,6 +2132,7 @@ final class Play {
         int w = wallNear(wx, wy);
         if (w >= 0) {
             int q = lay.wPlot[w];
+            if (!plan.isGate(q) && lay.wGate[w] && lay.wGateOf[w] >= 0) q = lay.wGateOf[w];
             if (plan.isGate(q)) {
                 plan.gates.removeAt(plan.gates.indexOf(q));
                 commit(before, "Gate removed");
