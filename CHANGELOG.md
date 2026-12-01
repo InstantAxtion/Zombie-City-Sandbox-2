@@ -71,6 +71,26 @@ zombie's slot is no longer shot at):
 | Twin Rivers 1 / 2, basic | won 53.8% Laurel, 2.9 min / 40.6% Laurel, 10.4 min | won 54.6% Laurel, 6.1 min / 40.7% Laurel, 14.3 min |
 | Twin Rivers 3, good / excellent | won 37.9% Valor, 19.8 min / 60.1% Legend, 20.1 min | won 38.0% Valor, 23.2 min / 60.2% Legend, 21.0 min |
 
+- **No British towns, accurately.** The United Kingdom's outline is OpenStreetMap's boundaries (GB, Northern
+  Ireland, Man, Jersey with the Écréhous and Minquiers, Guernsey, Gibraltar, the territories and the Cyprus bases),
+  buffered at sea and exact on land borders (`tools/uk-outline.py`, `UkOutline.java`); a box is refused if it overlaps
+  it anywhere, not only at its corners; Overpass's `is_in` is a second check. Rosslea and Newtownbutler are refused;
+  Lifford, Blacklion, Pettigo, Carlingford and La Línea are not. Picks that wrap the date line or a pole are refused.
+- **Pinch over a drawing tool**: a second finger gives up the lasso (or caltrops) and the gesture only pans and
+  zooms until every finger is up, whichever lifts first; nothing stays stuck on screen.
+- **Downloads**: Cancel drops the connection and leaves at once; a 200 answer with a runtime error says the service
+  is busy; ways missing nodes are left out (many: the answer is refused); a building multipolygon's inner rings are
+  courtyards, not buildings; unplayable places (no people, no streets, one building or a lake over the box) aren't
+  kept; friendly messages instead of raw errors; Retry-After honoured; a second Overpass server; progress from the
+  bytes on the wire; 35 MB cap, compact node storage, only the tags used, no huge relations; out of memory says so.
+- **Saves survive a power cut**: synced before the rename, nothing deleted first, a .bak of the game, the places list
+  and each place, read when the file is damaged or missing. Places live in `places/` and are backed up with the game
+  (3.0's are moved there), so a restored save finds its town.
+- **Android**: one audio thread at a time, the sounds made once, audio focus, quiet when headphones come out or the
+  app is away; system-bar and gesture insets (Android 15 edge to edge); 60 fps cap on 120 Hz screens; the screen kept
+  on only in planning and battles; no static reference to the activity; a 3:4 column on landscape tablets; a cheap
+  map scan at start. `RELEASE=1 ./build.sh` refuses a platform older than android-34.
+
 ## 3.0.2 (2026-12-01)
 
 No limit on what you place, havens that look like walled safe zones, and people you can see.

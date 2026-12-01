@@ -59,6 +59,8 @@ public final class Game {
     private int loadingFrames, loadingThumb = -1;
     private Job job;
     private volatile boolean jobCancel;
+    /** The place download under way (cancelled from the UI thread at once: see {@link #cancelDownload}). */
+    private Places.Fetch fetch;
     private String error;
     private String continueInfo;
     // difficulty choices (kept)
@@ -94,6 +96,8 @@ public final class Game {
     private final int[] pid = {-1, -1};
     private final float[] px = new float[2], py = new float[2], sx0 = new float[2], sy0 = new float[2];
     private boolean dragging, pinching, downOnButton, mapDrawing, trayDragging;
+    /** A second finger landed in this gesture: it's a pinch (and pan) until every finger is up, never a drag or a tap. */
+    private boolean multi;
     private int[] downTarget;
     private float lastTapX, lastTapY;
     private long lastTapAt;
@@ -895,11 +899,12 @@ public final class Game {
                     Ui.T_SMALL, Ui.MUTED, Gfx.ALIGN_LEFT, false);
             return;
         }
-        boolean blocked = Places.boxBlocked(wm.pickLat, wm.pickLon, Places.BOX_M);
+        String refusal = Places.refusal(wm.pickLat, wm.pickLon);
+        boolean blocked = refusal != null;
         String where = String.format(java.util.Locale.US, "%.3f°%s, %.3f°%s", Math.abs(wm.pickLat), wm.pickLat >= 0 ? "N" : "S",
                 Math.abs(wm.pickLon), wm.pickLon >= 0 ? "E" : "W");
         ui.textFit(blocked ? "Not here" : "This place", x, y + 30 * d, room, Ui.T_H2, Ui.TEXT, Gfx.ALIGN_LEFT, true);
-        ui.textFit(blocked ? "Places in the United Kingdom can't be played" : where, x, y + 52 * d, room, Ui.T_SMALL,
+        ui.textFit(blocked ? refusal : where, x, y + 52 * d, room, Ui.T_SMALL,
                 blocked ? Ui.AMBER : Ui.MUTED, Gfx.ALIGN_LEFT, false);
         ui.textFit(Places.ATTRIBUTION, x, y + 72 * d, room, Ui.T_TINY, Ui.FAINT, Gfx.ALIGN_LEFT, false);
         ui.button(pad + 8 * d, y + 86 * d, w - 16 * d, 52 * d, blocked ? "Pick somewhere else" : "Fetch this place",
@@ -910,23 +915,31 @@ public final class Game {
         jobCancel = false;
         loadingShare = -1;
         loadingNote = "Asking OpenStreetMap";
+        final Places.Fetch f = new Places.Fetch();
+        fetch = f;
         load("this place", -2, new Job() {
             Maps.Entry got;
 
             void work() throws Exception {
-                got = Places.download(pf, lat, lon, new Places.Progress() {
-                    public void progress(String what, float share) {
-                        loadingNote = what;
-                        loadingShare = share;
-                    }
+                try {
+                    got = Places.download(pf, lat, lon, new Places.Progress() {
+                        public void progress(String what, float share) {
+                            if (f.cancelled()) return; // (an abandoned download doesn't write on the next one's screen)
+                            loadingNote = what;
+                            loadingShare = share;
+                        }
 
-                    public boolean cancelled() {
-                        return jobCancel;
-                    }
-                });
+                        public boolean cancelled() {
+                            return f.cancelled();
+                        }
+                    }, f);
+                } catch (Throwable e) {
+                    throw new java.io.IOException(Places.friendly(e));
+                }
             }
 
             void finish() {
+                fetch = null;
                 List<Maps.Entry> maps = Maps.list();
                 for (int k = 0; k < maps.size(); k++) if (maps.get(k).id == got.id) fTown = k;
                 saveFree();
@@ -1415,7 +1428,7 @@ public final class Game {
         saveProgress();
         result = r;
         tutorial = null;
-        pf.delete(SaveIO.SLOT);
+        SaveIO.erase(pf, SaveIO.SLOT);
         refreshContinue();
         p.view.recycle();
         play = null;
@@ -1463,11 +1476,16 @@ public final class Game {
         }
     }
 
+    /** The saved game's title for the menu's Continue line, or null if there's none to continue. */
+    String continueTitle() {
+        return continueInfo;
+    }
+
     private void refreshContinue() {
         continueInfo = null;
-        if (!pf.exists(SaveIO.SLOT)) return;
+        if (!SaveIO.exists(pf, SaveIO.SLOT)) return;
         try {
-            SaveIO.Loaded l = SaveIO.header(SaveIO.read(pf, SaveIO.SLOT));
+            SaveIO.Loaded l = SaveIO.header(SaveIO.readGood(pf, SaveIO.SLOT, SaveIO.GAME));
             continueInfo = l.scenario.title;
         } catch (Exception e) {
             continueInfo = null;
@@ -1481,7 +1499,7 @@ public final class Game {
 
             void work() throws Exception {
                 try {
-                    l = SaveIO.fromBytes(SaveIO.read(pf, SaveIO.SLOT));
+                    l = SaveIO.fromBytes(SaveIO.readGood(pf, SaveIO.SLOT, SaveIO.GAME));
                 } catch (Exception e) {
                     throw new java.io.IOException("Couldn't load the game: " + e.getMessage());
                 }
@@ -1581,12 +1599,13 @@ public final class Game {
                 break;
             case A_DOWNLOAD:
                 if (pickWorld != null && pickWorld.picked) {
-                    if (Places.boxBlocked(pickWorld.pickLat, pickWorld.pickLon, Places.BOX_M)) toast("Places in the United Kingdom can't be played");
+                    String why = Places.refusal(pickWorld.pickLat, pickWorld.pickLon);
+                    if (why != null) toast(why);
                     else download(pickWorld.pickLat, pickWorld.pickLon);
                 }
                 break;
             case A_CANCEL_LOAD:
-                jobCancel = true;
+                cancelDownload();
                 break;
             case A_FPS:
                 showFps = !showFps;
@@ -1639,7 +1658,7 @@ public final class Game {
                 if (arg == A_RESET) {
                     progress.clear();
                     Progress.erase(pf);
-                    pf.delete(SaveIO.SLOT);
+                    SaveIO.erase(pf, SaveIO.SLOT);
                     refreshContinue();
                     toast("Progress reset");
                 }
@@ -1689,7 +1708,7 @@ public final class Game {
         switch (screen) {
             case S_MENU: return false;
             case S_LOADING:
-                if (loadingThumb == -2) jobCancel = true;
+                if (loadingThumb == -2) cancelDownload();
                 return true;
             case S_PLAY:
                 if (tutorial != null && tutorial.active() && play != null && !play.menuOpen) {
@@ -1727,6 +1746,26 @@ public final class Game {
         }
     }
 
+    /**
+     * Cancel on the download's loading screen: the connection is dropped and the job abandoned (whatever it finishes
+     * is thrown away), and the pick screen is back at once, without waiting for the network.
+     */
+    void cancelDownload() {
+        jobCancel = true;
+        if (fetch != null) fetch.cancel();
+        fetch = null;
+        if (screen == S_LOADING && loadingThumb == -2) {
+            job = null;
+            go(pickWorld != null ? S_PICK : S_FREE);
+            toast("Cancelled");
+        }
+    }
+
+    /** Should the screen stay on (planning or a battle, or loading one)? The rest of the time it may sleep. */
+    public boolean keepScreenOn() {
+        return screen == S_PLAY || screen == S_LOADING && loadingThumb != -2;
+    }
+
     /** The app goes to the background: save, pause the game and stop the sound. */
     public void onPause() {
         if (play != null && (screen == S_PLAY || helpFromGame)) {
@@ -1753,7 +1792,8 @@ public final class Game {
 
     public void resetTouches() {
         pid[0] = pid[1] = -1;
-        dragging = pinching = mapDrawing = trayDragging = false;
+        if (play != null && play.drawing) play.cancelDrag();
+        dragging = pinching = mapDrawing = trayDragging = multi = false;
         downTarget = null;
         sliding = -1;
         ui.pressX = ui.pressY = -1;
@@ -1782,7 +1822,6 @@ public final class Game {
     public void touch(int action, int id, float x, float y) {
         float d = ui.d;
         if (action == CANCEL) {
-            if (mapDrawing && play != null) play.drawing = false;
             resetTouches();
             return;
         }
@@ -1793,10 +1832,11 @@ public final class Game {
             pid[slot] = id;
             px[slot] = sx0[slot] = x;
             py[slot] = sy0[slot] = y;
-            if (slot == 0) {
+            if (slot == 0 && pid[1] < 0) {
                 moveAt = System.nanoTime();
                 velX = velY = 0;
-                dragging = mapDrawing = trayDragging = false;
+                if (play != null && play.drawing) play.cancelDrag(); // (a drag whose finger never came up)
+                dragging = mapDrawing = trayDragging = multi = false;
                 downTarget = ui.find(x, y);
                 downOnButton = downTarget != null;
                 ui.pressX = x;
@@ -1808,8 +1848,11 @@ public final class Game {
                     setSlider(sliding, x);
                 }
             } else {
-                if (mapDrawing && play != null) play.drawing = false;
-                mapDrawing = false;
+                // a second finger: whatever the first was drawing is given up, and until every finger is up this
+                // gesture only pans and zooms
+                if (play != null && play.drawing) play.cancelDrag();
+                mapDrawing = trayDragging = false;
+                multi = true;
                 pinching = mapScreen() || wm != null;
                 ui.pressX = ui.pressY = -1;
                 downTarget = null;
@@ -1823,7 +1866,14 @@ public final class Game {
             float ox = px[slot], oy = py[slot];
             px[slot] = x;
             py[slot] = y;
-            if (pinching && pid[0] >= 0 && pid[1] >= 0) {
+            if (multi) {
+                if (!pinching) return;
+                if (pid[0] < 0 || pid[1] < 0) {
+                    // one finger left of a pinch: it pans
+                    if (wm != null) wm.pan(x - ox, y - oy);
+                    else if (mapScreen()) play.view.pan(x - ox, y - oy);
+                    return;
+                }
                 float od = dist(slot == 0 ? ox : px[0], slot == 0 ? oy : py[0], slot == 1 ? ox : px[1], slot == 1 ? oy : py[1]);
                 float nd = dist(px[0], py[0], px[1], py[1]);
                 if (wm != null) {
@@ -1831,6 +1881,7 @@ public final class Game {
                     wm.pan((x - ox) / 2, (y - oy) / 2);
                     return;
                 }
+                if (!mapScreen()) return;
                 if (od > 1 && nd > 1) play.view.zoomAt(nd / od, (px[0] + px[1]) / 2, (py[0] + py[1]) / 2);
                 play.view.pan((x - ox) / 2, (y - oy) / 2);
                 return;
@@ -1867,16 +1918,21 @@ public final class Game {
         }
         // UP
         pid[slot] = -1;
-        if (slot == 1 || pinching) {
-            if (pid[0] < 0 && pid[1] < 0) pinching = false;
-            if (slot == 0 && pid[1] >= 0) {
+        if (multi) {
+            if (play != null && play.drawing) play.cancelDrag();
+            if (pid[0] < 0 && pid[1] < 0) {
+                // the last finger of a pinch: back to normal, nothing tapped or drawn
+                multi = pinching = dragging = mapDrawing = trayDragging = false;
+                downTarget = null;
+                sliding = -1;
+                ui.pressX = ui.pressY = -1;
+            } else if (slot == 0) {
                 pid[0] = pid[1];
                 px[0] = px[1];
                 py[0] = py[1];
                 sx0[0] = px[0];
                 sy0[0] = py[0];
                 pid[1] = -1;
-                dragging = true;
             }
             return;
         }
@@ -1923,7 +1979,8 @@ public final class Game {
                 wm.pickLat = wm.lat(y);
                 wm.pickLon = wm.lon(x);
                 wm.picked = true;
-                if (Places.boxBlocked(wm.pickLat, wm.pickLon, Places.BOX_M)) toast("Places in the United Kingdom can't be played");
+                String why = Places.refusal(wm.pickLat, wm.pickLon);
+                if (why != null) toast(why);
             } else if (wm.sel >= 0) wm.select(-1, time);
             return;
         }

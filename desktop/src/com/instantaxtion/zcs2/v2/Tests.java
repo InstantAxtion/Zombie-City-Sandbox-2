@@ -38,6 +38,7 @@ public final class Tests {
         BalanceTests.register();
         NoCapTests.register();
         FixTests.register();
+        RobustTests.register();
         String only = args.length > 0 ? args[0] : "";
         int passed = 0, failed = 0;
         for (int k = 0; k < tests.size(); k++) {

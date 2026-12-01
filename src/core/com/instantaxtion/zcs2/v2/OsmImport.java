@@ -38,10 +38,132 @@ import org.xml.sax.helpers.DefaultHandler;
  */
 public final class OsmImport {
     // ------------------------------------------------------------------ the raw data
-    private final Map<Long, Integer> nodeIdx = new HashMap<Long, Integer>();
-    private double[] lat = new double[1 << 16], lon = new double[1 << 16];
+    // nodes, compactly (a phone reads hundreds of thousands): ids and 1e-7 degree coordinates in the order read, and
+    // a sorted copy of the ids with their places, made when first looked up (no boxed map of every node)
+    private long[] nodeId = new long[1 << 14];
+    private int[] lat7 = new int[1 << 14], lon7 = new int[1 << 14];
     private int nodeCount;
+    private long[] sortedId = new long[0];
+    private int[] sortedAt = new int[0];
+    private int sortedFor = -1, sortedN;
     private final Map<Long, Map<String, String>> nodeTags = new TreeMap<Long, Map<String, String>>();
+    /** The only tags kept (all the converter reads): the rest of a big city's tags would only fill the memory. */
+    static final Set<String> KEEP = new HashSet<String>(java.util.Arrays.asList("amenity", "area", "bridge", "building",
+            "building:levels", "bus", "height", "highway", "landuse", "leisure", "military", "name", "natural", "office", "place",
+            "population", "power", "public_transport", "railway", "service", "shop", "station", "train", "tunnel", "type", "water",
+            "waterway", "ISO3166-1", "ISO3166-1:alpha2", "ISO3166-2"));
+    private static final Map<String, String> NO_TAGS = java.util.Collections.emptyMap();
+
+    /**
+     * Strict (the phone's downloads): a way missing any of its nodes is left out rather than drawn with a gap (and
+     * counted: Overpass sends every node, so missing ones mean a cut-off answer).
+     */
+    public boolean strict;
+    private volatile boolean cancelled;
+    /** The areas (from Overpass's is_in) the data says it's in, with their tags. */
+    public final List<Map<String, String>> areas = new ArrayList<Map<String, String>>();
+    private final StringBuilder remarks = new StringBuilder();
+
+    /** Thrown when {@link #cancel()} was called while reading or converting. */
+    public static final class Cancelled extends RuntimeException {
+        Cancelled() {
+            super("cancelled");
+        }
+    }
+
+    /** Stops a read or a conversion under way (from any thread): it throws {@link Cancelled}. */
+    public void cancel() {
+        cancelled = true;
+    }
+
+    private void checkCancel() {
+        if (cancelled) throw new Cancelled();
+    }
+
+    /** What Overpass said went wrong (a remark with "error" in it: a timeout, out of memory), or null. */
+    public String serviceError() {
+        String r = remarks.toString().trim();
+        return r.toLowerCase(java.util.Locale.US).contains("error") ? r : null;
+    }
+
+    public int wayCount() {
+        return ways.size();
+    }
+
+    /** Ways some of whose nodes aren't in the data. */
+    public int incompleteWays() {
+        int n = 0;
+        for (Way w : ways.values())
+            for (long r : w.refs)
+                if (node(r) < 0) {
+                    n++;
+                    break;
+                }
+        return n;
+    }
+
+    /** The place (index) of node id, or -1 if it isn't in the data. */
+    private int node(long id) {
+        if (sortedFor != nodeCount) sortNodes();
+        int lo = 0, hi = sortedN - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            long v = sortedId[mid];
+            if (v < id) lo = mid + 1;
+            else if (v > id) hi = mid - 1;
+            else return sortedAt[mid];
+        }
+        return -1;
+    }
+
+    /** Sorts the node ids (with where each was read: the first copy of a node read twice wins). */
+    private void sortNodes() {
+        int n = nodeCount;
+        long[] id = java.util.Arrays.copyOf(nodeId, n);
+        int[] at = new int[n];
+        for (int i = 0; i < n; i++) at[i] = i;
+        // heapsort by (id, at): no recursion, no boxing
+        for (int i = n / 2 - 1; i >= 0; i--) sift(id, at, i, n);
+        for (int end = n - 1; end > 0; end--) {
+            swap(id, at, 0, end);
+            sift(id, at, 0, end);
+        }
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            if (m > 0 && id[m - 1] == id[i]) continue;
+            id[m] = id[i];
+            at[m] = at[i];
+            m++;
+        }
+        sortedId = id;
+        sortedAt = at;
+        sortedN = m;
+        sortedFor = n;
+    }
+
+    private static boolean less(long[] id, int[] at, int a, int b) {
+        return id[a] < id[b] || id[a] == id[b] && at[a] < at[b];
+    }
+
+    private static void sift(long[] id, int[] at, int i, int n) {
+        while (true) {
+            int c = i * 2 + 1;
+            if (c >= n) return;
+            if (c + 1 < n && less(id, at, c, c + 1)) c++;
+            if (!less(id, at, i, c)) return;
+            swap(id, at, i, c);
+            i = c;
+        }
+    }
+
+    private static void swap(long[] id, int[] at, int a, int b) {
+        long t = id[a];
+        id[a] = id[b];
+        id[b] = t;
+        int u = at[a];
+        at[a] = at[b];
+        at[b] = u;
+    }
 
     static final class Way {
         long id;
@@ -127,27 +249,42 @@ public final class OsmImport {
         Rel curRel;
         List<Long> refs = new ArrayList<Long>();
         Map<String, String> tags;
-        boolean skip;
+        boolean skip, inRemark;
+        int seen;
+
+        @Override
+        public void characters(char[] ch, int start, int length) {
+            if (inRemark && remarks.length() < 2000) remarks.append(ch, start, length);
+        }
 
         @Override
         public void startElement(String uri, String ln, String q, Attributes a) {
+            if ((++seen & 4095) == 0) checkCancel();
             if (q.equals("node")) {
                 long id = Long.parseLong(a.getValue("id"));
                 tags = null;
-                if (nodeIdx.containsKey(id) || a.getValue("lat") == null) {
+                if (a.getValue("lat") == null) {
                     skip = true;
                     curNode = -1;
                     return;
                 }
                 skip = false;
-                if (nodeCount == lat.length) {
-                    lat = java.util.Arrays.copyOf(lat, nodeCount * 2);
-                    lon = java.util.Arrays.copyOf(lon, nodeCount * 2);
+                if (nodeCount == nodeId.length) {
+                    int n = nodeCount + (nodeCount >> 1);
+                    nodeId = java.util.Arrays.copyOf(nodeId, n);
+                    lat7 = java.util.Arrays.copyOf(lat7, n);
+                    lon7 = java.util.Arrays.copyOf(lon7, n);
                 }
-                lat[nodeCount] = Double.parseDouble(a.getValue("lat"));
-                lon[nodeCount] = Double.parseDouble(a.getValue("lon"));
-                nodeIdx.put(id, nodeCount++);
+                nodeId[nodeCount] = id;
+                lat7[nodeCount] = (int) Math.round(Double.parseDouble(a.getValue("lat")) * 1e7);
+                lon7[nodeCount] = (int) Math.round(Double.parseDouble(a.getValue("lon")) * 1e7);
+                nodeCount++;
                 curNode = id;
+            } else if (q.equals("area")) {
+                tags = null;
+            } else if (q.equals("remark")) {
+                inRemark = true;
+                remarks.append(' ');
             } else if (q.equals("way")) {
                 long id = Long.parseLong(a.getValue("id"));
                 skip = ways.containsKey(id);
@@ -166,8 +303,11 @@ public final class OsmImport {
             } else if (q.equals("member") && curRel != null) {
                 curRel.members.add(new String[]{a.getValue("type"), a.getValue("ref"), a.getValue("role")});
             } else if (q.equals("tag")) {
-                if (tags == null) tags = new HashMap<String, String>();
-                tags.put(a.getValue("k"), a.getValue("v"));
+                String k = a.getValue("k");
+                if (k == null || !KEEP.contains(k)) return;
+                if (tags == null) tags = new HashMap<String, String>(4);
+                String v = a.getValue("v");
+                tags.put(k.intern(), k.equals("name") || v == null ? v : v.intern());
             } else if (q.equals("bounds")) {
                 bMinLat = Math.min(bMinLat, Double.parseDouble(a.getValue("minlat")));
                 bMinLon = Math.min(bMinLon, Double.parseDouble(a.getValue("minlon")));
@@ -179,22 +319,27 @@ public final class OsmImport {
 
         @Override
         public void endElement(String uri, String ln, String q) {
-            if (q.equals("node")) {
-                if (!skip && curNode >= 0 && tags != null) nodeTags.put(curNode, tags);
+            if (q.equals("remark")) {
+                inRemark = false;
+            } else if (q.equals("area")) {
+                if (tags != null) areas.add(tags);
+                tags = null;
+            } else if (q.equals("node")) {
+                if (!skip && curNode >= 0 && tags != null && !nodeTags.containsKey(curNode)) nodeTags.put(curNode, tags);
                 curNode = -1;
                 tags = null;
             } else if (q.equals("way")) {
                 if (!skip) {
                     curWay.refs = new long[refs.size()];
                     for (int i = 0; i < refs.size(); i++) curWay.refs[i] = refs.get(i);
-                    curWay.tags = tags == null ? new HashMap<String, String>() : tags;
+                    curWay.tags = tags == null ? NO_TAGS : tags;
                     ways.put(curWay.id, curWay);
                 }
                 curWay = null;
                 tags = null;
             } else if (q.equals("relation")) {
                 if (!skip) {
-                    curRel.tags = tags == null ? new HashMap<String, String>() : tags;
+                    curRel.tags = tags == null ? NO_TAGS : tags;
                     rels.put(curRel.id, curRel);
                 }
                 curRel = null;
@@ -217,26 +362,27 @@ public final class OsmImport {
 
     /** x, y in meters of node index i. */
     private int px(int i) {
-        return (int) Math.round((lon[i] - lonC) * kx + sideM / 2.0);
+        return (int) Math.round((lon7[i] / 1e7 - lonC) * kx + sideM / 2.0);
     }
 
     private int py(int i) {
-        return (int) Math.round((latC - lat[i]) * ky + sideM / 2.0);
+        return (int) Math.round((latC - lat7[i] / 1e7) * ky + sideM / 2.0);
     }
 
     private int clampM(int v) {
         return Math.max(-200, Math.min(sideM + 200, v));
     }
 
-    /** The node indices of a way (nodes not in the data dropped). */
+    /** The node indices of a way (nodes not in the data dropped; strict: none at all if any is missing). */
     private int[] idx(long[] refs) {
         int[] o = new int[refs.length];
         int n = 0;
         for (long r : refs) {
-            Integer i = nodeIdx.get(r);
-            if (i != null) o[n++] = i;
+            int i = node(r);
+            if (i >= 0) o[n++] = i;
+            else if (strict) return new int[0];
         }
-        return java.util.Arrays.copyOf(o, n);
+        return n == o.length ? o : java.util.Arrays.copyOf(o, n);
     }
 
     private int[] project(int[] ni) {
@@ -372,10 +518,10 @@ public final class OsmImport {
         if (!haveBounds) {
             // no bounds in the files: the nodes' extent
             for (int i = 0; i < nodeCount; i++) {
-                bMinLat = Math.min(bMinLat, lat[i]);
-                bMaxLat = Math.max(bMaxLat, lat[i]);
-                bMinLon = Math.min(bMinLon, lon[i]);
-                bMaxLon = Math.max(bMaxLon, lon[i]);
+                bMinLat = Math.min(bMinLat, lat7[i] / 1e7);
+                bMaxLat = Math.max(bMaxLat, lat7[i] / 1e7);
+                bMinLon = Math.min(bMinLon, lon7[i] / 1e7);
+                bMaxLon = Math.max(bMaxLon, lon7[i] / 1e7);
             }
         }
         latC = (bMinLat + bMaxLat) / 2;
@@ -411,6 +557,7 @@ public final class OsmImport {
         }
         // lines
         for (Way w : ways.values()) {
+            checkCancel();
             int k = lineKind(w.tags);
             if (k < 0) continue;
             int[] ni = idx(w.refs);
@@ -437,6 +584,7 @@ public final class OsmImport {
         List<int[]> landRings = new ArrayList<int[]>();
         List<Integer> landKinds = new ArrayList<Integer>();
         for (Way w : ways.values()) {
+            checkCancel();
             if (w.refs.length < 4 || w.refs[0] != w.refs[w.refs.length - 1]) continue;
             if (w.tags.containsKey("building") && !t(w.tags, "building").equals("no")) continue;
             int[] p = project(idx(w.refs));
@@ -445,6 +593,7 @@ public final class OsmImport {
         }
         Set<Long> missing = new HashSet<Long>();
         for (Rel r : rels.values()) {
+            checkCancel();
             if (!t(r.tags, "type").equals("multipolygon")) continue;
             boolean building = r.tags.containsKey("building") && !t(r.tags, "building").equals("no");
             if (!building && areaKind(r.tags) < 0 && siteKind(r.tags) < 0) continue;
@@ -452,6 +601,8 @@ public final class OsmImport {
             boolean incomplete = false;
             for (String[] mem : r.members) {
                 if (!mem[0].equals("way")) continue;
+                // a building's inner rings are its courtyards: holes in it, not buildings of their own
+                if (building && "inner".equals(mem[2])) continue;
                 Way w = ways.get(Long.parseLong(mem[1]));
                 if (w == null) {
                     incomplete = true;
@@ -500,6 +651,7 @@ public final class OsmImport {
         // buildings
         int firstBuilding = m.buildings.size();
         for (Way w : ways.values()) {
+            checkCancel();
             if (!w.tags.containsKey("building") || t(w.tags, "building").equals("no")) continue;
             if (w.refs.length < 4 || w.refs[0] != w.refs[w.refs.length - 1]) continue;
             int[] p = project(idx(w.refs));
@@ -538,7 +690,8 @@ public final class OsmImport {
         Grid bgrid = new Grid(buildingRings(m));
         for (Map.Entry<Long, Map<String, String>> e : nodeTags.entrySet()) {
             Map<String, String> tg = e.getValue();
-            int ni = nodeIdx.get(e.getKey());
+            int ni = node(e.getKey());
+            if (ni < 0) continue;
             int x = px(ni), y = py(ni);
             if (x < 0 || y < 0 || x >= sideM || y >= sideM) continue;
             String place = t(tg, "place");

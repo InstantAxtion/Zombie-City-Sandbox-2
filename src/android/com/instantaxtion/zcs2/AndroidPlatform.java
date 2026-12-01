@@ -15,34 +15,49 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** The phone: assets, the app's own files, settings and vibration. */
+/**
+ * The phone: assets, the app's own files, settings and vibration. It holds the application's context, not the
+ * activity's (the game and its static map list outlive an activity that's recreated), and the activity only weakly,
+ * to leave the app.
+ */
 final class AndroidPlatform implements Platform {
-    private final Activity act;
+    private final Context app;
+    private final java.lang.ref.WeakReference<Activity> act;
     private final SharedPreferences prefs;
+    private final File files;
 
     AndroidPlatform(Activity act) {
-        this.act = act;
-        prefs = act.getSharedPreferences("zcs2v2", Context.MODE_PRIVATE);
+        this.app = act.getApplicationContext();
+        this.act = new java.lang.ref.WeakReference<Activity>(act);
+        prefs = app.getSharedPreferences("zcs2v2", Context.MODE_PRIVATE);
+        files = app.getFilesDir();
     }
 
     public GImage newImage(int w, int h, boolean opaque) { return new AndroidImage(w, h, opaque); }
 
-    public float density() { return act.getResources().getDisplayMetrics().density; }
+    public float density() { return app.getResources().getDisplayMetrics().density; }
 
-    public InputStream openAsset(String name) throws IOException { return act.getAssets().open(name); }
+    public InputStream openAsset(String name) throws IOException { return app.getAssets().open(name); }
 
-    public InputStream openRead(String name) throws IOException { return new FileInputStream(new File(act.getFilesDir(), name)); }
+    public InputStream openRead(String name) throws IOException { return new FileInputStream(new File(files, name)); }
 
-    public OutputStream openWrite(String name) throws IOException { return new FileOutputStream(new File(act.getFilesDir(), name)); }
+    public OutputStream openWrite(String name) throws IOException {
+        File f = new File(files, name);
+        File dir = f.getParentFile();
+        if (dir != null && !dir.isDirectory()) dir.mkdirs();
+        return new FileOutputStream(f);
+    }
 
-    public boolean exists(String name) { return new File(act.getFilesDir(), name).exists(); }
+    public boolean exists(String name) { return new File(files, name).exists(); }
 
-    public void delete(String name) { new File(act.getFilesDir(), name).delete(); }
+    public void delete(String name) { new File(files, name).delete(); }
 
+    /** rename(2): replaces {@code to} in one step, so there's never a moment with neither file (nothing deleted first). */
     public boolean rename(String from, String to) {
-        File t = new File(act.getFilesDir(), to);
-        t.delete();
-        return new File(act.getFilesDir(), from).renameTo(t);
+        File t = new File(files, to);
+        File dir = t.getParentFile();
+        if (dir != null && !dir.isDirectory()) dir.mkdirs();
+        return new File(files, from).renameTo(t);
     }
 
     public String pref(String key, String def) { return prefs.getString(key, def); }
@@ -52,7 +67,7 @@ final class AndroidPlatform implements Platform {
     @SuppressWarnings("deprecation")
     public void vibrate(int ms) {
         try {
-            Vibrator v = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);
+            Vibrator v = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
             if (v != null) v.vibrate(ms);
         } catch (Throwable ignored) {
         }
@@ -61,13 +76,14 @@ final class AndroidPlatform implements Platform {
     @SuppressWarnings("deprecation")
     public void vibrate(long[] pattern) {
         try {
-            Vibrator v = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);
+            Vibrator v = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
             if (v != null) v.vibrate(pattern, -1);
         } catch (Throwable ignored) {
         }
     }
 
     public void exit() {
-        act.finish();
+        Activity a = act.get();
+        if (a != null) a.finish();
     }
 }
