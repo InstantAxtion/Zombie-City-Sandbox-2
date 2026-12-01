@@ -42,6 +42,14 @@ public final class Progress {
     /** Campaigns cleared it takes to unlock each edge (none is always there). */
     public static final int[] EDGE_AT = {0, 1, 2, 3, 4};
 
+    /**
+     * The record a scenario's results go under: its stage id, or for free play the town and stage (the assist is read
+     * from the same record it is written to: 3.0.x read free play's from "free", which nothing was written to).
+     */
+    public static String key(Scenario sc) {
+        return sc.free() ? "free:" + Long.toHexString(sc.mapId == 0 ? sc.genSeed : sc.mapId) + ":" + sc.stage : sc.id;
+    }
+
     public Record get(String key) {
         Record r = records.get(key);
         return r == null ? new Record() : r;
@@ -121,7 +129,7 @@ public final class Progress {
         for (int k = 0; k < Rules.ABILITIES; k++) sc.abilities[k] = abilityOpen(k);
         for (int k = 0; k < Rules.EDGES; k++) sc.edges[k] = edgeOpen(k);
         if (!hardOpen()) sc.difficulty = Rules.NORMAL;
-        sc.assist = sc.adaptive ? Math.min(Rules.ASSIST_MAX, get(sc.id).losses) : 0;
+        sc.assist = sc.adaptive ? Math.min(Rules.ASSIST_MAX, get(key(sc)).losses) : 0;
     }
 
     /** The names of everything unlocked by this many stages and campaigns cleared but not by fewer. */
@@ -161,7 +169,7 @@ public final class Progress {
         List<String> none = new ArrayList<String>();
         if (!sc.ranked()) return none;
         int stagesBefore = stagesCleared(), campBefore = campaignsCleared();
-        String key = sc.free() ? "free:" + Long.toHexString(sc.mapId == 0 ? sc.genSeed : sc.mapId) + ":" + sc.stage : sc.id;
+        String key = key(sc);
         Record r = records.get(key);
         if (r == null) {
             r = new Record();
@@ -173,7 +181,7 @@ public final class Progress {
             r.losses = Math.max(0, r.losses - 1);
             r.badge = Math.max(r.badge, Rules.badge(saved));
             r.bestPermille = Math.max(r.bestPermille, Math.round(saved * 1000));
-        } else r.losses = Math.min(9, r.losses + 1);
+        } else r.losses = Math.min(Rules.ASSIST_MAX, r.losses + 1); // no more than the assist counts, so a win always lowers it
         return unlocksAt(stagesCleared(), campaignsCleared(), stagesBefore, campBefore);
     }
 
@@ -239,7 +247,7 @@ public final class Progress {
             Record r = new Record();
             r.badge = in.readByte();
             r.bestPermille = in.readShort();
-            r.losses = in.readByte();
+            r.losses = Math.min(Rules.ASSIST_MAX, in.readByte()); // 3.0.x counted up to 9
             r.attempts = in.readInt();
             r.cleared = in.readBoolean();
             if (r.badge < 0 || r.badge >= Rules.BADGE.length || r.bestPermille < 0 || r.bestPermille > 1000 || r.losses < 0)

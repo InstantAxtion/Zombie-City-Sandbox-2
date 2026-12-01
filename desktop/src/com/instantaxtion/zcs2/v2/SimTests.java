@@ -190,8 +190,8 @@ final class SimTests {
                     if ((s.pass[c] & Sim.P_ZOM) != 0 && s.scent.d[c] != Field.INF && (far < 0 || s.scent.d[c] > s.scent.d[far])) far = c;
                 check(s.scent.d[far] > Sim.CONTACT_CELLS + 60, "far enough: " + (int) s.scent.d[far]);
                 for (int i = 0; i < s.n; i++)
-                    if (s.kind[i] == Sim.K_ZOMBIE) {
-                        s.x[i] = (far % s.W + 0.5f) * Town.CELL;
+                    if (s.kind[i] == Sim.K_ZOMBIE || s.kind[i] == Sim.K_TURNING) { // the turning too: they walk soon
+                        s.x[i] = (far % s.W + 0.1f + 0.2f * (i % 4)) * Town.CELL; // apart: the blast below hits one
                         s.y[i] = (far / s.W + 0.5f) * Town.CELL;
                     }
                 int started = -1;
@@ -202,7 +202,7 @@ final class SimTests {
                 check(started >= 0 && started <= Rules.secs(Rules.QUIET) + 12, "10 quiet seconds start the countdown: " + started);
                 // a kill resets it
                 int z = firstOf(s, Sim.K_ZOMBIE);
-                s.blast(s.x[z], s.y[z], 2, 1000, 0, -1, 0, 0);
+                s.blast(s.x[z], s.y[z], 0.3f, 1000, 0, -1, 0, 0);
                 check(s.countdown < 0, "a kill stops the countdown");
                 int steps = 0;
                 while (s.outcome == Sim.RUNNING && steps < 1000) {

@@ -19,6 +19,16 @@ final class Field {
     /** Which cells movers may enter ({@link Sim} pass bits). */
     final int mask;
 
+    /**
+     * Cells movers may not enter but the field may cross at a price (zombies breaking through a barrier): the levels
+     * added for each such cell, 0 for none; null if the field has none. The cells reached this way wait in a list
+     * sorted by level (each cell joins it once in a build: its price is fixed, and later ways in come from higher
+     * levels).
+     */
+    byte[] cost;
+    private int[] pendC, pendL;
+    private int pendN, pendK;
+
     // ---- the job (only while it is the running one)
     int level, curN, curK, nextN, seedK;
     /** Budget spent on this build so far (a load replays it). */
@@ -34,6 +44,13 @@ final class Field {
         java.util.Arrays.fill(d, INF);
     }
 
+    /** Lets the field cross the cells with a price in cost (shared, kept up to date by the owner); room for max of them. */
+    void costs(byte[] cost, int max) {
+        this.cost = cost;
+        pendC = new int[Math.max(1, max)];
+        pendL = new int[Math.max(1, max)];
+    }
+
     /**
      * Starts a build from seeds (cells, levels sorted ascending, seedN of them). The shared buffers: cur, next
      * (frontiers).
@@ -42,6 +59,7 @@ final class Field {
         java.util.Arrays.fill(w, INF);
         level = 0;
         curN = curK = nextN = seedK = 0;
+        pendN = pendK = 0;
         spent = 0;
         started = true;
     }
@@ -55,7 +73,7 @@ final class Field {
         while (used < budget) {
             if (curK >= curN) {
                 // the level is done: the next frontier (plus seeds of the next level) becomes the current one
-                if (nextN == 0 && seedK >= seedN) {
+                if (nextN == 0 && seedK >= seedN && pendK >= pendN) {
                     char[] t = d;
                     d = w;
                     w = t;
@@ -64,7 +82,12 @@ final class Field {
                     return used;
                 }
                 if (curN > 0 || nextN > 0) level++;
-                if (nextN == 0 && seedK < seedN && seedLvl[seedK] > level) level = seedLvl[seedK];
+                if (nextN == 0) {
+                    int nl = Integer.MAX_VALUE;
+                    if (seedK < seedN) nl = seedLvl[seedK];
+                    if (pendK < pendN) nl = Math.min(nl, pendL[pendK]);
+                    if (nl != Integer.MAX_VALUE && nl > level) level = nl;
+                }
                 System.arraycopy(next, 0, cur, 0, nextN);
                 curN = nextN;
                 curK = 0;
@@ -75,6 +98,11 @@ final class Field {
                         w[c] = (char) Math.min(level, INF - 1);
                         cur[curN++] = c;
                     }
+                }
+                while (pendK < pendN && pendL[pendK] <= level) {
+                    int c = pendC[pendK], l = pendL[pendK];
+                    pendK++;
+                    if (w[c] == l) cur[curN++] = c;
                 }
                 used++;
                 continue;
@@ -94,7 +122,23 @@ final class Field {
     }
 
     private void visit(int n, char nv, byte[] pass, int[] next) {
-        if (w[n] <= nv || (pass[n] & mask) == 0) return;
+        if (w[n] <= nv) return;
+        if ((pass[n] & mask) == 0) {
+            // a barrier: crossed only at its price, when the build reaches that level
+            if (cost == null || cost[n] == 0 || pendN >= pendC.length) return;
+            int l = Math.min(nv + cost[n], INF - 1);
+            if (w[n] <= l) return;
+            w[n] = (char) l;
+            int k = pendN++;
+            while (k > pendK && pendL[k - 1] > l) {
+                pendC[k] = pendC[k - 1];
+                pendL[k] = pendL[k - 1];
+                k--;
+            }
+            pendC[k] = n;
+            pendL[k] = l;
+            return;
+        }
         w[n] = nv;
         next[nextN++] = n;
     }

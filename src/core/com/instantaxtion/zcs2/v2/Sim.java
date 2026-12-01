@@ -170,6 +170,13 @@ public final class Sim {
 
     // ---- fields
     final Field scent, diver, gate, hunt;
+    /**
+     * What it costs the zombies' fields to cross each cell of a standing barrier (levels, 0 elsewhere): zombies whose
+     * way to people or a haven runs through a barrier go round it if that is shorter, else break through it, the
+     * stronger barriers counting as farther [O, 3.1: barriers read as unreachable, so zombies never touched them and
+     * a ring of barriers made a haven untouchable].
+     */
+    final byte[] wallCost;
     /** Guides' fields, each kept only round where it is followed (so any number of lanes and rally points fit). */
     final Field.Crop[] laneF, rallyF, speakF;
     final int[] seedCell, seedLvl, frontier, frontier2;
@@ -363,6 +370,11 @@ public final class Sim {
         diver = new Field(W, H, P_DIV);
         gate = new Field(W, H, P_HUM);
         hunt = new Field(W, H, P_HUM);
+        wallCost = new byte[W * H];
+        int barrierCells = 0;
+        for (int w = 0; w < lay.wN; w++) if (lay.wHaven[w] < 0) barrierCells += 4;
+        scent.costs(wallCost, barrierCells);
+        diver.costs(wallCost, barrierCells);
         laneF = new Field.Crop[plan.lanes.size()];
         rallyF = new Field.Crop[plan.rallies.size()];
         speakF = new Field.Crop[SPK];
@@ -470,11 +482,12 @@ public final class Sim {
         }
         hp = Rules.zombieHp(0, sc.growth(), sc.cap());
         rebuildHashes();
+        barrierCosts();
         // dynamic fields, at once
         seedScent();
         scent.buildNow(pass, seedCell, seedLvl, seedN, frontier, frontier2);
-        seedScent();
-        diver.buildNow(pass, seedCell, seedLvl, seedN, frontier, frontier2);
+        // (the divers' field waits for the first divers: built now, it led them for ever after to where people were
+        // at the start, until its first rebuild, as it reads lower than the dry way)
         seedGate();
         gate.buildNow(pass, seedCell, seedLvl, seedN, frontier, frontier2);
         seedHunt();
@@ -620,6 +633,50 @@ public final class Sim {
             obN++;
             spawnZombies(c, 1 + rng.nextInt(3));
         }
+        if (obN == 0) lastResortOutbreak(Math.max(1, want));
+    }
+
+    /**
+     * There is always an outbreak [O, 3.1: a plan walling in every home and every road out once started a battle with
+     * no zombies at all, won on the first step]: anywhere open outside every haven (havens keep off the map's edge,
+     * so there is such ground), else, for a plan from before that rule, the least covered home, inside a haven or not.
+     */
+    private void lastResortOutbreak(int want) {
+        int open = 0;
+        for (int c = 0; c < W * H; c++) if (openOutside(c)) open++;
+        for (int k = 0; k < want && open > 0; k++) {
+            int pick = rng.nextInt(open), c = 0;
+            for (; c < W * H; c++) if (openOutside(c) && pick-- == 0) break;
+            obX[obN] = (c % W + 0.5f) * Town.CELL;
+            obY[obN] = (c / W + 0.5f) * Town.CELL;
+            obN++;
+            spawnZombies(c, 1 + rng.nextInt(3));
+        }
+        if (obN > 0) return;
+        int best = -1, at = -1;
+        float least = Float.MAX_VALUE;
+        for (int b = 0; b < town.bN; b++) {
+            int c = standNear(town.bDoor[b]);
+            if (c < 0 || (pass[c] & P_ZOM) == 0) continue;
+            float cov = coverOf(b);
+            if (best < 0 || cov < least) {
+                least = cov;
+                best = b;
+                at = c;
+            }
+        }
+        if (at < 0)
+            for (int c = 0; c < W * H && at < 0; c++) if ((pass[c] & P_ZOM) != 0) at = c;
+        if (at < 0) return;
+        obX[obN] = (at % W + 0.5f) * Town.CELL;
+        obY[obN] = (at / W + 0.5f) * Town.CELL;
+        obN++;
+        spawnZombies(at, 1 + rng.nextInt(3));
+    }
+
+    private boolean openOutside(int c) {
+        return (pass[c] & P_ZOM) != 0 && (pass[c] & P_HUM) != 0 && lay.havenAt[lay.plotOfCell(c)] == 0
+                && lay.wallAt[lay.plotOfCell(c)] == 0;
     }
 
     private void spawnZombies(int c, int count) {
@@ -649,6 +706,15 @@ public final class Sim {
     /** For tests: zombie i attacks barricade w now. */
     void attackWallForTest(int i, int w) {
         attackWall(i, w);
+    }
+
+    /** For tests: the nearest zombie / person the guns and zombies would pick now (the step's hash as it stands). */
+    int nearestZombieForTest(float px, float py, float r) {
+        return nearestZombie(px, py, r);
+    }
+
+    int nearestHumanForTest(float px, float py, float r) {
+        return nearestHuman(px, py, r);
     }
 
     /** How far inside the guns' reach (meters, past the clearance) outbreaks may start: 0 unless every home is covered. */
@@ -733,6 +799,27 @@ public final class Sim {
         if (w >= 0 && wallHp[w] > 0 && p != 0) p = lay.wGate[w] && v != Town.WATER ? P_HUM : 0;
         pass[c] = (byte) p;
     }
+
+    /** The price of crossing each standing barrier's cells, from its level (its full HP, so it is fixed while it stands). */
+    private void barrierCosts() {
+        java.util.Arrays.fill(wallCost, (byte) 0);
+        for (int w = 0; w < lay.wN; w++) {
+            if (lay.wHaven[w] >= 0 || lay.wUnder[w] || wallHp[w] <= 0) continue;
+            int lv = BARRIER_COST + Math.min(40, (int) (wallMax[w] / 200)) / 2;
+            int q = lay.wPlot[w], px = q % PW, py = q / PW;
+            for (int dy = 0; dy < 2; dy++)
+                for (int dx = 0; dx < 2; dx++) {
+                    int cx = px * 2 + dx, cy = py * 2 + dy;
+                    if (cx >= W || cy >= H) continue;
+                    int c = cy * W + cx;
+                    if (g[c] == Town.BUILDING || g[c] == Town.WATER) continue;
+                    wallCost[c] = (byte) lv;
+                }
+        }
+    }
+
+    /** Levels (cells) a barrier cell costs the zombies' fields on top of its strength (a level 1 plot: 6 to cross). */
+    static final int BARRIER_COST = 2;
 
     private void passPlot(int q) {
         int px = q % PW, py = q / PW;
@@ -1109,6 +1196,7 @@ public final class Sim {
         for (int yy = y0; yy <= y1; yy++)
             for (int xx = x0; xx <= x1; xx++)
                 for (int j = zHead[yy * BW + xx]; j >= 0; j = zNext[j]) {
+                    if (kind[j] != K_ZOMBIE) continue; // killed (or its slot reused) this step
                     float dx = x[j] - px, dy = y[j] - py, d2 = dx * dx + dy * dy;
                     if (d2 < found2) {
                         found2 = d2;
@@ -1127,6 +1215,7 @@ public final class Sim {
         for (int yy = y0; yy <= y1; yy++)
             for (int xx = x0; xx <= x1; xx++)
                 for (int j = hHead[yy * BW + xx]; j >= 0; j = hNext[j]) {
+                    if (kind[j] != K_CIV && kind[j] != K_OFFICER) continue; // bitten, killed or flown out this step
                     float dx = x[j] - px, dy = y[j] - py, d2 = dx * dx + dy * dy;
                     if (d2 < found2) {
                         found2 = d2;
@@ -1157,10 +1246,12 @@ public final class Sim {
         float sx = 0, sy = 0;
         int m = 0;
         for (int j = zHead[best]; j >= 0; j = zNext[j]) {
+            if (kind[j] != K_ZOMBIE) continue; // killed this step
             sx += x[j];
             sy += y[j];
             m++;
         }
+        if (m == 0) return -1;
         denseX = sx / m;
         denseY = sy / m;
         return best;
@@ -1392,7 +1483,8 @@ public final class Sim {
     private boolean ok(float px, float py, int mask, int i) {
         if (px < 0.5f || py < 0.5f || px >= W * Town.CELL - 0.5f || py >= H * Town.CELL - 0.5f) return false;
         int c = (int) (py / Town.CELL) * W + (int) (px / Town.CELL);
-        if ((pass[c] & mask) == 0) return false;
+        // a cell it may not enter, unless it is the one it stands on (so one caught on a gate can step off)
+        if ((pass[c] & mask) == 0 && c != (int) (y[i] / Town.CELL) * W + (int) (x[i] / Town.CELL)) return false;
         // people sheltered stay in their haven
         if (kind[i] == K_CIV && st[i] == S_SHELTER) {
             int q = lay.plotOfCell(c);
@@ -1476,6 +1568,25 @@ public final class Sim {
             }
         }
         if (cd[i] > 0) cd[i]--;
+        // on a cell zombies can't enter (bitten on a gate): step off it, the way the scent leads [O, 3.1: it stood
+        // there for ever and kept the straggler countdown from starting]
+        if ((pass[c] & mask) == 0) {
+            int out = -1, bv = Integer.MAX_VALUE, cx = c % W, cy = c / W;
+            for (int d = 0; d < 8; d++) {
+                int nx = cx + DX[d], ny = cy + DY[d];
+                if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                int nc = ny * W + nx;
+                if ((pass[nc] & mask) == 0) continue;
+                if (scent.d[nc] < bv) {
+                    bv = scent.d[nc];
+                    out = nc;
+                }
+            }
+            if (out >= 0) {
+                toward(i, out, speed, mask);
+                return;
+            }
+        }
         // look for someone every other step
         if (tg[i] < 0 || (i + tick) % 2 == 0) {
             int t = nearestHuman(x[i], y[i], Rules.ZOMBIE_SIGHT);
@@ -1556,6 +1667,7 @@ public final class Sim {
             passPlot(lay.wPlot[w]);
             int h = lay.wHaven[w];
             if (h >= 0 && !breached[h]) breach(h, w);
+            if (h < 0) barrierCosts();
             passChanged();
         }
     }
@@ -1688,6 +1800,15 @@ public final class Sim {
                     fl[i] &= ~F_WINDED;
                     break;
                 }
+                // a lane they stand in leads them on (and through a gate near its end)
+                int lg = gd[i];
+                if (lg != 0 && (lg < G_RALLY || lg >= G_GATE)) {
+                    if (guide(i, c, lg)) {
+                        shelterCheck(i);
+                        return;
+                    }
+                    gd[i] = 0;
+                }
                 move(i, ax[i], ay[i], (fl[i] & F_WINDED) != 0 ? Rules.WINDED_SPEED : Rules.WARY_SPEED, P_HUM);
                 shelterCheck(i);
                 return;
@@ -1780,6 +1901,12 @@ public final class Sim {
         return true;
     }
 
+    /** The first lane a point stands in, or -1. */
+    private int laneAt(float px, float py) {
+        for (int k = 0; k < laneF.length; k++) if (inLane(k, px, py)) return k;
+        return -1;
+    }
+
     boolean inLane(int k, float px, float py) {
         float[] l = plan.lanes.get(k);
         float dx = l[2] - l[0], dy = l[3] - l[1];
@@ -1826,6 +1953,9 @@ public final class Sim {
             } else {
                 st[i] = S_WARY;
                 tm[i] = Rules.secs(4);
+                // calm and wary people standing in a lane walk along it [R]
+                int k = laneAt(x[i], y[i]);
+                if (k >= 0) gd[i] = G_LANE + k;
             }
             return;
         }
@@ -1861,20 +1991,29 @@ public final class Sim {
                     tm[i] = Rules.secs(3);
                     ax[i] = dx;
                     ay[i] = dy;
-                    gd[i] = 0;
+                    int k = laneAt(x[i], y[i]);
+                    gd[i] = k >= 0 ? G_LANE + k : 0;
                     return;
                 }
             }
         }
+        if (s == S_WARY) {
+            // wary people follow a lane they stand in too (not rally points or loudspeakers: those are for the calm)
+            if (gd[i] == 0) {
+                int k = laneAt(x[i], y[i]);
+                if (k >= 0) gd[i] = G_LANE + k;
+            }
+            return;
+        }
         if (s != S_CALM && s != S_GUIDED) return;
         if (gd[i] != 0 && gd[i] < G_GATE) return;
         // guides: a lane they stand in, a rally point, a loudspeaker, a gate close by
-        for (int k = 0; k < laneF.length; k++)
-            if (inLane(k, x[i], y[i])) {
-                gd[i] = G_LANE + k;
-                st[i] = S_GUIDED;
-                return;
-            }
+        int lane = laneAt(x[i], y[i]);
+        if (lane >= 0) {
+            gd[i] = G_LANE + lane;
+            st[i] = S_GUIDED;
+            return;
+        }
         for (int k = 0; k < rallyF.length; k++) {
             float[] r = plan.rallies.get(k);
             float dx = x[i] - r[0], dy = y[i] - r[1];
@@ -1904,11 +2043,13 @@ public final class Sim {
     private void officer(int i) {
         int gId = grp[i];
         if (cd[i] > 0) cd[i]--;
+        // precinct officers see and shoot farther than troopers and militia (the reference's police: ~120 m)
+        float range = st[i] == R_POLICE ? Rules.POLICE_RANGE : Rules.OFFICER_RANGE;
         int z = -1;
         if ((i + tick) % 3 == 0 || tg[i] >= 0) {
             z = tg[i];
-            if (z < 0 || kind[z] != K_ZOMBIE || d2(x[z], y[z], x[i], y[i]) > Rules.OFFICER_RANGE * Rules.OFFICER_RANGE)
-                z = nearestZombie(x[i], y[i], Rules.OFFICER_RANGE);
+            if (z < 0 || kind[z] != K_ZOMBIE || d2(x[z], y[z], x[i], y[i]) > range * range)
+                z = nearestZombie(x[i], y[i], range);
             tg[i] = z;
         }
         if (z >= 0 && cd[i] == 0) {
@@ -1988,6 +2129,23 @@ public final class Sim {
     }
 
     /**
+     * A person (civilian or officer) takes d damage; at {@link Rules#HUMAN_HP} in all they die. Blasts and fire both
+     * add up [O, 3.1: blasts used to kill only with one hit of 20 or more and left no harm otherwise, so a 10-damage
+     * mortar shell or rocket never hurt anyone even on Brutal, where the design says they hit people].
+     */
+    private void hurtPerson(int j, float d) {
+        dmg[j] += d;
+        if (dmg[j] < Rules.HUMAN_HP) return;
+        if (kind[j] == K_OFFICER) {
+            int gId = grp[j];
+            if (gId >= 0 && gId < GROUPS) gAlive[gId]--;
+        } else killedByUs++;
+        dead++;
+        fx(FX_DEATH, x[j], y[j], 0, 9);
+        release(j, K_DEAD);
+    }
+
+    /**
      * A blast: zombies take dmg falling to 30% at the edge; with HIT_PEOPLE people too; with HIT_WALLS barricades
      * (wallDmg); with HIT_STRUCT bridges (bridgeDmg) and fuel stores. Oil slicks in it catch fire.
      */
@@ -2013,15 +2171,7 @@ public final class Sim {
                         if (kind[j] != K_CIV && kind[j] != K_OFFICER) continue;
                         float d2 = d2(x[j], y[j], bx, by);
                         if (d2 > r2) continue;
-                        if (dmgC * falloff(d2, r) >= Rules.HUMAN_HP) {
-                            if (kind[j] == K_OFFICER) {
-                                int gId = grp[j];
-                                if (gId >= 0 && gId < GROUPS) gAlive[gId]--;
-                            } else killedByUs++;
-                            dead++;
-                            fx(FX_DEATH, x[j], y[j], 0, 9);
-                            release(j, K_DEAD);
-                        }
+                        hurtPerson(j, dmgC * falloff(d2, r));
                     }
             }
         // turning people are hit too
@@ -2210,15 +2360,7 @@ public final class Sim {
                             for (int j = hHead[b]; j >= 0; j = hNext[j]) {
                                 if (kind[j] != K_CIV && kind[j] != K_OFFICER) continue;
                                 if (d2(x[j], y[j], bx, by) > r * r) continue;
-                                dmg[j] += d;
-                                if (dmg[j] >= Rules.HUMAN_HP) {
-                                    if (kind[j] == K_OFFICER) {
-                                        int gId = grp[j];
-                                        if (gId >= 0 && gId < GROUPS) gAlive[gId]--;
-                                    } else killedByUs++;
-                                    dead++;
-                                    release(j, K_DEAD);
-                                }
+                                hurtPerson(j, d);
                             }
                     }
             }
@@ -2340,7 +2482,7 @@ public final class Sim {
             for (int yy = y0; yy <= y1; yy++)
                 for (int xx = x0; xx <= x1; xx++)
                     for (int j = zHead[yy * BW + xx]; j >= 0; j = zNext[j]) {
-                        if (!inCone(u, x[j], y[j], r, cosHalf)) continue;
+                        if (kind[j] != K_ZOMBIE || !inCone(u, x[j], y[j], r, cosHalf)) continue;
                         boolean mut = st[j] != Rules.MUT_NONE;
                         float dd = d2(x[j], y[j], uX[u], uY[u]);
                         boolean better = best < 0 || (mut && !bestMut)
@@ -2597,6 +2739,9 @@ public final class Sim {
                         kill(z, ab);
                         vKills[v]++;
                     } else if (hurt(z, 12, false, ab)) vKills[v]++;
+                    // on Brutal its bursts hit the people round its target too (self-aimed: everything but the
+                    // gunship hits people there)
+                    if ((selfFlags() & HIT_PEOPLE) != 0) burstOnPeople(x[z], y[z], Rules.GUNCOPTER_SPLASH, 12);
                 }
             }
             if (vAmmo[v] <= 0) {
@@ -2614,11 +2759,33 @@ public final class Sim {
         }
     }
 
+    /**
+     * A lift chopper: lands by the biggest group of people outside havens, takes up to 60, drops them in the nearest
+     * intact haven, repeats. With no intact haven it doesn't take anyone; if the haven it is making for falls on the
+     * way, it makes for the nearest other intact one, and with none left its people stay aboard [O, 3.1: they were
+     * counted as saved wherever they were dropped, even with every haven fallen].
+     */
+    /** People (and the turning) within r of a point take d (a gun chopper's burst on Brutal). */
+    private void burstOnPeople(float px, float py, float r, float d) {
+        int x0 = Math.max(0, (int) ((px - r) / BUCKET)), x1 = Math.min(BW - 1, (int) ((px + r) / BUCKET));
+        int y0 = Math.max(0, (int) ((py - r) / BUCKET)), y1 = Math.min(BH - 1, (int) ((py + r) / BUCKET));
+        for (int yy = y0; yy <= y1; yy++)
+            for (int xx = x0; xx <= x1; xx++)
+                for (int j = hHead[yy * BW + xx]; j >= 0; j = hNext[j]) {
+                    if (kind[j] != K_CIV && kind[j] != K_OFFICER) continue;
+                    if (d2(x[j], y[j], px, py) <= r * r) hurtPerson(j, d);
+                }
+    }
+
     private void liftCopter(int v) {
         switch (vState[v]) {
             case 0: { // find the biggest group of people out in the open
                 if (vT[v] > 0) {
                     vT[v]--;
+                    return;
+                }
+                if (nearestIntactHaven(vX[v], vY[v]) < 0) {
+                    vT[v] = 20;
                     return;
                 }
                 int best = -1, bestN = 0;
@@ -2647,69 +2814,60 @@ public final class Sim {
                 break;
             case 2: { // board: ten a second, off when full or after 5 s with no one
                 boolean boarded = false;
-                if (tick % 1 == 0) {
+                int to = nearestIntactHaven(vX[v], vY[v]);
+                if (to >= 0 && vLoad[v] < Rules.LIFT_SEATS) {
                     int j = -1;
                     float r = 30;
-                    for (int tries = 0; tries < 1; tries++) {
-                        int x0 = Math.max(0, (int) ((vX[v] - r) / BUCKET)), x1 = Math.min(BW - 1, (int) ((vX[v] + r) / BUCKET));
-                        int y0 = Math.max(0, (int) ((vY[v] - r) / BUCKET)), y1 = Math.min(BH - 1, (int) ((vY[v] + r) / BUCKET));
-                        for (int yy = y0; yy <= y1 && j < 0; yy++)
-                            for (int xx = x0; xx <= x1 && j < 0; xx++)
-                                for (int q = hHead[yy * BW + xx]; q >= 0; q = hNext[q])
-                                    if (kind[q] == K_CIV && st[q] != S_SHELTER && d2(x[q], y[q], vX[v], vY[v]) <= r * r) {
-                                        j = q;
-                                        break;
-                                    }
-                    }
-                    if (j >= 0 && vLoad[v] < Rules.LIFT_SEATS) {
+                    int x0 = Math.max(0, (int) ((vX[v] - r) / BUCKET)), x1 = Math.min(BW - 1, (int) ((vX[v] + r) / BUCKET));
+                    int y0 = Math.max(0, (int) ((vY[v] - r) / BUCKET)), y1 = Math.min(BH - 1, (int) ((vY[v] + r) / BUCKET));
+                    for (int yy = y0; yy <= y1 && j < 0; yy++)
+                        for (int xx = x0; xx <= x1 && j < 0; xx++)
+                            for (int q = hHead[yy * BW + xx]; q >= 0; q = hNext[q])
+                                if (kind[q] == K_CIV && st[q] != S_SHELTER && d2(x[q], y[q], vX[v], vY[v]) <= r * r) {
+                                    j = q;
+                                    break;
+                                }
+                    if (j >= 0) {
+                        // aboard: no longer on the ground (counted as alive, and saved if the battle ends now)
                         release(j, K_FREE);
-                        kind[j] = K_FREE;
                         vLoad[v]++;
                         boarded = true;
-                        // the hash still lists them this step: mark so the scan skips them
                     }
                 }
                 if (boarded) vT[v] = 0;
                 else vT[v]++;
-                if (vLoad[v] >= Rules.LIFT_SEATS || (vT[v] > Rules.secs(5) && vLoad[v] > 0) || vT[v] > Rules.secs(8)) {
-                    // to the nearest intact haven
-                    int best = -1;
-                    float bd = Float.MAX_VALUE;
-                    for (int h = 0; h < lay.hN; h++) {
-                        if (breached[h] || lay.hInterior[h] == 0) continue;
-                        float d = d2(lay.hCx[h], lay.hCy[h], vX[v], vY[v]);
-                        if (d < bd) {
-                            bd = d;
-                            best = h;
-                        }
-                    }
-                    vArg = best;
+                if (vLoad[v] >= Rules.LIFT_SEATS || (vT[v] > Rules.secs(5) && vLoad[v] > 0) || vT[v] > Rules.secs(8) || to < 0) {
                     if (vLoad[v] == 0) {
                         vState[v] = 0;
                         vT[v] = 20;
                     } else {
                         vState[v] = 3;
-                        vLoad2(v, best);
+                        makeFor(v, to);
                     }
                 }
                 break;
             }
-            case 3: // fly to the haven (or out of town)
+            case 3: { // fly to the haven
+                int h = vCarried[v];
+                if (h < 0 || breached[h]) {
+                    // it fell on the way: the nearest other intact haven, or hold on with the people aboard
+                    h = nearestIntactHaven(vX[v], vY[v]);
+                    makeFor(v, h);
+                    if (h < 0) break;
+                }
                 if (fly(v, vTx[v], vTy[v], Rules.LIFT_SPEED)) {
-                    int h = vCarried[v];
                     for (int k = 0; k < vLoad[v]; k++) {
-                        if (h >= 0 && !breached[h]) {
-                            int c = cellNear(vX[v], vY[v], h);
-                            int i = c >= 0 ? spawn() : -1;
-                            if (i >= 0) {
-                                kind[i] = K_CIV;
-                                st[i] = S_SHELTER;
-                                hv[i] = (short) (h + 1);
-                                place(i, c);
-                                grp[i] = 0;
-                                continue;
-                            }
+                        int c = cellNear(vX[v], vY[v], h);
+                        int i = c >= 0 ? spawn() : -1;
+                        if (i >= 0) {
+                            kind[i] = K_CIV;
+                            st[i] = S_SHELTER;
+                            hv[i] = (short) (h + 1);
+                            place(i, c);
+                            grp[i] = 0;
+                            continue;
                         }
+                        // no room on the ground in an intact haven: flown out of town instead
                         evacuated++;
                     }
                     vLoad[v] = 0;
@@ -2717,23 +2875,55 @@ public final class Sim {
                     vT[v] = 10;
                 }
                 break;
+            }
             default:
         }
     }
 
-    private int vArg;
+    /** The intact haven (with an interior) whose middle is nearest a point, or -1. */
+    private int nearestIntactHaven(float px, float py) {
+        int best = -1;
+        float bd = Float.MAX_VALUE;
+        for (int h = 0; h < lay.hN; h++) {
+            if (breached[h] || lay.hInterior[h] == 0) continue;
+            float d = d2(lay.hCx[h], lay.hCy[h], px, py);
+            if (d < bd) {
+                bd = d;
+                best = h;
+            }
+        }
+        return best;
+    }
 
-    private void vLoad2(int v, int h) {
+    /** A lift chopper makes for haven h (or, with h -1, hovers where it is with its people aboard). */
+    private void makeFor(int v, int h) {
         vCarried[v] = h;
         if (h >= 0) {
             vTx[v] = lay.hCx[h];
             vTy[v] = lay.hCy[h];
         } else {
-            float s = W * Town.CELL;
-            vTx[v] = vX[v] < s - vX[v] ? -30 : s + 30;
+            vTx[v] = vX[v];
             vTy[v] = vY[v];
         }
     }
+
+    /** People aboard lift choppers (alive; saved if the battle ends while they are aboard). */
+    public int aboard() {
+        int s = 0;
+        for (int v = 0; v < MAX_VEH; v++) if (vType[v] == V_LIFT) s += vLoad[v];
+        return s;
+    }
+
+    /** The battle is over: the people aboard lift choppers are out of town, saved. */
+    private void landAboard() {
+        for (int v = 0; v < MAX_VEH; v++)
+            if (vType[v] == V_LIFT && vLoad[v] > 0) {
+                evacuated += vLoad[v];
+                vLoad[v] = 0;
+                vState[v] = 0;
+            }
+    }
+
 
     /** An open interior cell of haven h near a point, or -1. */
     private int cellNear(float px, float py, int h) {
@@ -2839,6 +3029,7 @@ public final class Sim {
             }
     }
 
+    /** The nearest civilian within r who isn't sheltered (an airlift takes people from outside), or -1. */
     private int nearestCiv(float px, float py, float r) {
         int x0 = Math.max(0, (int) ((px - r) / BUCKET)), x1 = Math.min(BW - 1, (int) ((px + r) / BUCKET));
         int y0 = Math.max(0, (int) ((py - r) / BUCKET)), y1 = Math.min(BH - 1, (int) ((py + r) / BUCKET));
@@ -2847,7 +3038,8 @@ public final class Sim {
         for (int yy = y0; yy <= y1; yy++)
             for (int xx = x0; xx <= x1; xx++)
                 for (int j = hHead[yy * BW + xx]; j >= 0; j = hNext[j]) {
-                    if (kind[j] != K_CIV) continue;
+                    // people out in the streets (making for the haven or near it), not those already safe in it
+                    if (kind[j] != K_CIV || st[j] == S_SHELTER) continue;
                     float d = d2(x[j], y[j], px, py);
                     if (d <= bd) {
                         bd = d;
@@ -2960,7 +3152,7 @@ public final class Sim {
     }
 
     private void ending() {
-        if (civs + militia + evacuated < startPop * sc.minimum()) {
+        if (civs + militia + evacuated + aboard() < startPop * sc.minimum()) {
             end(LOST, END_TOO_FEW);
             return;
         }
@@ -3017,12 +3209,14 @@ public final class Sim {
     /** The battle is won (unless too few were saved). */
     private void finish(int reason) {
         count();
+        landAboard();
         int saved = saved();
         if (saved < startPop * sc.minimum()) end(LOST, reason == END_HAVENS_FELL ? reason : END_SAVED_TOO_FEW);
         else end(WON, reason);
     }
 
     private void end(int o, int reason) {
+        landAboard();
         outcome = o;
         endReason = reason;
     }
@@ -3039,7 +3233,7 @@ public final class Sim {
     }
 
     public float aliveShare() {
-        return startPop == 0 ? 0 : (civs + evacuated) / (float) startPop;
+        return startPop == 0 ? 0 : (civs + evacuated + aboard()) / (float) startPop;
     }
 
     // ------------------------------------------------------------------ effects and news
@@ -3096,7 +3290,15 @@ public final class Sim {
         for (int k = 0; k < groupN; k++) h = mix(h, gStance[k] + gAlive[k] * 3L);
         h = mix(h, kills * 31L + evacuated + quietFor * 7L + countdown + landTimer * 13L + knotT);
         for (char c : scent.d) h = h * 31 + c;
+        // gunfire still heard (none adds nothing, so a save from before 3.1 keeps its hash)
+        for (int cb = 0; cb < noiseTick.length; cb++)
+            if (heard(cb)) h = mix(mix(h, cb * 7919L + noiseTick[cb]), Float.floatToIntBits(noiseX[cb]) * 31L + Float.floatToIntBits(noiseY[cb]));
         return h;
+    }
+
+    /** Is gunfire in coarse block cb still heard (fired within the last second, so people may react to it)? */
+    private boolean heard(int cb) {
+        return tick - noiseTick[cb] < 10;
     }
 
     private static long mix(long h, long v) {
@@ -3107,8 +3309,11 @@ public final class Sim {
 
     // ------------------------------------------------------------------ saving
 
-    /** 2 since 3.0.2 (no count limits: a short for the haven, guides farther apart); 1 (3.0.x) still reads. */
-    static final int STATE_VERSION = 2;
+    /**
+     * 3 since 3.1 (the gunfire people hear is saved); 2 since 3.0.2 (no count limits: a short for the haven, guides
+     * farther apart); 1 (3.0 and 3.0.1) and 2 still read.
+     */
+    static final int STATE_VERSION = 3;
 
     public void write(DataOutputStream o) throws IOException {
         o.writeInt(STATE_VERSION);
@@ -3267,6 +3472,14 @@ public final class Sim {
         o.writeInt(quietFor);
         o.writeInt(countdown);
         o.writeInt(landTimer);
+        for (int cb = 0; cb < noiseTick.length; cb++)
+            if (heard(cb)) {
+                o.writeInt(cb);
+                o.writeInt(noiseTick[cb]);
+                o.writeFloat(noiseX[cb]);
+                o.writeFloat(noiseY[cb]);
+            }
+        o.writeInt(-1);
         // fallen bridges are water
         for (int b = 1; b < bridgeHp.length; b++) o.writeBoolean(bridgeDown[b]);
         // fields in use, and the job under way
@@ -3339,8 +3552,23 @@ public final class Sim {
         int v = in.readInt();
         if (v < 1 || v > STATE_VERSION) throw new IOException("This save is from another version of the game.");
         Sim s = new Sim(town, sc, plan, Layout.spread(town, sc.people), v);
+        String why = budgetProblem(sc, s.lay);
+        if (why != null) throw new IOException("This battle's plan doesn't fit its stage. " + why);
         s.load(in, v);
         return s;
+    }
+
+    /**
+     * Does the plan fit the stage's money and skill points? Null if so, else what is over. Ready is refused while it
+     * doesn't [O, 3.1: a retry with less money (the adaptive assist going down) kept a plan it couldn't pay for].
+     */
+    public static String budgetProblem(Scenario sc, Layout lay) {
+        int money = sc.money(lay.population), sp = sc.skillPoints(lay.population), used = lay.plan.spUsed();
+        if (lay.total > money)
+            return "The plan costs " + Ui.money(lay.total - money) + " more than the stage's " + Ui.money(money) + ": remove something first.";
+        if (used > sp)
+            return "The loadout uses " + (used - sp) + " skill point" + (used - sp == 1 ? "" : "s") + " more than the stage's " + sp + ": take some back first.";
+        return null;
     }
 
     private void load(DataInputStream in, int version) throws IOException {
@@ -3510,9 +3738,18 @@ public final class Sim {
         quietFor = in.readInt();
         countdown = in.readInt();
         landTimer = in.readInt();
+        if (version >= 3)
+            // gunfire people heard in the last second (3.1 on; before, a load forgot it)
+            for (int cb = in.readInt(); cb >= 0; cb = in.readInt()) {
+                if (cb >= noiseTick.length) throw new IOException("The save is damaged.");
+                noiseTick[cb] = in.readInt();
+                noiseX[cb] = in.readFloat();
+                noiseY[cb] = in.readFloat();
+            }
         for (int b = 1; b < bridgeHp.length; b++)
             if (in.readBoolean()) for (int c : town.bridgeCells[b]) g[c] = Town.WATER;
         for (int c = 0; c < W * H; c++) passAt(c);
+        barrierCosts();
         readChars(in, scent.d);
         readChars(in, diver.d);
         readChars(in, gate.d);

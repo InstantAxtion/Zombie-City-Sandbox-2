@@ -92,6 +92,10 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
   ground). SP buys ability levels in the **loadout**; it can be moved between abilities freely while
   planning [R]; unspent SP is wasted [R].
 * **Refunds**: while planning anything placed can be removed for its full price [R].
+* **Over budget**: READY is refused while the plan costs more than the stage's money or the loadout more than its
+  skill points (the figure over shows red and flashes, a message says by how much), and a saved battle whose plan
+  doesn't fit its stage isn't loaded [O, 3.1: Retry keeps the plan, and with the adaptive assist going down after a
+  win the stage has less money, so the old plan started over budget].
 
 ## 5. Havens (safe zones), barricades and gates
 
@@ -103,9 +107,16 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
   its convex hull). Its corners sit on plot centers; the plots its sides cross are its **barricades** ($2 a plot);
   the plots inside are its **interior** [R]. **Any number of havens**: money is the only limit [O, 3.0.2: 3.0 had at
   most 2, 5 with the Extra havens edge]; each haven after the first costs **$100** more [R?] (nothing with the Free
-  havens edge). Havens may nest to any depth.
+  havens edge). Havens may nest to any depth. A haven's walls keep **2 plots off the map's edge** (the lasso is
+  clamped there; an outline on the edge plots is refused) [O, 3.1: a lasso round the whole map walled in every home and
+  every road out, the outbreak found nowhere to start, and the battle was won with Legend on its first step].
 * **Gates**: tap a barricade plot to make it a gate ($15) [R?]. Civilians and officers pass gates; zombies don't. A
   haven **with no gate is closed**: nobody outside can get in [R]. The game warns when a haven has no gate [R tutorial].
+  A gate always leads through [O, 3.1]: on a straight side it is the plot tapped; on a corner or a side at 45° (or any
+  slant), whose wall plots step like stairs and touch the inside and the outside only corner to corner, it opens the
+  wall plot beside it too (one gate, one $15, drawn as two gate plots); a plot where no way through can be made
+  (buildings or water on a side) is refused with a message. Tapping either plot of such a gate removes it. [3.0.2's
+  lasso snapping to 45° made most diamond and octagon gates lead nowhere.]
 * **Barricade HP**: level 1 has 500 HP a plot; each level doubles it, up to level 5 (8,000 HP) [O: the reference
   lets walls reach thousands of HP; 250 to 4,000 in 3.0]. Levelling up a plot from level L costs $2·L [O]. Plots under
   a building are part of the building: they can't be attacked [R]. **At most 10 zombies batter one plot at once**; the
@@ -119,7 +130,12 @@ Tags after a rule say where it comes from: **[R]** the reference (an [OFFICIAL] 
   inner one's gates [R].
 * **Starting protection**: civilians whose home is inside a haven start inside it [R]. The top bar shows the
   protected population (%) and the coverage [R]. If under 4% start protected, READY warns [R].
-* **Barriers**: a straight wall line (a drag), $2 a plot, same HP and levels, no gates [R].
+* **Barriers**: a straight wall line (a drag), $2 a plot, same HP and levels, no gates [R]. Zombies attack them as
+  they do havens' walls (10 at a plot at most, bloaters burst on them): their scent crosses a standing barrier at a
+  price, 3 cells a cell for level 1 up to 22 for level 5 (a level-1 plot "costs" 24 m, a level-5 one 176 m), so they
+  walk round a barrier when that is shorter and break through it when it isn't [O, 3.1: zombies' fields treated
+  barriers as walls of nothing, so zombies never touched them and a ring of barriers made a haven untouchable].
+  Barriers don't draw zombies on their own as a haven's walls do.
 * **Resupply**: a unit on a building at least half inside an intact haven has **unlimited reloads**; autoguns never
   reload anywhere [R]. A unit outside costs **20% more**, has **3 reloads** and fires its first shot **12 s** after
   Ready [R price, R? delay; 3 reloads [O]].
@@ -135,7 +151,7 @@ fire [R].
 | Riflemen | $15 + A/100 [R "$15+, bigger costs more"] | 90 + 3.5·√A m, at most 360 [D formula; R? 262 m] | 5 dmg [R], 4 shots/s, magazine 180 [R?], reload 6 s | level up $20: magazine +90 [R bigger magazine] |
 | Marksman | $36 [R] | 220 + 8·h m, at most 520 [R? 400 m, height matters] | 80 dmg [R?], every 0.4 s [R?], magazine 20 [R?], reload 4 s | fires only inside its **aim cone** (60°, set by dragging) [R]; Nearest / Farthest first [R?]; mutants first [R?] |
 | Autogun | $90 + A/50 [R $90 base] | 70 + 2.5·√A m, at most 250, height doesn't matter [R] | 4 dmg, 20 shots/s (5× riflemen) [R?] | 1,000 rounds, never resupplied [R]; level up $60: +1,000 [R]; 3 s spin-up [R?] |
-| Mortar crew | $270, +$30 for each one already placed [R price rises] | 160 + 15·h m, at most 630 [R?] | 10 dmg in 40 m with falloff [R?], 4 shells 2.5 s apart, 20 s reload [R?] | level up $150: 30 dmg and 3× faster [R?] |
+| Mortar crew | $270, +$30 for each one already placed [R price rises] | 160 + 15·h m, at most 630 [R?]; not within 40 m [O: a shell's own blast radius, so a crew never shells the crowd at its own door] | 10 dmg in 40 m with falloff [R?], 4 shells 2.5 s apart, 20 s reload [R?] | level up $150: 30 dmg and 3× faster [R?] |
 | Long gun (unlock) | $2,000, +$400 each [R] | whole map, not within 200 m [R] | 120 dmg in 70 m, every 12 s [R?] | damages bridges [R]; level up $800: 200 dmg |
 | Rocket rack (unlock) | $600, +$100 each [O] | 700 m, not within 100 m [O] | 12 rockets of 10 dmg in 20 m each, every 30 s [R?] | level up $300: 30 dmg [R] |
 
@@ -165,7 +181,10 @@ Price modifiers [R]: outside a haven ×1.2; within a **Market**'s reach (250 m) 
   inside a building, and anything you can't pay for. The mortar crew's, long gun's and rocket rack's prices still
   rise with each one placed (a price, not a limit). A precinct still fields at most 30 officers at a time (a spawn
   limit of each building, `Rules.PRECINCT_CAP`), and an ability's level is still 5 at most, a unit's own top tier
-  its last level.
+  its last level. The reference's ~100 officers (per station or in all, players disagree) are kept at 30 a precinct
+  [O, 3.1 looked at it again]: our towns hold a sample of a few thousand people, not the reference's tens of
+  thousands, so 100 officers a precinct would outnumber most stages' whole outbreak for the first minutes, and with
+  no count limit on precincts (3.0.2) several working precincts already field 100 and more between them.
 
 ### Building classes [R]
 
@@ -175,11 +194,11 @@ overlay shows which ones would). Colors are ours: civic blue-violet, economy amb
 
 | Class | From | Effect while working |
 |---|---|---|
-| Precinct (civic) | police; a town hall may be set to Precinct or Loudspeaker [R choose] | an officer every 2 s, up to 30 per precinct [R ~2 s; cap scaled to our towns]; 5 dmg, 70 m, 1 s, unlimited ammo [R]; stance Guard or Pursue [R] |
+| Precinct (civic) | police; a town hall may be set to Precinct or Loudspeaker [R choose] | an officer every 2 s, up to 30 per precinct [R ~2 s; cap scaled to our towns]; 5 dmg, 120 m [R ~120 m; 70 m until 3.1], 1 s, unlimited ammo [R]; stance Guard or Pursue [R] |
 | Loudspeaker (civic) | town hall, school | calm civilians within 400 m head for the nearest reachable gate, or else to the building [R]; ignores the panicked [R]; two may not overlap: the second doesn't work [R] |
 | Armory (civic) | military, prison | when its haven is breached, 35% of the people inside come out armed as militia [R] (not counted as saved [R]) |
 | Relay mast (civic) | power, tall towers (8+ levels) | units on buildings within 300 m get +50% range; a second mast +25% [R] |
-| Airlift (civic) | station, hospital over 1,500 m² | 5 civilians a second within 200 m are taken out and count as saved (500 m on stage 5) [R] |
+| Airlift (civic) | station, hospital over 1,500 m² | 5 civilians a second within 200 m are taken out and count as saved (500 m on stage 5) [R]: people outside havens (making for one, or near it), never those already sheltered [O, 3.1: it took the sheltered first, who were saved already] |
 | Market (economy) | large retail and commercial | units placed within 250 m cost 20% less [R] |
 | Surplus (economy) | 1 house in 40 (by a hash) | the unit on it costs 60% less [R] |
 | Workshop (economy) | industrial | barricades within 275 m heal 40 HP/s [R] |
@@ -204,14 +223,17 @@ arrival countdown [R]. The **Quick deploy** edge halves arrival times [R].
 | Pinpoint strike | 2 [O] | 4 charges [R] | tap: 25 m blast, 300 dmg, after 3 s | **everything** [R] |
 | Firebomb | 2 [O] | 1 charge | tap: 50 m of fire for 30 s, 10 fire dmg/s; civilians flee it [R] | **everything** [R] |
 | Demolish | 2 [O] | 1 charge | tap a building: it falls; 1,500 dmg to bridge cells within 20 m; units on it are lost [R] | **everything** under it [R] |
-| Gun chopper | 3 [O] | 1 chopper | flies to the densest crowd, 200 rounds, leaves 30 s to rearm and comes back; kills plated outright [R] | zombies only [R] |
-| Lift chopper | 3 [O] | 1 chopper | automatic: lands by the biggest group of civilians outside havens, takes up to 60, drops them in the nearest intact haven, repeats [R] | — |
+| Gun chopper | 3 [O] | 1 chopper | flies to the densest crowd, 200 rounds, leaves 30 s to rearm and comes back; kills plated outright [R] | zombies only [R]; on Brutal also people within 3 m of its target (12 a burst) [R friendly-fire matrix] |
+| Lift chopper | 3 [O] | 1 chopper | automatic: lands by the biggest group of civilians outside havens, takes up to 60, drops them in the nearest intact haven, repeats [R]; takes nobody while no haven is intact; if the haven it makes for falls, it makes for the nearest other intact one, and with none its people stay aboard; people aboard count as alive, and as saved if the battle ends while they are aboard [O, 3.1: they were flown out of town as saved with no haven at all, and counted neither alive nor saved while aboard] | — |
 | Orbit gunship | 4 [O] | 1 gunship | tap a spot: circles it (150 m) and fires 12-missile barrages at the densest crowd; 60 s on, 30 s away [R] | zombies only; never walls or units [R] |
 
 **Friendly fire** [R, v0.44 matrix]: self-aimed weapons (mortars, long gun, rocket rack, mines, oil, choppers,
 gunship, Volatile officers) spare civilians, officers and barricades, **except on Brutal**, where everything but the
 gunship hits them. Player-aimed weapons (bomb run, pinpoint, firebomb, demolish, charges) hit everything on every
-difficulty. Riflemen, marksmen, autoguns and officers never hit people [R].
+difficulty. Riflemen, marksmen, autoguns and officers never hit people [R]. People have 20 HP: the harm of blasts,
+fire and the gun chopper's bursts adds up, and they die at 20 [O, 3.1: until then a blast killed a person only with
+one hit of 20 or more and did nothing otherwise, so a 10-damage mortar shell or rocket never hurt anyone, even on
+Brutal; fire always added up].
 
 ## 8. Zombies and civilians
 
@@ -224,9 +246,13 @@ difficulty. Riflemen, marksmen, autoguns and officers never hit people [R].
   to anywhere at random, so on small stages the 1-hp zombies were shot where they stood and the battle was over in
   seconds]. Points are drawn from the seed and the attempt number, so a retry moves them [R]. They're hidden while
   planning and revealed at Ready [D, uncertain in the reference]. After a breach, a retry shows up to 3 red flags
-  where the havens fell [R].
+  where the havens fell [R]. There is **always at least one** outbreak point [O, 3.1]: if no home or road out will do,
+  anywhere open outside every haven (havens keep off the map's edge, so there is such ground), and for a plan from
+  before that rule the least-covered home, inside a haven or not.
 * **Infection** is a bite: a zombie within 1.5 m bites every 1 s; the victim turns 1 to 2 s later [D] (frozen while
-  turning). Officers turn too unless a Clinic saves them once [R].
+  turning). Officers turn too unless a Clinic saves them once [R]. Someone bitten on a gate turns there, and the new
+  zombie steps off the gate (zombies can't stand on one) the way its scent leads [O, 3.1: it stood there for ever and
+  its contact kept the straggler countdown from starting].
 
 ### Zombie HP [R]
 `hp(t) = min(cap, 1 + growth · minutes)`: Normal growth 3/min cap 30 [R]; Hard 4/min cap 40, Brutal 5/min cap 50 [O].
@@ -260,12 +286,15 @@ in it then, up to one in 400 of the stage's people (4 on stage 1, 6 on stage 2, 
   dies [R].
 * **Plated** (pale gold ring): every hit does 3 less damage (riflemen 2, autogun 1), fire ignores it, the gun chopper
   kills it outright; 30% faster [R].
-* **Diver** (cyan): crosses water at 60% speed when no dry way reaches its prey [R].
+* **Diver** (cyan): crosses water at 60% speed when no dry way reaches its prey [R]. Its field (water passable) is
+  first worked out when the first divers appear [O, 3.1: made at Ready, it led the first divers to where people had
+  been at the start until its first rebuild].
 
 ### Civilians [R]
 * **Calm**: milling near home; follow lanes, rally points, loudspeakers; walk into a haven through a gate within 60 m
   on their own [R].
-* **Wary** (zombie within 70 m, or gunfire within 60 m): walk away from it [R v0.43.1].
+* **Wary** (zombie within 70 m, or gunfire within 60 m): walk away from it [R v0.43.1]; one standing in a lane walks
+  along it instead (and through a gate near its end), as the calm do [R; 3.0.x left the wary out].
 * **Panicked** (sees a zombie within 40 m [D], or fire): run (2.4 m/s, zig-zagging) away from the nearest zombie for 10 s
   [R?] (fire still sets it off again); head for an intact haven's gate within 150 m unless that leads toward a zombie [R].
   After the run they are **winded** for 6 s: they walk away at 1 m/s and can't run again until it passes [O, 3.0.1:
@@ -275,11 +304,12 @@ in it then, up to one in 400 of the stage's people (4 on stage 1, 6 on stage 2, 
 * **Sheltered**: inside an intact haven they mill about inside. If the haven is breached they panic and look for an
   intact inner haven [R].
 * Civilians are **saved** at the end if they are inside an intact haven, or were taken out by an Airlift building or
-  a Lift chopper [R]. Militia and troopers are not saved [R].
+  a Lift chopper (or are aboard one when the battle ends) [R]. Militia and troopers are not saved [R].
 
 ### Officers
-Troopers (Air drop, Sortie), officers (Precinct) and militia (Armory, Muster) walk the streets, see 70 m, shoot 5 dmg
-once a second with unlimited rounds [R]. **Guard**: stay within 30 m of their post. **Pursue**: walk toward the
+Troopers (Air drop, Sortie), officers (Precinct) and militia (Armory, Muster) walk the streets and shoot 5 dmg once a
+second with unlimited rounds [R]; a precinct's officers see and shoot 120 m [R ~120 m, from 3.1], troopers and militia
+70 m [O: the reference gives no figure for them; 70 m kept so the bots' air drops play as before]. **Guard**: stay within 30 m of their post. **Pursue**: walk toward the
 nearest zombie (along a field from the zombies) and back off when one is within 12 m [R kiting]. No move orders [R].
 
 ## 9. Winning, losing and the score
@@ -309,7 +339,9 @@ nearest zombie (along a field from the zombies) and back off when one is within 
 ## 10. Difficulty, modes, unlocks
 
 * Difficulty is two choices [R]: **Fixed** or **Adaptive** (each loss in a row on a stage raises an assist level, up
-  to 3: +10% money each and zombie hp growth −10% each; a win lowers it [R behavior, numbers O]) × **Normal**, **Hard**
+  to 3: +10% money each and zombie hp growth −10% each; a win lowers it [R behavior, numbers O]; losses in a row are
+  counted up to 3 too, so a win after any run of losses lowers the assist [O, 3.1: they counted to 9, and a win after
+  five losses left the assist at 3]) × **Normal**, **Hard**
   (unlocked once any campaign is cleared [R iOS]) or **Brutal** (also friendly fire for self-aimed weapons [R]).
 * **Unlocks** come from clearing stages (any mode but rule-changed free play) [R]:
 
@@ -330,7 +362,10 @@ nearest zombie (along a field from the zombies) and back off when one is within 
   Brittle bridges (bridges at 28% HP), Quick deploy (abilities arrive in half the time), Volatile officers (an officer
   who is bitten bursts: 40 dmg in 12 m, self-aimed) [R].
 * **Free play rule changes** [R]: money ×0.5–3, SP +0–10, zombie hp growth, hp cap, zombie speed ×0.7–1.5, outbreak
-  points, zombies walk in from the map's edge in waves, straggler timers. Any change makes the game unranked.
+  points, zombies walk in from the map's edge in waves, straggler timers. Any change makes the game unranked. Edge
+  waves come **on top of** the outbreak (5 × stage zombies at the roads out every 60 s), not instead of it as the
+  reference's mutator does [O: with no outbreak a battle would start with no zombies and be won on its first step,
+  and between waves every zombie dead would win it; keeping the outbreak keeps one rule for the end].
 * Not in 3.0 [O]: co-op, the daily challenge, a map editor and workshop, deploy-slot limits (the phone's tool tray
   scrolls instead), Rally (speed-up), tank/APC/bus, the nuke, battleships and railguns.
 
@@ -402,8 +437,11 @@ mixer (shots by weapon, blasts, groans, screams, breach buzzer, aircraft), patte
   short, and officer groups are sized at Ready (precincts + ability charges + armories, 96 at least), so no count of
   anything overflows.
 * **Saves** [kept]: magic, version 4, CRC-32, written to a temp file and renamed; 2.x saves are refused with a
-  message. The battle state inside is version 2 from 3.0.2 (no count limits); version 1 (3.0 and 3.0.1) still reads,
-  set up with 3.0.1's limits so it plays on exactly as it would have (a 3.0.1 save is a test fixture). **Progress**: "ZCSP" version 2 (stage results, assist levels, settings of free play), CRC, backup copy;
+  message. The battle state inside is version 3 from 3.1 (the gunfire people heard in the last second is saved and in
+  `Sim.hash()`: a load used to forget it, so a battle read back could play on differently), version 2 from 3.0.2 (no
+  count limits); versions 1 (3.0 and 3.0.1) and 2 still read, version 1 set up with 3.0.1's limits (a 3.0.1 save is a
+  test fixture; it plays on under 3.1's rules, which fix 3.0.x's bugs, and still reaches 3.0.1's own numbers 300
+  steps on). **Progress**: "ZCSP" version 2 (stage results, assist levels, settings of free play), CRC, backup copy;
   2.x progress doesn't carry over (the game it measured is gone).
 * **Performance target**: 5,000+ agents at 60 fps; measured in `perf.*` tests (sim step and frame cost) and reported in
   the changelog.
