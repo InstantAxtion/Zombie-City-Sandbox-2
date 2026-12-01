@@ -315,7 +315,7 @@ final class World {
             }
         if (pickMode && picked) {
             float x = sx(pickLon), y = sy(pickLat);
-            boolean no = Places.boxBlocked(pickLat, pickLon, Places.BOX_M);
+            boolean no = Places.refusal(pickLat, pickLon) != null;
             int c = no ? 0xFF8A94A0 : Ui.ACCENT;
             float ph = (time * 1.2f) % 1;
             g.color(Ui.alpha(c, 0.7f * (1 - ph)));

@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android's backup of the app (Android 6-11, and the cloud backup where data_extraction_rules.xml isn't read): the
-  game in progress, the settings, and the progress file (stars, best scores, upgrades) with its backup copy. Not
-  crash reports or half-written saves.
+  game in progress, the settings, the progress file (stars, best scores, upgrades), the places fetched from
+  OpenStreetMap (places/ and their list: about 100 KB each, so a restored game finds its town), and the backup
+  copies of each. Not crash reports or half-written saves.
 -->
 <full-backup-content>
     <include domain="sharedpref" path="zcs2v2.xml" />
     <include domain="file" path="game.zcs" />
+    <include domain="file" path="game.zcs.bak" />
+    <include domain="file" path="places.txt" />
+    <include domain="file" path="places.txt.bak" />
+    <include domain="file" path="places/" />
     <include domain="file" path="progress.zcp" />
     <include domain="file" path="progress.zcp.bak" />
 </full-backup-content>

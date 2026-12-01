@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.zip.CRC32;
@@ -14,8 +15,12 @@ import java.util.zip.InflaterInputStream;
 /**
  * A game on disk: "ZCS2", the format version, then (deflated) the scenario, the plan, and in the live phase the
  * whole simulation; a CRC-32 of the deflated bytes at the end. The town isn't saved: it's made again from the map
- * (found by its id) or the generated town's seed. Written to a temporary file and renamed, so a failed save keeps
- * the last one.
+ * (found by its id) or the generated town's seed.
+ *
+ * <p>Every file the game writes (the game, downloaded places and their list) goes through {@link #write}: to a
+ * temporary file, synced to the disk, then the file before it renamed to ".bak" and the new one renamed into place
+ * (nothing deleted first), so a power cut at any moment leaves a good copy; {@link #readGood} falls back to the .bak
+ * when the file is missing or doesn't pass its check.
  */
 public final class SaveIO {
     static final int MAGIC = 0x5A435332; // "ZCS2"
@@ -97,18 +102,90 @@ public final class SaveIO {
         return new DataInputStream(new java.io.BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(data, 12, len)), 1 << 15));
     }
 
+    public static final String BAK = ".bak";
+
+    /** Throws if a file's bytes aren't what they should be. */
+    public interface Check {
+        void check(byte[] data) throws IOException;
+    }
+
+    /** A saved game must at least read up to its plan. */
+    public static final Check GAME = new Check() {
+        public void check(byte[] data) throws IOException {
+            header(data);
+        }
+    };
+
+    /** Writes a file safely; the game, the places list and the places keep a .bak of the file before. */
     public static void write(Platform pf, String name, byte[] data) throws IOException {
+        boolean bak = name.equals(SLOT) || name.equals(Places.INDEX) || name.startsWith(Places.DIR);
+        write(pf, name, data, name.equals(SLOT) ? GAME : null, bak);
+    }
+
+    public static void write(Platform pf, String name, byte[] data, Check check) throws IOException {
+        write(pf, name, data, check, true);
+    }
+
+    /**
+     * Writes a file safely: the new bytes to name.tmp, synced; the old file (if it passes check, when there is one)
+     * becomes name.bak; then name.tmp becomes name.
+     */
+    private static void write(Platform pf, String name, byte[] data, Check check, boolean keepBak) throws IOException {
         String tmp = name + ".tmp";
         OutputStream o = pf.openWrite(tmp);
         try {
             o.write(data);
+            o.flush();
+            if (o instanceof FileOutputStream) ((FileOutputStream) o).getFD().sync(); // on the disk before the rename
         } finally {
             o.close();
+        }
+        if (keepBak && pf.exists(name)) {
+            boolean good = true;
+            if (check != null) {
+                try {
+                    check.check(read(pf, name));
+                } catch (Exception e) {
+                    good = false; // a damaged file never replaces a good backup
+                }
+            }
+            if (good) pf.rename(name, name + BAK);
         }
         if (!pf.rename(tmp, name)) throw new IOException("Couldn't save the game.");
     }
 
     public static byte[] read(Platform pf, String name) throws IOException {
         return ZcmMap.readAll(pf.openRead(name));
+    }
+
+    /** The file, or its .bak if the file is missing or fails the check (check may be null: any bytes do). */
+    public static byte[] readGood(Platform pf, String name, Check check) throws IOException {
+        IOException first = null;
+        for (String n : new String[]{name, name + BAK}) {
+            if (!pf.exists(n)) continue;
+            try {
+                byte[] d = read(pf, n);
+                if (check != null) check.check(d);
+                return d;
+            } catch (IOException e) {
+                if (first == null) first = e;
+            } catch (RuntimeException e) {
+                if (first == null) first = new IOException("The file is damaged.");
+            }
+        }
+        if (first != null) throw first;
+        throw new java.io.FileNotFoundException(name);
+    }
+
+    /** Is there the file or its backup? */
+    public static boolean exists(Platform pf, String name) {
+        return pf.exists(name) || pf.exists(name + BAK);
+    }
+
+    /** Deletes a file, its backup and any half-written copy. */
+    public static void erase(Platform pf, String name) {
+        pf.delete(name);
+        pf.delete(name + BAK);
+        pf.delete(name + ".tmp");
     }
 }

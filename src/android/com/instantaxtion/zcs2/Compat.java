@@ -39,6 +39,42 @@ final class Compat {
     }
 
     /**
+     * Where the game must keep its bars and buttons clear (left, top, right, bottom, px): the cutout, the system
+     * bars where they show, and at the bottom the home gesture's strip (which takes touches even with the bars
+     * hidden). From Android 11 by WindowInsets.getInsets(types) (by reflection: android-23 hasn't it); before, the
+     * system window insets. Android 15 and newer draw every app edge to edge, so this is what keeps the game usable.
+     */
+    @SuppressWarnings("deprecation")
+    static int[] safeInsets(WindowInsets insets) {
+        int[] out = cutout(insets);
+        if (insets == null) return out;
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Class<?> type = Class.forName("android.view.WindowInsets$Type");
+                int bars = (Integer) type.getMethod("systemBars").invoke(null) | (Integer) type.getMethod("displayCutout").invoke(null);
+                int gestures = (Integer) type.getMethod("mandatorySystemGestures").invoke(null);
+                int[] b = insetsOf(insets.getClass().getMethod("getInsets", int.class).invoke(insets, bars));
+                int[] g = insetsOf(insets.getClass().getMethod("getInsets", int.class).invoke(insets, gestures));
+                for (int k = 0; k < 4; k++) out[k] = Math.max(out[k], b[k]);
+                out[3] = Math.max(out[3], g[3]);
+            } else {
+                out[0] = Math.max(out[0], insets.getSystemWindowInsetLeft());
+                out[1] = Math.max(out[1], insets.getSystemWindowInsetTop());
+                out[2] = Math.max(out[2], insets.getSystemWindowInsetRight());
+                out[3] = Math.max(out[3], insets.getSystemWindowInsetBottom());
+            }
+        } catch (Throwable ignored) {
+            // the cutout alone
+        }
+        return out;
+    }
+
+    private static int[] insetsOf(Object i) throws Exception {
+        Class<?> k = Class.forName("android.graphics.Insets");
+        return new int[]{k.getField("left").getInt(i), k.getField("top").getInt(i), k.getField("right").getInt(i), k.getField("bottom").getInt(i)};
+    }
+
+    /**
      * Android 13 and newer: the back gesture goes to an OnBackInvokedCallback (always from Android 16 for apps
      * targeting it; from 13 with the manifest's enableOnBackInvokedCallback). Registers {@code back} as one, made
      * with a Proxy since the interface isn't in android-23. Returns the callback (to unregister) or null.

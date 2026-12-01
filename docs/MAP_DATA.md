@@ -44,6 +44,15 @@ java -cp build/test com.instantaxtion.zcs2.v2.OsmImport --name "My Town" mytown.
 
 If you share a map you made, keep the credit "© OpenStreetMap contributors" with it.
 
+## The United Kingdom outline
+
+Places in the United Kingdom can't be fetched. `src/core/.../UkOutline.java` is the outline the game checks a box
+against: made by `tools/uk-outline.py` from OpenStreetMap boundary relations (© OpenStreetMap contributors, ODbL,
+fetched through polygons.openstreetmap.fr on 2026-12-01): the United Kingdom (62149, with its territorial sea), the
+Isle of Man, Jersey, Guernsey, Gibraltar, the overseas territories and the Sovereign Base Areas, grown about 400 m at
+sea and simplified, cut back to the exact line where it meets Ireland, Spain or Cyprus (simplified there to about
+10 m). The script also writes `desktop/testdata/uk-border-grid.txt`, test points answered from the exact boundaries.
+
 ## Saves
 
 A save names its town by the map file's 64-bit FNV-1a hash (or, for a generated town, by its seed). A save holds no

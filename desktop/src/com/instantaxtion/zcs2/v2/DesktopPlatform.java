@@ -49,7 +49,9 @@ public final class DesktopPlatform implements Platform {
     }
 
     public OutputStream openWrite(String name) throws IOException {
-        return new FileOutputStream(new File(dir, name));
+        File f = new File(dir, name);
+        f.getParentFile().mkdirs();
+        return new FileOutputStream(f);
     }
 
     public boolean exists(String name) {
@@ -62,7 +64,9 @@ public final class DesktopPlatform implements Platform {
 
     public boolean rename(String from, String to) {
         File t = new File(dir, to);
-        t.delete();
+        t.getParentFile().mkdirs();
+        if (new File(dir, from).renameTo(t)) return true;
+        t.delete(); // (Windows won't rename over a file)
         return new File(dir, from).renameTo(t);
     }
 

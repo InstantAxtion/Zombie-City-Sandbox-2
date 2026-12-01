@@ -1784,6 +1784,15 @@ final class Play {
         }
     }
 
+    /** A drag given up (a second finger landed: it's a pinch): nothing it drew is kept, nothing of it stays on screen. */
+    void cancelDrag() {
+        if (drawing && tool == T_HAZ && sim == null && caltropBefore != null) plan = Plan.fromBytes(caltropBefore);
+        drawing = false;
+        lassoN = 0;
+        lassoAt = 0;
+        lassoPoly = null;
+    }
+
     private void addLasso(float wx, float wy) {
         if (lassoN > 0) {
             float dx = wx - lasso[lassoN * 2 - 2], dy = wy - lasso[lassoN * 2 - 1];

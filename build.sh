@@ -40,6 +40,12 @@ fi
 [ -f "${ANDROID_JAR:-}" ] || { echo "No android.jar: install android-sdk-platform-23, or run tools/fetch-platform.sh" >&2; exit 1; }
 COMPILE_SDK="$(echo "$ANDROID_JAR" | sed -n 's/.*android-\([0-9][0-9]*\).*/\1/p')"
 COMPILE_SDK="${COMPILE_SDK:-23}"
+# A store build needs the manifest's newer attributes (edge to edge, the back callback, backup rules for Android 12+):
+# never against an older platform.
+if [ "${RELEASE:-0}" = 1 ] && [ "$COMPILE_SDK" -lt 34 ]; then
+    echo "RELEASE=1 needs android-34 or newer, not android-$COMPILE_SDK ($ANDROID_JAR): run tools/fetch-platform.sh" >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------- the signing key
 KEYSTORE="" KS_PASS="" KEY_ALIAS="" KEY_PASS="" SIGNED_WITH=""

@@ -16,7 +16,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -50,15 +49,16 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         recordCrashes(getApplicationContext());
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // (the screen is kept on only in planning and battles: GameView asks the game each frame)
         game = new Game(new AndroidPlatform(this));
         frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.BLACK);
         frame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                // edge to edge (always, from Android 15): the map is drawn under a notch or a camera hole, and the
-                // game keeps its bars and buttons clear of it (the safe area); at the sides the view is inset
-                int[] c = Compat.cutout(insets);
+                // edge to edge (always, from Android 15): the map is drawn under a notch, a camera hole and the
+                // system bars, and the game keeps its bars and buttons clear of them and of the home gesture's strip
+                // (the safe area); at the sides (a landscape cutout or navigation bar) the view is inset
+                int[] c = Compat.safeInsets(insets);
                 v.setPadding(c[0], 0, c[2], 0);
                 game.setInsets(c[1], c[3]);
                 return insets;
@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         frame.addView(view);
         getWindow().setBackgroundDrawable(new ColorDrawable(NIGHT));
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        audio = new AndroidAudio(game.mixer);
+        audio = new AndroidAudio(this, game.mixer);
         immersive();
         backCallback = Compat.registerBack(this, new Runnable() {
             public void run() {
